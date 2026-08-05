@@ -1,0 +1,25 @@
+# Dependencies & Environments
+node_modules/
+.venv/
+venv/
+ENV/
+env/
+
+# Build Output & Caches
+dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Crawler Output & Large Datasets
+output/
+data/
+*.bin
+*.jsonl
+*.tmp.jsonl
+*.embeddings.json
+
+# Environment & Temp Files
+.env
+*.log
+.DS_Store
