@@ -1,0 +1,119 @@
+"""
+EmbeddingStack module combining Token Embeddings and Learned Positional Embeddings.
+"""
+
+from typing import Union
+import torch
+import torch.nn as nn
+
+from llm.config.model_config import ModelConfig
+from llm.embedding.token_embedding import TokenEmbedding
+from llm.positional_embedding.position_generator import PositionGenerator
+from llm.positional_embedding.positional_embedding import LearnedPositionalEmbedding
+from .config import GPTConfig
+from .exceptions import InvalidGPTConfigError
+
+
+class EmbeddingStack(nn.Module):
+    """
+    Input Embedding Stack combining semantic token embeddings and positional location vectors.
+    
+    Pipeline:
+        input_ids (B, L)
+        ↓
+        TokenEmbedding: tok_emb (B, L, d_model)
+        ↓
+        LearnedPositionalEmbedding: pos_emb (B, L, d_model)
+        ↓
+        Element-wise Sum: (tok_emb + pos_emb)
+        ↓
+        Dropout: Dropout(p=dropout)
+        ↓
+        Output: (B, L, d_model)
+    """
+
+    def __init__(self, config: Union[ModelConfig, GPTConfig]) -> None:
+        """
+        Initialize EmbeddingStack module.
+        
+        Args:
+            config: ModelConfig or GPTConfig instance.
+        """
+        super().__init__()
+
+        if isinstance(config, ModelConfig):
+            self.model_config = config
+            self.config = GPTConfig.from_model_config(config)
+        elif isinstance(config, GPTConfig):
+            self.config = config
+            self.model_config = ModelConfig(
+                vocab_size=config.vocab_size,
+                context_length=config.context_length,
+                embedding_dim=config.embedding_dim,
+                num_layers=config.num_layers,
+                num_heads=config.num_heads,
+                mlp_hidden_dim=config.mlp_hidden_dim,
+                activation=config.activation,
+                dropout=config.dropout,
+                bias=config.bias,
+                tie_embeddings=config.weight_tying,
+                layer_norm_eps=config.layer_norm_eps,
+                device=config.device,
+                dtype=config.dtype,
+            )
+        else:
+            raise InvalidGPTConfigError(f"Unsupported config type: {type(config)}")
+
+        # 1. Token Embedding module
+        self.tok_emb = TokenEmbedding(self.model_config)
+
+        # 2. Learned Positional Embedding module
+        self.pos_emb = LearnedPositionalEmbedding(self.model_config)
+
+        # 3. Embedding Dropout layer
+        self.dropout = nn.Dropout(p=self.config.dropout)
+
+    @property
+    def token_embedding(self) -> TokenEmbedding:
+        """Expose TokenEmbedding sub-module."""
+        return self.tok_emb
+
+    @property
+    def positional_embedding(self) -> LearnedPositionalEmbedding:
+        """Expose LearnedPositionalEmbedding sub-module."""
+        return self.pos_emb
+
+    @property
+    def weight(self) -> nn.Parameter:
+        """Expose Token Embedding weight matrix for weight tying."""
+        return self.tok_emb.weight
+
+    def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+        """
+        Forward pass converting discrete token IDs to continuous embedded activation vectors.
+        
+        Args:
+            input_ids: 2D integer tensor of shape (batch_size, sequence_length).
+            
+        Returns:
+            3D dense float tensor of shape (batch_size, sequence_length, embedding_dim).
+        """
+        if not isinstance(input_ids, torch.Tensor):
+            raise InvalidGPTConfigError("Input input_ids must be a PyTorch torch.Tensor")
+
+        if input_ids.dim() != 2:
+            raise InvalidGPTConfigError(
+                f"Input input_ids must be a 2D tensor (batch_size, sequence_length), got shape {tuple(input_ids.shape)}"
+            )
+
+        # 1. Lookup semantic token embeddings: (B, L) -> (B, L, d_model)
+        tok_embeddings = self.tok_emb(input_ids)
+
+        # 2. Generate matching 2D position IDs [0, 1, ..., L-1]: (B, L)
+        position_ids = PositionGenerator.from_tensor(input_ids)
+
+        # 3. Lookup learned positional embeddings: (B, L) -> (B, L, d_model)
+        pos_embeddings = self.pos_emb(position_ids)
+
+        # 4. Element-wise addition + Dropout: (B, L, d_model)
+        return self.dropout(tok_embeddings + pos_embeddings)

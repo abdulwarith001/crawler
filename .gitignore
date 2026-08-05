@@ -10,16 +10,28 @@ dist/
 __pycache__/
 *.pyc
 .pytest_cache/
+.vitest/
+coverage/
 
-# Crawler Output & Large Datasets
+# Model Checkpoints & Weight Binaries
+checkpoints/
+models/
+*.pt
+*.pth
+*.ckpt
+*.bin
+
+# Data & Pipeline Output
 output/
 data/
-*.bin
 *.jsonl
 *.tmp.jsonl
 *.embeddings.json
+*.corpus.txt
 
-# Environment & Temp Files
+# OS & Environment Files
 .env
 *.log
 .DS_Store
+.vscode/
+.idea/

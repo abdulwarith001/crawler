@@ -1,0 +1,111 @@
+"""
+GPTCrossEntropyLoss module computing next-token prediction loss for custom GPT models.
+"""
+
+from typing import Union
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from llm.config.model_config import ModelConfig
+from .config import LossConfig
+from .exceptions import InvalidLossError
+from .label_shift import LabelShifter
+
+
+class GPTCrossEntropyLoss(nn.Module):
+    """
+    Production Cross Entropy Loss layer for custom GPT models.
+    
+    Pipeline:
+        Logits (B, L, V) & Targets (B, L)
+        ↓
+        LabelShifter: shift_logits (B, L-1, V) & shift_targets (B, L-1)
+        ↓
+        Flattening: flat_logits (B*(L-1), V) & flat_targets (B*(L-1))
+        ↓
+        F.cross_entropy(flat_logits, flat_targets, ignore_index=-100, label_smoothing=ls)
+        ↓
+        Scalar Loss Tensor
+    """
+
+    def __init__(
+        self,
+        config: Union[ModelConfig, LossConfig, None] = None,
+        ignore_index: int = -100,
+        label_smoothing: float = 0.0,
+        reduction: str = "mean",
+        shift_labels: bool = True,
+    ) -> None:
+        """
+        Initialize GPTCrossEntropyLoss module.
+        
+        Args:
+            config: Optional ModelConfig or LossConfig instance.
+            ignore_index: Target token ID to ignore during loss computation (default: -100).
+            label_smoothing: Label smoothing factor in [0.0, 1.0) (default: 0.0).
+            reduction: Loss reduction mode ('mean', 'sum', 'none') (default: 'mean').
+            shift_labels: Whether to perform auto-regressive label shifting (default: True).
+        """
+        super().__init__()
+
+        if isinstance(config, ModelConfig):
+            self.config = LossConfig.from_model_config(config)
+            self.config.ignore_index = ignore_index
+            self.config.label_smoothing = label_smoothing
+            self.config.reduction = reduction
+            self.config.shift_labels = shift_labels
+        elif isinstance(config, LossConfig):
+            self.config = config
+        else:
+            self.config = LossConfig(
+                ignore_index=ignore_index,
+                label_smoothing=label_smoothing,
+                reduction=reduction,
+                shift_labels=shift_labels,
+            )
+
+    def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        """
+        Forward pass computing cross entropy loss.
+        
+        Args:
+            logits: Unnormalized vocabulary logits of shape (batch_size, sequence_length, vocab_size).
+            targets: Target token ID tensor of shape (batch_size, sequence_length).
+            
+        Returns:
+            Computed scalar loss tensor (or unreduced loss tensor if reduction='none').
+        """
+        if not isinstance(logits, torch.Tensor) or not isinstance(targets, torch.Tensor):
+            raise InvalidLossError("Both logits and targets must be PyTorch torch.Tensor instances")
+
+        if logits.dim() != 3:
+            raise InvalidLossError(
+                f"Logits must be a 3D tensor (batch_size, sequence_length, vocab_size), got shape {tuple(logits.shape)}"
+            )
+
+        if targets.dim() != 2:
+            raise InvalidLossError(
+                f"Targets must be a 2D tensor (batch_size, sequence_length), got shape {tuple(targets.shape)}"
+            )
+
+        # 1. Next-Token Auto-Regressive Label Shifting if enabled
+        if self.config.shift_labels:
+            shift_logits, shift_targets = LabelShifter.shift(logits, targets)
+        else:
+            shift_logits, shift_targets = logits, targets
+
+        vocab_size = shift_logits.shape[-1]
+
+        # 2. Reshape & Flatten: (B, L-1, V) -> (B * (L-1), V) and (B, L-1) -> (B * (L-1))
+        flat_logits = shift_logits.view(-1, vocab_size)
+        flat_targets = shift_targets.view(-1)
+
+        # 3. Compute PyTorch functional Cross Entropy Loss
+        return F.cross_entropy(
+            input=flat_logits,
+            target=flat_targets,
+            ignore_index=self.config.ignore_index,
+            label_smoothing=self.config.label_smoothing,
+            reduction=self.config.reduction,
+        )
