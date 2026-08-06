@@ -1,32 +1,32 @@
 # Dependencies & Environments
-node_modules/
-.venv/
-venv/
-ENV/
-env/
+/node_modules/
+/.venv/
+/venv/
+/ENV/
+/env/
 
 # Build Output & Caches
-dist/
-.cache/
+/dist/
+/.cache/
 __pycache__/
 *.pyc
 .pytest_cache/
 .vitest/
 coverage/
 
-# Model Checkpoints & Weight Binaries
-checkpoints/
-models/
+# Model Checkpoints & Weight Binaries (Root Folders Only)
+/checkpoints/
+/models/
 *.pt
 *.pth
 *.ckpt
 *.bin
 *.zip
 
-# Data & Pipeline Output
-output/
-data/
-datasets/
+# Data & Pipeline Output (Root Folders Only)
+/output/
+/data/
+/datasets/
 *.jsonl
 *.tmp.jsonl
 *.embeddings.json
