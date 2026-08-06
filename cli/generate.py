@@ -6,10 +6,10 @@ Allows prompting a trained GPT checkpoint interactively or via CLI flag with str
 
 Usage:
     # 1. Interactive REPL mode:
-    PYTHONPATH=. .venv/bin/python generate.py --checkpoint checkpoints/best_checkpoint_tiny.pt
+    PYTHONPATH=. .venv/bin/python generate.py --checkpoint checkpoints/best_checkpoint_medium.pt
 
     # 2. Direct prompt mode:
-    PYTHONPATH=. .venv/bin/python generate.py --prompt "def async_fetch(url):" --max-new-tokens 100
+    PYTHONPATH=. .venv/bin/python generate.py --prompt "Repository: abdulwarith001/always-secure\nPath: src/app/page.tsx\nCode:" --max-new-tokens 100
 """
 
 import argparse
@@ -63,7 +63,7 @@ def generate_tokens(
             
             # Forward pass
             logits = model(idx_cond)
-            logits = logits[:, -1, :] # Shape: [1, vocab_size]
+            logits = logits[:, -1, :]  # Shape: [1, vocab_size]
 
             # Apply repetition penalty
             if repetition_penalty > 1.0:
@@ -106,11 +106,9 @@ def generate_tokens(
             input_ids = torch.cat((input_ids, next_token), dim=1)
 
             if stream:
-                # Stream token text to output terminal
-                token_bytes = tokenizer.vocab.get_token(token_id)
-                if token_bytes:
-                    tok_str = token_bytes.decode("utf-8", errors="replace")
-                    print(tok_str, end="", flush=True)
+                # Stream decoded token string to output terminal
+                tok_str = tokenizer.decode([token_id], skip_special_tokens=False)
+                print(tok_str, end="", flush=True)
 
     if stream:
         print("\n")
@@ -124,7 +122,7 @@ def main(args_list: Optional[List[str]] = None) -> int:
         "--checkpoint",
         "-c",
         type=str,
-        default="checkpoints/best_checkpoint_tiny.pt",
+        default="checkpoints/best_checkpoint_medium.pt",
         help="Path to trained PyTorch model checkpoint (.pt)",
     )
     parser.add_argument(
@@ -138,8 +136,8 @@ def main(args_list: Optional[List[str]] = None) -> int:
         "--preset",
         "-p",
         type=str,
-        default="tiny",
-        help="Preset architecture ('tiny', 'small', etc.)",
+        default=None,
+        help="Preset architecture ('tiny', 'small', 'medium', 'base', etc.)",
     )
     parser.add_argument(
         "--prompt",
@@ -175,8 +173,8 @@ def main(args_list: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--context-length",
         type=int,
-        default=128,
-        help="Context length used during training (default: 128)",
+        default=None,
+        help="Context length used during training (default: auto-detected)",
     )
 
     args = parser.parse_args(args_list)
@@ -192,24 +190,45 @@ def main(args_list: Optional[List[str]] = None) -> int:
     tokenizer = Tokenizer.load(args.tokenizer)
     print(f"[Generator] Loaded tokenizer from '{args.tokenizer}' (Vocab: {len(tokenizer.vocab):,} tokens)")
 
-    # 3. Load Model & Checkpoint Weights
+    # 3. Load Model Checkpoint Weights
     if not os.path.exists(args.checkpoint):
         print(f"[Error] Checkpoint file '{args.checkpoint}' not found.", file=sys.stderr)
         return 1
 
-    model_config = get_preset(args.preset, context_length=args.context_length)
-    model = GPTModel(model_config).to(device)
-
     print(f"[Generator] Loading model checkpoint weights from '{args.checkpoint}'...")
     checkpoint = torch.load(args.checkpoint, map_location=device, weights_only=False)
-    if "model_state_dict" in checkpoint:
-        model.load_state_dict(checkpoint["model_state_dict"])
-        step = checkpoint.get("step", "unknown")
-        loss = checkpoint.get("best_loss", "unknown")
-        print(f"[Generator] Checkpoint loaded successfully! (Step: {step}, Best Loss: {loss})")
-    else:
-        model.load_state_dict(checkpoint)
-        print("[Generator] Weights loaded successfully!")
+    state_dict = checkpoint["model_state_dict"] if "model_state_dict" in checkpoint else checkpoint
+
+    # Auto-detect architecture preset if not explicitly specified
+    preset = args.preset
+    context_len = args.context_length
+
+    if not preset:
+        ckpt_name = os.path.basename(args.checkpoint).lower()
+        if "medium" in ckpt_name or "base" in ckpt_name:
+            preset = "medium"
+        elif "small" in ckpt_name:
+            preset = "small"
+        elif "large" in ckpt_name:
+            preset = "large"
+        else:
+            preset = "tiny"
+
+    if not context_len:
+        if preset in ("medium", "base"):
+            context_len = 1024
+        elif preset == "large":
+            context_len = 1024
+        else:
+            context_len = 512
+
+    model_config = get_preset(preset, vocab_size=len(tokenizer.vocab), context_length=context_len)
+    model = GPTModel(model_config).to(device)
+
+    model.load_state_dict(state_dict)
+    step = checkpoint.get("step", "unknown") if isinstance(checkpoint, dict) else "unknown"
+    loss = checkpoint.get("best_loss", "unknown") if isinstance(checkpoint, dict) else "unknown"
+    print(f"[Generator] Model loaded successfully! Preset: '{preset}' (Context: {context_len}, Step: {step}, Best Loss: {loss})")
 
     # 4. Prompt Mode vs Interactive REPL Mode
     if args.prompt:
@@ -233,7 +252,7 @@ def main(args_list: Optional[List[str]] = None) -> int:
     print("\n=================================================================")
     print("         Interactive GPT Generation REPL (Type 'exit' to quit)    ")
     print("=================================================================")
-    print(f"Model: {args.preset} | Temp: {args.temperature} | Top-K: {args.top_k} | Top-P: {args.top_p}")
+    print(f"Model: {preset} | Temp: {args.temperature} | Top-K: {args.top_k} | Top-P: {args.top_p}")
     print("Type a prompt and press Enter to generate text:\n")
 
     while True:

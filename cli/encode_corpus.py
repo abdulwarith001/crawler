@@ -7,9 +7,9 @@ ready for custom GPT language model pre-training.
 
 Usage example:
     python encode_corpus.py \
-        --corpus output/dev-to.corpus.txt \
-        --tokenizer models/tokenizer \
-        --output data \
+        --corpus output/datasets/txt/train.txt \
+        --tokenizer models/v2_multisource/tokenizer \
+        --output data/v2_multisource \
         --train-split 0.95 \
         --seed 42 \
         --verbose \
@@ -40,7 +40,6 @@ from llm.tokenizer.tokenizer import Tokenizer
 def get_peak_memory_mb() -> float:
     """Return max RSS memory usage in megabytes."""
     rusage = resource.getrusage(resource.RUSAGE_SELF)
-    # macOS returns bytes, Linux returns kilobytes
     if sys.platform == "darwin":
         return round(rusage.ru_maxrss / (1024 * 1024), 2)
     else:
@@ -108,8 +107,8 @@ def main(args_list: List[str] = None) -> int:
         "--corpus",
         "-c",
         type=str,
-        required=True,
-        help="Path to raw text corpus file (e.g. output/dev-to.corpus.txt)",
+        default=None,
+        help="Path to raw text corpus file (default: output/datasets/txt/train.txt or output/corpus/corpus.jsonl)",
     )
     parser.add_argument(
         "--tokenizer",
@@ -150,8 +149,20 @@ def main(args_list: List[str] = None) -> int:
 
     args = parser.parse_args(args_list)
 
+    corpus_path = args.corpus
+    if not corpus_path:
+        default_txt = os.path.join("output", "datasets", "txt", "train.txt")
+        default_jsonl = os.path.join("output", "corpus", "corpus.jsonl")
+        if os.path.exists(default_txt):
+            corpus_path = default_txt
+        elif os.path.exists(default_jsonl):
+            corpus_path = default_jsonl
+        else:
+            print("Error: No corpus file provided and default paths ('output/datasets/txt/train.txt', 'output/corpus/corpus.jsonl') do not exist.", file=sys.stderr)
+            return 1
+
     try:
-        validate_inputs(args.corpus, args.tokenizer, args.output, args.train_split)
+        validate_inputs(corpus_path, args.tokenizer, args.output, args.train_split)
     except CorpusEncoderError as e:
         print(f"Validation Error: {e}", file=sys.stderr)
         return 1
@@ -159,7 +170,7 @@ def main(args_list: List[str] = None) -> int:
     print("=================================================================")
     print("       Production Streaming Corpus Encoder Engine (Python 3.12)  ")
     print("=================================================================")
-    print(f"Corpus Input Path  : {args.corpus}")
+    print(f"Corpus Input Path  : {corpus_path}")
     print(f"Tokenizer Path     : {args.tokenizer}")
     print(f"Dataset Output Path: {args.output}")
     print(f"Train/Val Split    : {args.train_split * 100:.1f}% / {(1.0 - args.train_split) * 100:.1f}%")
@@ -180,7 +191,7 @@ def main(args_list: List[str] = None) -> int:
 
     # Create Configuration & Encoder
     config = EncoderConfig(
-        corpus_path=args.corpus,
+        corpus_path=corpus_path,
         tokenizer_path=args.tokenizer,
         output_dir=args.output,
         train_split=args.train_split,

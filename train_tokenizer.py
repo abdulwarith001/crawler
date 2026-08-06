@@ -4,9 +4,9 @@ CLI script for training the production-quality BPE Tokenizer Engine.
 
 Usage example:
     python train_tokenizer.py \
-        --input output/dev-to.corpus.txt \
+        --input output/datasets/txt/train.txt \
         --vocab-size 32000 \
-        --output models/tokenizer \
+        --output models/v2_multisource/tokenizer \
         --verbose \
         --stats
 """
@@ -29,8 +29,8 @@ def main(args_list: List[str] = None) -> int:
         "--input",
         "-i",
         type=str,
-        required=True,
-        help="Path to input raw text corpus file (e.g. output/dev-to.corpus.txt)",
+        default=None,
+        help="Path to input raw text corpus file (default: output/datasets/txt/train.txt or output/corpus/corpus.jsonl)",
     )
     parser.add_argument(
         "--output",
@@ -64,14 +64,26 @@ def main(args_list: List[str] = None) -> int:
 
     args = parser.parse_args(args_list)
 
-    if not os.path.exists(args.input):
-        print(f"Error: Input corpus file '{args.input}' not found.", file=sys.stderr)
+    input_path = args.input
+    if not input_path:
+        default_txt = os.path.join("output", "datasets", "txt", "train.txt")
+        default_jsonl = os.path.join("output", "corpus", "corpus.jsonl")
+        if os.path.exists(default_txt):
+            input_path = default_txt
+        elif os.path.exists(default_jsonl):
+            input_path = default_jsonl
+        else:
+            print("Error: No input corpus provided and default paths ('output/datasets/txt/train.txt', 'output/corpus/corpus.jsonl') do not exist.", file=sys.stderr)
+            return 1
+
+    if not os.path.exists(input_path):
+        print(f"Error: Input corpus file '{input_path}' not found.", file=sys.stderr)
         return 1
 
     print("=================================================================")
     print("      Production BPE Tokenizer Training Engine (Python 3.12)    ")
     print("=================================================================")
-    print(f"Corpus Input Path  : {args.input}")
+    print(f"Corpus Input Path  : {input_path}")
     print(f"Target Vocab Size  : {args.vocab_size}")
     print(f"Model Output Path  : {args.output}")
     print(f"Normalize Lowercase: {args.lowercase}")
@@ -96,7 +108,7 @@ def main(args_list: List[str] = None) -> int:
     tokenizer = Tokenizer(config=tokenizer_config)
     
     print("\nStarting Corpus Training & BPE Merge Operations...")
-    stats = tokenizer.train(args.input, verbose=args.verbose)
+    stats = tokenizer.train(input_path, verbose=args.verbose)
 
     # Save Artifacts
     print(f"\nSaving Tokenizer Model Artifacts to '{args.output}'...")
