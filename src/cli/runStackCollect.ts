@@ -3,22 +3,40 @@ import path from 'node:path';
 import { StackOverflowCollector } from '../plugins/stackoverflow/stackOverflowCollector.js';
 
 async function loadEnvFile() {
-  const envPath = path.join(process.cwd(), '.env');
-  try {
-    const envContent = await fs.readFile(envPath, 'utf-8');
-    for (const line of envContent.split('\n')) {
-      const trimmed = line.trim();
-      if (trimmed && !trimmed.startsWith('#') && trimmed.includes('=')) {
-        const [key, ...valParts] = trimmed.split('=');
-        const k = key.trim();
-        const v = valParts.join('=').trim().replace(/^["']|["']$/g, '');
-        if (k && !process.env[k]) {
-          process.env[k] = v;
+  const envCandidates = [
+    path.join(process.cwd(), '.env'),
+    path.join(process.cwd(), 'env.txt'),
+    path.join(process.cwd(), 'config', 'keys.json'),
+    path.join(process.cwd(), 'config', 'env.json'),
+  ];
+
+  for (const envPath of envCandidates) {
+    try {
+      const content = await fs.readFile(envPath, 'utf-8');
+      if (envPath.endsWith('.json')) {
+        const parsed = JSON.parse(content);
+        if (parsed.STACK_EXCHANGE_KEY && !process.env.STACK_EXCHANGE_KEY) {
+          process.env.STACK_EXCHANGE_KEY = parsed.STACK_EXCHANGE_KEY;
+        }
+        if (parsed.stackExchangeKey && !process.env.STACK_EXCHANGE_KEY) {
+          process.env.STACK_EXCHANGE_KEY = parsed.stackExchangeKey;
+        }
+      } else {
+        for (const line of content.split('\n')) {
+          const trimmed = line.trim();
+          if (trimmed && !trimmed.startsWith('#') && trimmed.includes('=')) {
+            const [key, ...valParts] = trimmed.split('=');
+            const k = key.trim();
+            const v = valParts.join('=').trim().replace(/^["']|["']$/g, '');
+            if (k && !process.env[k]) {
+              process.env[k] = v;
+            }
+          }
         }
       }
+    } catch {
+      // Ignore missing environment file candidates
     }
-  } catch {
-    // Ignore missing .env file
   }
 }
 

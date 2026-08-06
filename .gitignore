@@ -34,6 +34,9 @@ datasets/
 
 # OS & Environment Files
 .env
+env.txt
+config/keys.json
+config/env.json
 *.log
 .DS_Store
 .vscode/
