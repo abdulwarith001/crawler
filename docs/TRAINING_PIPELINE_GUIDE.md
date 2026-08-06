@@ -1,27 +1,28 @@
 # Simple Guide: AI Web Crawler & GPT Model Pipeline
 
-This guide explains how to crawl websites, process data, train your custom AI model, and generate text or code.
+This guide explains how to collect web data, process multi-source datasets, train your custom AI model, and generate text or code.
 
 ---
 
-## 💡 Quick Overview of the 4 Steps
+## 💡 Quick Overview of the Workflow
 
-1. **Crawl**: Scrape web articles into text files.
-2. **Encode**: Convert text files into numbers the AI reads fast.
-3. **Train**: Teach your AI model patterns from the data.
-4. **Generate**: Prompt your trained AI model to write text or code.
+1. **Collect & Process Data**: Run the automated 7-stage data pipeline (`npm run pipeline`).
+2. **Train Tokenizer**: Build a subword BPE dictionary from `output/datasets/txt/train.txt`.
+3. **Encode Corpus**: Convert text into binary files (`data/train.bin`) for high-speed GPU training.
+4. **Train AI Model**: Train a custom GPT model (`tiny`, `small`, `medium`, `large`).
+5. **Generate & Chat**: Prompt your trained model interactively using `generate.py`.
 
 ---
 
 ## ⚡ Step 0: Setup Environment
 
-Run this once in your terminal to set up Python and Node.js:
+Run these commands in your terminal:
 
 ```bash
-# 1. Activate Python
+# 1. Activate Python virtual environment
 source .venv/bin/activate
 
-# 2. Install dependencies
+# 2. Install Node.js dependencies
 npm install
 ```
 
@@ -29,97 +30,101 @@ npm install
 
 ## 🕷️ Step 1: Run Full Data Pipeline
 
-Run the automated data pipeline to crawl websites, extract structured articles, clean the text, and generate the final corpus file (`output/dev-to.corpus.txt`).
+Run the automated 7-stage data pipeline to collect, extract, transform, validate, deduplicate, build the corpus, and split final datasets (`output/datasets/`):
 
-### 1. Add your website links in `src/index.ts`:
-```typescript
-const crawler = new WebCrawler({
-  seedUrls: [
-    'https://dev.to/t/react',
-    'https://react.dev/blog',
-    'https://medium.com/tag/typescript'
-  ],
-  maxPages: 500,
-});
-```
+### 1. Configure target seeds in `config/`:
+- `config/github.json` (Target repositories)
+- `config/documentation.json` (Documentation site URLs)
+- `config/stackoverflow.json` (Target Stack Overflow tags)
+- `config/wikipedia.json` (Seed topics)
 
-### 2. Run the pipeline command:
+### 2. Run the master pipeline command:
 ```bash
 npm run pipeline
 ```
-👉 *This command automatically crawls, extracts, cleans, and outputs your plain text corpus file (`output/dev-to.corpus.txt`).*
+*Or skip collection if raw files are already downloaded:*
+```bash
+npm run pipeline -- --skip-collect
+```
+
+👉 *This pipeline outputs clean training datasets in `output/datasets/jsonl/` and `output/datasets/txt/train.txt`.*
 
 ---
 
-## 🔤 Step 3: Train the Tokenizer
+## 🔤 Step 2: Train the Tokenizer
 
-Train a subword dictionary (tokenizer) so the AI recognizes words and code symbols:
+Train a subword dictionary (tokenizer) so the AI understands technical words, symbols, and code tokens:
 
 ```bash
 PYTHONPATH=. .venv/bin/python train_tokenizer.py \
-    --corpus output/dev-to.corpus.txt \
-    --output models/tokenizer \
+    --input output/datasets/txt/train.txt \
+    --output models/v2_multisource/tokenizer \
     --vocab-size 32000
 ```
 
 ---
 
-## 📦 Step 4: Convert Text for AI Training
+## 📦 Step 3: Convert Text for Fast AI Training
 
-Convert the text file into binary files (`data/train.bin`) so training runs fast:
+Convert the text file into zero-memory binary files (`data/v2_multisource/train.bin`):
 
 ```bash
 PYTHONPATH=. .venv/bin/python encode_corpus.py \
-    --corpus output/dev-to.corpus.txt \
-    --tokenizer models/tokenizer \
-    --output data
+    --corpus output/datasets/txt/train.txt \
+    --tokenizer models/v2_multisource/tokenizer \
+    --output data/v2_multisource
 ```
 
 ---
 
-## 🧠 Step 5: Train Your AI Model
+## 🧠 Step 4: Train Your AI Model
 
-### Option A: Train on your Mac (M1 / M2 / M3)
-Use this command to train safely on your Mac without running out of RAM:
+### Option A: Local Testing on Mac
+Use this command for quick debugging or local testing:
 
 ```bash
 PYTHONPATH=. .venv/bin/python train.py \
     --preset tiny \
-    --dataset-dir data \
+    --dataset-dir data/v2_multisource \
+    --checkpoint-dir checkpoints/v2_multisource \
     --epochs 1 \
     --batch-size 4 \
-    --context-length 512 \
-    --gradient-accumulation-steps 16
+    --context-length 512
 ```
 
-### Option B: Train on a Cloud GPU (RunPod A40 / RTX 4090)
-Use this command on a rented GPU for maximum speed and quality (takes 15–20 minutes):
+### Option B: High Quality Training on GPU / CUDA Server
+Use this command for full-capacity medium GPT model training (~350M parameters):
 
 ```bash
 PYTHONPATH=. .venv/bin/python train.py \
-    --preset small \
-    --dataset-dir data \
+    --preset medium \
+    --dataset-dir data/v2_multisource \
+    --checkpoint-dir checkpoints/v2_multisource \
     --epochs 5 \
-    --batch-size 64 \
+    --batch-size 4 \
     --context-length 1024 \
-    --gradient-accumulation-steps 2
+    --gradient-accumulation-steps 8
 ```
 
 ---
 
-## 💬 Step 6: Test & Prompt Your AI Model
+## 💬 Step 5: Talk to Your Trained Model
 
-Once training finishes, talk to your model in real time:
+Launch the interactive terminal chat REPL:
 
-### Interactive Chat Mode:
-```bash
-PYTHONPATH=. .venv/bin/python generate.py --checkpoint checkpoints/best_checkpoint_tiny.pt
-```
-
-### Quick Single Prompt:
 ```bash
 PYTHONPATH=. .venv/bin/python generate.py \
-    --checkpoint checkpoints/best_checkpoint_tiny.pt \
-    --prompt "def parse_json(data):" \
-    --temperature 0.3
+    --checkpoint checkpoints/v2_multisource/best_checkpoint_medium.pt \
+    --tokenizer models/v2_multisource/tokenizer
+```
+
+Or run a single prompt:
+
+```bash
+PYTHONPATH=. .venv/bin/python generate.py \
+    --checkpoint checkpoints/v2_multisource/best_checkpoint_medium.pt \
+    --tokenizer models/v2_multisource/tokenizer \
+    --prompt "Repository: abdulwarith001/always-secure\nPath: src/app/page.tsx\nLanguage: TypeScript\n\nCode:" \
+    --max-new-tokens 150 \
+    --temperature 0.7
 ```

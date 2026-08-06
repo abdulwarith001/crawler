@@ -2,7 +2,28 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { GitHubCollector } from '../plugins/github/githubCollector.js';
 
+async function loadEnvFile() {
+  const envPath = path.join(process.cwd(), '.env');
+  try {
+    const envContent = await fs.readFile(envPath, 'utf-8');
+    for (const line of envContent.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed && !trimmed.startsWith('#') && trimmed.includes('=')) {
+        const [key, ...valParts] = trimmed.split('=');
+        const k = key.trim();
+        const v = valParts.join('=').trim().replace(/^["']|["']$/g, '');
+        if (k && !process.env[k]) {
+          process.env[k] = v;
+        }
+      }
+    }
+  } catch {
+    // Ignore missing .env file
+  }
+}
+
 async function main() {
+  await loadEnvFile();
   const args = process.argv.slice(2);
   const centralConfigPath = path.join('config', 'github.json');
   const pluginDefaultPath = path.join('src', 'plugins', 'github', 'repos.json');

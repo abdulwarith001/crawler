@@ -1,83 +1,94 @@
-# Simple Settings & Arguments Reference
+# Comprehensive CLI Settings & Arguments Reference
 
-A simple plain-English guide explaining what every setting means, its default value, and all available options.
-
----
-
-## 🔤 1. Tokenizer Training Settings (`train_tokenizer.py`)
-
-Controls how your custom vocabulary dictionary is built from your corpus text.
-
-| Argument | Meaning | Default | Available / Allowed Values | When to Use |
-| :--- | :--- | :--- | :--- | :--- |
-| `--vocab-size`, `-v` | **Dictionary Size**: Total number of subwords to learn. | `32000` | `16000` (Small) <br> `32000` (Standard / LLaMA style) <br> `50257` (GPT-2 / GPT-3 style) <br> `64000` (Large Code) | **Higher values** compress text into fewer tokens, but increase embedding size. |
-| `--min-frequency`, `-f` | **Min Frequency**: Minimum times a character pair must appear to become a token. | `2` | `1` (Keep everything) <br> `2` (Standard) <br> `5` or `10` (Filter rare typos) | Prevents rare typos or weird symbols from becoming unique vocabulary tokens. |
-| `--corpus` | **Corpus File**: Path to the plain text file. | `output/dev-to.corpus.txt` | Any `.txt` file path | The text file used to learn vocabulary. |
-| `--output`, `-o` | **Save Folder**: Output folder for tokenizer files. | `models/tokenizer` | Any folder path | Where `vocab.json` and `merges.txt` are saved. |
+A clear reference guide detailing all command-line arguments, default values, allowed options, and usage guidance across the Data Pipeline and AI Model Engine.
 
 ---
 
-## 🧠 2. Model Training Settings (`train.py`)
+## 🕷️ 1. Master Data Pipeline (`npm run pipeline`)
 
-Controls how your AI model trains on data.
+Runs all 7 pipeline stages sequentially.
 
-| Argument | Meaning | Default | Available / Allowed Values | How to Choose |
-| :--- | :--- | :--- | :--- | :--- |
-| `--preset`, `-p` | **Model Size**: Architecture size and capacity. | `tiny` | `tiny` (~15M params) <br> `small` (~125M params) <br> `medium` (or `base`, ~350M params) <br> `large` (~774M params) | `tiny` for local Mac testing. <br> `small` for Cloud GPUs (RTX 4090 / A40). |
-| `--epochs`, `-e` | **Dataset Passes**: Total passes through full dataset. | `5` | `1` (Quick test) <br> `2` - `5` (Standard training) <br> `10+` (Deep training) | Set to `1` for quick runs. |
-| `--batch-size`, `-b` | **Batch Size**: Number of sequences read at once per step. | `4` | `1`, `2`, `4`, `8` (Local Mac) <br> `16`, `32`, `64` (Cloud GPUs) | Keep low (`4`) on Mac to prevent out-of-memory crashes. |
-| `--context-length`, `-l` | **Memory Window**: Sequence length per sample in tokens. | `512` | `128` (Short fragments) <br> `256`, `512` (Standard) <br> `1024` (Long code & docs) | Higher values allow the AI to remember longer context. |
-| `--gradient-accumulation-steps`, `-ga` | **Batch Multiplier**: Accumulates small batches to mimic a large batch. | `1` | `1`, `2`, `4`, `8`, `16`, `32` | Set to `16` on Mac when using `batch-size 4`. |
-| `--learning-rate`, `-lr` | **Learning Rate**: Peak step size for weight updates. | `3e-4` | `1e-4` (Conservative) <br> `3e-4` (Standard) <br> `6e-4` (Fast / High Batch) | Higher for large batch sizes. |
-| `--dataset-dir`, `-d` | **Data Folder**: Location of binary dataset. | `data` | Any valid folder path | Folder containing `train.bin` and `validation.bin`. |
-| `--checkpoint-dir` | **Checkpoint Folder**: Where `.pt` model files save. | `checkpoints` | Any valid folder path | Output directory for saved checkpoints. |
-| `--seed` | **Random Seed**: Seed for reproducibility. | `42` | Any integer (e.g. `42`, `123`) | Ensures identical training runs. |
-
----
-
-## 💬 3. Text Generation & Sampling Settings (`generate.py`)
-
-Controls how your trained AI generates text or code completions.
-
-| Argument | Meaning | Default | Available / Allowed Values | When to Use |
-| :--- | :--- | :--- | :--- | :--- |
-| `--checkpoint`, `-c` | **Model File**: Saved PyTorch model checkpoint. | `checkpoints/best_checkpoint_tiny.pt` | Any valid `.pt` file path | Points to your trained model file. |
-| `--prompt` | **Prompt**: Starting text for completion. | `None` | Any text string (e.g. `"def hello():"`) | Leave blank to open interactive chat mode. |
-| `--max-new-tokens`, `-n` | **Max Tokens**: Tokens generated per prompt. | `100` | Any integer `> 0` (e.g. `30`, `100`, `250`) | Controls output response length. |
-| `--temperature` | **Creativity Slider**: Controls randomness. | `0.7` | `0.0` (Greedy / Exact) <br> `0.2 - 0.4` (Focused Code) <br> `0.7 - 0.8` (Creative Text) <br> `1.0+` (High Randomness) | Lower (`0.3`) for code; higher (`0.7`) for writing. |
-| `--top-k` | **Top-K Filter**: Restricts choices to top K words. | `50` | `0` (Disabled) <br> `10`, `40`, `50`, `100` | Filters out low probability nonsense words. |
-| `--top-p` | **Nucleus Filter**: Restricts choices by cumulative prob. | `0.9` | `0.0` to `1.0` (e.g. `0.9`, `0.95`) | Keeps candidate pool focused. |
-
----
-
-## 📦 4. Corpus Encoding Settings (`encode_corpus.py`)
-
-Converts text into binary files (`data/train.bin`).
-
-| Argument | Meaning | Default | Available / Allowed Values |
+| Argument / Flag | Description | Default | Example Usage |
 | :--- | :--- | :--- | :--- |
-| `--train-split`, `-s` | **Train/Validation Split**: Ratio of data used for training. | `0.95` | `0.80` (80% train / 20% val) <br> `0.90` (90% train / 10% val) <br> `0.95` (95% train / 5% val) |
-| `--seed` | **Split Seed**: Shuffling seed. | `42` | Any integer |
+| `--skip-collect` | Skip Stage 1 collectors (if raw data downloaded). | `false` | `npm run pipeline -- --skip-collect` |
+| `--skip-extract` | Skip Stage 2 extractors. | `false` | `npm run pipeline -- --skip-extract` |
+| `--skip-transform` | Skip Stage 3 transformers. | `false` | `npm run pipeline -- --skip-transform` |
+| `--skip-validate` | Skip Stage 4 validation engine. | `false` | `npm run pipeline -- --skip-validate` |
+| `--skip-dedup` | Skip Stage 5 deduplication engine. | `false` | `npm run pipeline -- --skip-dedup` |
+| `--skip-corpus` | Skip Stage 6 official corpus builder. | `false` | `npm run pipeline -- --skip-corpus` |
+| `--skip-split` | Skip Stage 7 dataset splitter. | `false` | `npm run pipeline -- --skip-split` |
 
 ---
 
-## 🕷️ 5. Web Crawler Settings (`npm run pipeline`)
+## 🔤 2. Tokenizer Training (`train_tokenizer.py`)
 
-| Argument | Meaning | Default | Available / Allowed Values |
-| :--- | :--- | :--- | :--- |
-| `--seed`, `-s` | **Start URL**: Initial website URL to scrape. | `"https://dev.to/"` | Any website URL (e.g. `https://react.dev/blog`) |
-| `--depth`, `-d` | **Link Depth**: Link depth traversal limit. | `4` | `1`, `2`, `3`, `4`, `5` |
-| `--maxPages`, `-m` | **Page Limit**: Maximum total pages to crawl. | `150` | `10`, `50`, `150`, `500`, `1000` |
+Builds subword BPE vocabulary from text corpus.
+
+| Argument | Meaning | Default | Allowed / Recommended Values | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `--input`, `-i` | Input text corpus file | `output/datasets/txt/train.txt` | Any `.txt` or `.jsonl` path | Text file used to learn BPE merges. |
+| `--vocab-size`, `-v` | Target vocabulary size | `32000` | `16000`, `32000`, `50257`, `65536` | Higher values compress text into fewer tokens. |
+| `--output`, `-o` | Model output directory | `models/tokenizer` | Any directory path (e.g. `models/v2_multisource/tokenizer`) | Directory saving `vocab.json`, `merges.txt`. |
+| `--verbose` | Print BPE training logs | `false` | Flag | Displays merge progress during training. |
+| `--stats` | Print training statistics | `false` | Flag | Displays compression ratio summary. |
 
 ---
 
-## 📐 6. Model Presets Summary
+## 📦 3. Corpus Binary Encoder (`encode_corpus.py`)
 
-Summary of presets defined in [llm/config/defaults.py](file:///Users/engmare/personal-projects/crawler/llm/config/defaults.py):
+Converts text corpus into zero-memory C-aligned binary files (`train.bin`, `validation.bin`).
 
-| Preset | Layers | Embed Dim | Heads | MLP Dim | Total Params | Best Used For |
+| Argument | Meaning | Default | Allowed Values | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `--corpus`, `-c` | Input raw text corpus | `output/datasets/txt/train.txt` | Any `.txt` or `.jsonl` file | Input text corpus file to encode. |
+| `--tokenizer`, `-t` | Tokenizer directory | `models/tokenizer` | Any valid tokenizer directory | Path containing `vocab.json` & `merges.txt`. |
+| `--output`, `-o` | Output binary directory | `data` | Any valid directory (e.g. `data/v2_multisource`) | Where `train.bin` & `validation.bin` are saved. |
+| `--train-split` | Train/Val ratio split | `0.95` | `0.80`, `0.90`, `0.95` | Fraction of tokens assigned to `train.bin`. |
+| `--seed` | Random seed | `42` | Any integer | Guarantees deterministic splitting. |
+
+---
+
+## 🧠 4. Model Training (`train.py`)
+
+Trains PyTorch GPT checkpoints.
+
+| Argument | Meaning | Default | Allowed Values | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `--preset`, `-p` | Architecture size | `tiny` | `tiny`, `small`, `medium` (or `base`), `large` | `tiny` (~15M), `small` (~125M), `medium` (~350M). |
+| `--epochs`, `-e` | Total training epochs | `5` | `1` to `20` | Number of passes over dataset. |
+| `--batch-size`, `-b` | Batch size per GPU step | `4` | `4`, `8`, `16`, `32` | Lower on local GPU/MPS to prevent OOM. |
+| `--context-length`, `-l` | Context window size | `512` | `128`, `512`, `1024` | Token context length per sample. |
+| `--gradient-accumulation-steps` | Gradient accumulation | `1` | `1`, `4`, `8`, `16` | Accumulates micro-batches to emulate large batch size. |
+| `--learning-rate`, `-lr` | Learning rate peak | `3e-4` | `1e-4` to `6e-4` | Peak AdamW learning rate. |
+| `--dataset-dir`, `-d` | Binary data directory | `data` | Any valid folder path | Folder containing `train.bin`. |
+| `--checkpoint-dir` | Checkpoints folder | `checkpoints` | Any valid folder path | Output directory for `.pt` model files. |
+
+---
+
+## 💬 5. Text Generation & Sampling (`generate.py`)
+
+Prompts trained model with streaming BPE decoding.
+
+| Argument | Meaning | Default | Allowed Values | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `--checkpoint`, `-c` | Saved model checkpoint | `checkpoints/best_checkpoint_medium.pt` | Any valid `.pt` file | PyTorch model checkpoint path. |
+| `--tokenizer`, `-t` | Tokenizer directory | `models/tokenizer` | Any valid tokenizer directory | Path to tokenizer folder. |
+| `--preset`, `-p` | Architecture preset | Auto-detected | `tiny`, `small`, `medium`, `large` | Auto-detects preset from checkpoint name. |
+| `--prompt` | Input prompt text | `None` | Any text string | If omitted, launches interactive REPL chat. |
+| `--max-new-tokens`, `-n` | Max tokens generated | `100` | Any positive integer | Maximum tokens generated per prompt. |
+| `--temperature` | Sampling temperature | `0.7` | `0.0` (Greedy) to `1.0` (Creative) | Controls randomness. Lower (`0.3`) for code. |
+| `--top-k` | Top-K sampling filter | `50` | `0` (Disabled), `10`, `50` | Filters low-probability tokens. |
+| `--top-p` | Nucleus sampling filter | `0.9` | `0.0` to `1.0` | Keeps top cumulative probability tokens. |
+
+---
+
+## 📐 6. Model Architecture Presets Summary
+
+Defined in [llm/config/defaults.py](file:///Users/engmare/personal-projects/crawler/llm/config/defaults.py):
+
+| Preset Name | Layers | Embed Dim | Heads | MLP Dim | Total Parameters | Context Window |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`tiny`** | 6 | 384 | 6 | 1536 | ~15 Million | Quick local testing on your Mac |
-| **`small`** | 12 | 768 | 12 | 3072 | ~124 Million | Standard GPT-2 Small for Cloud GPUs |
-| **`medium`** (or `base`) | 24 | 1024 | 16 | 4096 | ~350 Million | Standard GPT-2 Medium for higher accuracy |
-| **`large`** | 36 | 1280 | 20 | 5120 | ~774 Million | Standard GPT-2 Large for production models |
+| **`tiny`** | 6 | 384 | 6 | 1536 | ~15 Million | 512 |
+| **`small`** | 12 | 768 | 12 | 3072 | ~124 Million | 512 |
+| **`medium`** (or `base`) | 24 | 1024 | 16 | 4096 | ~350 Million | 1024 |
+| **`large`** | 36 | 1280 | 20 | 5120 | ~774 Million | 1024 |
