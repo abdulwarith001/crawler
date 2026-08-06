@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as cheerio from 'cheerio';
-import { Plugin } from '../src/plugins/plugin.js';
-import { CrawledPage } from '../src/types/index.js';
+import { Plugin, CrawledPage } from '../src/plugins/plugin.js';
 
 interface DummyProduct {
   name: string;

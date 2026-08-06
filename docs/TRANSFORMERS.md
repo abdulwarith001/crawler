@@ -1,0 +1,169 @@
+# Stage 3: Transformers Specification & User Guide
+
+The **Transformers Engine** is Stage 3 of the AI data pipeline. It reads structured extraction output from Stage 2 (`output/extracted/`) and converts them into standardized, formatted, high-quality, LLM-ready training documents exported as JSONL (`output/transformed/`).
+
+---
+
+## 1. 🐙 GitHub Transformer (`transform:github`)
+
+Converts structured GitHub repository extraction records into single-line JSONL training documents (`output/transformed/github.jsonl`).
+
+### Command Usage:
+```bash
+# Transform all extracted GitHub datasets in output/extracted/github/:
+npm run transform:github
+
+# Custom input/output directories:
+npm run transform:github -- output/extracted/github output/transformed/github
+```
+
+### Transformation & Noise Filtering Rules:
+* 🚫 Rejects binary files (`category === 'binary'` or `.png`, `.jpg`, `.wasm`, `.zip`).
+* 🚫 Rejects generated build artifacts (`category === 'generated'` or `.map`, `dist/`, `build/`).
+* 🚫 Rejects lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`).
+* 🚫 Rejects vendored dependencies (`node_modules/`, `vendor/`, `third_party/`).
+* 🚫 Rejects empty code strings or oversized files (`> 500KB`).
+* ✅ Preserves exact indentation, code formatting, and markdown structure.
+* ✅ Formats repository header, README section, and source file code blocks.
+
+### JSONL Schema Structure:
+```json
+{
+  "id": "github-vitejs-vite",
+  "source": "github",
+  "repository": "vitejs/vite",
+  "language": "TypeScript",
+  "license": "MIT",
+  "text": "Repository:\nvitejs/vite\n\nDescription:\n...\n\nPrimary Language:\nTypeScript\n\nREADME\n...\n\nImportant Source Files\n\nPath:\nsrc/node/index.ts\n\nLanguage:\nTypeScript\n\nCode:\n...",
+  "metadata": {
+    "transformedAt": "2026-08-06T15:11:10.000Z",
+    "totalFilesIncluded": 2381,
+    "totalLines": 163751,
+    "estimatedTokens": 1212150
+  }
+}
+```
+
+* **Output Location**: `output/transformed/github/{slug}.jsonl` and `output/transformed/github.jsonl`.
+
+---
+
+## 2. 📚 Documentation Transformer (`transform:doc`)
+
+Converts structured documentation extraction records from `output/extracted/documentation/` into single-line JSONL training documents (`output/transformed/documentation.jsonl`).
+
+### Command Usage:
+```bash
+# Transform all extracted documentation datasets:
+npm run transform:doc
+
+# Custom input/output directories:
+npm run transform:doc -- output/extracted/documentation output/transformed/documentation
+```
+
+### Noise Filtering & Preservation Rules:
+* 🚫 Rejects UI navigation (`navigation`), sidebars (`sidebar`), and footers (`footer`).
+* 🚫 Rejects noisy meta text ("Edit this page on GitHub", "Was this page helpful?", copyright notices, ads).
+* ✅ Preserves headings, explanations, API signatures, parameter tables, code examples (`example`, `tutorial`), and callouts (`warning`, `tip`).
+
+### JSONL Schema Structure:
+```json
+{
+  "id": "doc-app_use",
+  "source": "documentation",
+  "title": "app.use()",
+  "url": "https://expressjs.com/api.html#app.use",
+  "text": "Source:\nExpress Documentation\n\nTitle:\napp.use()\n\nURL:\nhttps://expressjs.com/api.html#app.use\n\n## app.use([path,] callback [, callback...])\n\nMounts the specified middleware function...\n\nExample:\n```js\napp.use(express.json());\n```",
+  "metadata": {
+    "transformedAt": "2026-08-06T15:27:54.000Z",
+    "totalSectionsIncluded": 4,
+    "totalLines": 140,
+    "estimatedTokens": 450
+  }
+}
+```
+
+* **Output Location**: `output/transformed/documentation/{slug}.jsonl` and `output/transformed/documentation.jsonl`.
+
+---
+
+## 3. 💬 Stack Overflow Transformer (`transform:stack`)
+
+Converts extracted Stack Overflow Q&A threads from `output/extracted/stackoverflow/` into conversational prompt-response training documents (`output/transformed/stackoverflow.jsonl`).
+
+### Command Usage:
+```bash
+# Transform all extracted Stack Overflow Q&A datasets:
+npm run transform:stack
+
+# Custom input/output directories:
+npm run transform:stack -- output/extracted/stackoverflow output/transformed/stackoverflow
+```
+
+### Noise Filtering & Preservation Rules:
+* 🚫 Rejects platform metadata (vote counts, reputation scores, timestamps, edit signatures, share links).
+* 🚫 Rejects promotional ads, related post links, and navigation bars.
+* ✅ Preserves Question title/body, Accepted Answer (`is_accepted === true`) or top community answer, code blocks with language tags, and key comments.
+
+### JSONL Schema Structure:
+```json
+{
+  "id": "stack-1049800",
+  "source": "stackoverflow",
+  "questionId": 1049800,
+  "title": "How do I debounce a function in JavaScript?",
+  "tags": ["javascript", "debounce"],
+  "text": "Question\n\nHow do I debounce a function in JavaScript?\n\nTags:\njavascript, debounce\n\nAccepted Answer\n\nUse setTimeout and clearTimeout...\n\nCode\n\n```js\nfunction debounce() {}\n```",
+  "metadata": {
+    "transformedAt": "2026-08-06T15:48:25.000Z",
+    "totalAnswersIncluded": 1,
+    "totalCodeBlocksIncluded": 1,
+    "totalLines": 25,
+    "estimatedTokens": 180
+  }
+}
+```
+
+* **Output Location**: `output/transformed/stackoverflow/{question_id}.jsonl` and `output/transformed/stackoverflow.jsonl`.
+
+---
+
+## 4. 🌐 Wikipedia Transformer (`transform:wiki`)
+
+Converts extracted Wikipedia articles from `output/extracted/wikipedia/` into clean factual training documents (`output/transformed/wikipedia.jsonl`).
+
+### Command Usage:
+```bash
+# Transform all extracted Wikipedia article datasets:
+npm run transform:wiki
+
+# Custom input/output directories:
+npm run transform:wiki -- output/extracted/wikipedia output/transformed/wikipedia
+```
+
+### Noise Filtering & Preservation Rules:
+* 🚫 Rejects citation numbers (`[1]`, `[citation needed]`, `[note 1]`), edit markers (`[edit]`), and lat/long coordinates.
+* 🚫 Rejects noise sections ("References", "See also", "External links", "Further reading", "Notes", "Categories").
+* ✅ Preserves Article Title, Summary/Lead paragraphs, Section headings (`## History`), 2D data tables, and bullet lists.
+
+### JSONL Schema Structure:
+```json
+{
+  "id": "wiki-operating_system",
+  "source": "wikipedia",
+  "title": "Operating System",
+  "url": "https://en.wikipedia.org/wiki/Operating_system",
+  "text": "Title\n\nOperating System\n\nSummary\n\nAn operating system (OS) is system software...\n\n## History\n\nEarly computers...",
+  "metadata": {
+    "transformedAt": "2026-08-06T15:52:00.000Z",
+    "totalSectionsIncluded": 5,
+    "totalTablesIncluded": 1,
+    "totalLines": 80,
+    "estimatedTokens": 400
+  }
+}
+```
+
+* **Output Location**: `output/transformed/wikipedia/{slug}.jsonl` and `output/transformed/wikipedia.jsonl`.
+
+---

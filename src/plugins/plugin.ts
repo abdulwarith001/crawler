@@ -1,5 +1,15 @@
 import type { CheerioAPI } from 'cheerio';
-import type { CrawledPage } from '../types/index.js';
+
+export interface CrawledPage {
+  url: string;
+  parent?: string | null;
+  depth: number;
+  status: number;
+  title: string;
+  html: string;
+  links: string[];
+  crawledAt: string;
+}
 
 /**
  * Generic Plugin Interface for the Extraction Engine.

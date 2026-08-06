@@ -1,0 +1,205 @@
+import pLimit from 'p-limit';
+import { DocConfigLoader } from './config/docConfigLoader.js';
+import { DocCrawlConfig, DocCrawlConfigInput } from './config/docConfig.js';
+import { CompositeUrlFilter } from './filters/compositeUrlFilter.js';
+import { BfsQueue } from './queue/bfsQueue.js';
+import { IDocQueue } from './queue/queueInterface.js';
+import { DocFetcher } from './fetcher/docFetcher.js';
+import { IDocFetcher } from './fetcher/fetcherInterface.js';
+import { DocStorage } from './storage/docStorage.js';
+import { RawDocDataset, RawDocPage, QueueItem } from './types/index.js';
+
+export type ProgressCallback = (message: string) => void;
+
+/**
+ * DocumentationCollector Master Orchestrator:
+ * Executes generic BFS documentation crawling across any target documentation site.
+ * Responsibilities:
+ * - Enforce depth, page limits, concurrency delays, and domain/path filters.
+ * - Manage resumable checkpoint state for crash-recovery.
+ * - Export raw JSON dataset to output/raw/documentation/{domain}.json.
+ */
+export class DocumentationCollector {
+  private readonly configLoader: DocConfigLoader;
+
+  constructor(
+    private readonly customQueue?: IDocQueue,
+    private readonly customFetcher?: IDocFetcher
+  ) {
+    this.configLoader = new DocConfigLoader();
+  }
+
+  /**
+   * Runs the BFS crawl pipeline for a given seed URL or config.
+   *
+   * @param input Seed URL string (e.g. "https://react.dev") or partial config object
+   * @param onProgress Optional progress logging callback
+   * @returns RawDocDataset object
+   */
+  public async collect(
+    input: string | DocCrawlConfigInput,
+    onProgress?: ProgressCallback
+  ): Promise<RawDocDataset> {
+    const rawInput: DocCrawlConfigInput = typeof input === 'string' ? { seedUrl: input } : input;
+    const config = this.configLoader.load(rawInput);
+
+    const log = (msg: string) => {
+      if (onProgress) onProgress(msg);
+      else console.log(msg);
+    };
+
+    log('Starting Documentation Collector\n');
+    log(`Loaded seed:\n${config.seedUrl}\n`);
+
+    const filter = new CompositeUrlFilter(config);
+    const storage = new DocStorage(config);
+    const domainSlug = storage.getDomainSlug(config.seedUrl);
+
+    const queue: IDocQueue = this.customQueue || new BfsQueue(config);
+    const fetcher: IDocFetcher = this.customFetcher || new DocFetcher(config);
+
+    if (config.fresh) {
+      await queue.clearCheckpoint(domainSlug);
+    }
+
+    // Attempt to load existing queue checkpoint for resume support
+    const restored = !config.fresh && (await queue.loadCheckpoint(domainSlug));
+    if (restored) {
+      log(`[Resume Mode] Restored queue checkpoint for "${domainSlug}". Resuming crawl...`);
+    } else {
+      // Seed the initial crawl
+      const seedFilterRes = filter.normalizeAndFilter(config.seedUrl, config.seedUrl);
+      if (seedFilterRes.normalizedUrl) {
+        queue.enqueue({
+          url: seedFilterRes.normalizedUrl,
+          depth: 0,
+          parentUrl: null,
+        });
+      }
+    }
+
+    const collectedPages: RawDocPage[] = [];
+    const workerLimit = pLimit(config.concurrency);
+
+    while (queue.size() > 0 && collectedPages.length < config.maxPages) {
+      // Dequeue a batch of items up to concurrency limit
+      const batchItems: QueueItem[] = [];
+      while (
+        queue.size() > 0 &&
+        batchItems.length < config.concurrency &&
+        collectedPages.length + batchItems.length < config.maxPages
+      ) {
+        const item = queue.dequeue();
+        if (item && !queue.isVisited(item.url)) {
+          queue.markVisited(item.url);
+          batchItems.push(item);
+        }
+      }
+
+      if (batchItems.length === 0) break;
+
+      const batchPromises = batchItems.map((item) =>
+        workerLimit(async () => {
+          const page = await fetcher.fetchPage(item.url, item.depth);
+          if (page) {
+            collectedPages.push(page);
+            log(
+              `  [Page ${collectedPages.length}/${config.maxPages} | Depth ${item.depth}] ${item.url} (Queued: ${queue.size()})`
+            );
+
+            // Discover and filter internal child links
+            for (const rawLink of page.links) {
+              const filterRes = filter.normalizeAndFilter(rawLink, item.url);
+              if (filterRes.allowed && filterRes.normalizedUrl) {
+                queue.enqueue({
+                  url: filterRes.normalizedUrl,
+                  depth: item.depth + 1,
+                  parentUrl: item.url,
+                });
+              }
+            }
+          }
+        })
+      );
+
+      await Promise.all(batchPromises);
+
+      // Periodically save checkpoint
+      if (collectedPages.length > 0 && collectedPages.length % 50 === 0) {
+        await queue.saveCheckpoint(domainSlug);
+        log(`  💾 [Checkpoint Saved] ${collectedPages.length} pages persisted to cache.`);
+      }
+
+      // Respect rate-limiting request delay between batch runs
+      if (config.requestDelayMs > 0 && queue.size() > 0) {
+        await new Promise((res) => setTimeout(res, config.requestDelayMs));
+      }
+    }
+
+    // Crawl complete: clear queue checkpoint
+    await queue.clearCheckpoint(domainSlug);
+
+    const dataset: RawDocDataset = {
+      domain: domainSlug,
+      seedUrl: config.seedUrl,
+      totalPages: collectedPages.length,
+      collectedAt: new Date().toISOString(),
+      pages: collectedPages,
+    };
+
+    const savedFilePath = await storage.saveDataset(dataset);
+    const filterStats = filter.getStats();
+
+    log(`Visited:\n${collectedPages.length} pages\n`);
+    log(`Queued:\n${queue.size()} pages\n`);
+    log(`Skipped:\n${filterStats.skippedCount} pages\n`);
+    log(`Saved:\n${savedFilePath}`);
+
+    return dataset;
+  }
+
+  /**
+   * Runs batch crawl across multiple documentation sites concurrently.
+   *
+   * @param inputs Array of seed URLs or configuration objects
+   * @param commonConfig Common default crawl options
+   * @param onProgress Optional progress logging callback
+   * @returns Array of collected RawDocDataset objects
+   */
+  public async collectBatch(
+    inputs: (string | DocCrawlConfigInput)[],
+    commonConfig: Partial<DocCrawlConfigInput> = {},
+    onProgress?: ProgressCallback
+  ): Promise<RawDocDataset[]> {
+    const log = (msg: string) => {
+      if (onProgress) onProgress(msg);
+      else console.log(msg);
+    };
+
+    log(`[Batch Collector] Starting batch collection for ${inputs.length} documentation sites...\n`);
+
+    const datasets: RawDocDataset[] = [];
+    const limit = pLimit(2); // Process up to 2 documentation sites concurrently
+    let completedCount = 0;
+
+    const tasks = inputs.map((item) =>
+      limit(async () => {
+        const inputObj: DocCrawlConfigInput =
+          typeof item === 'string' ? { ...commonConfig, seedUrl: item } : { ...commonConfig, ...item };
+
+        try {
+          const dataset = await this.collect(inputObj, log);
+          datasets.push(dataset);
+          completedCount++;
+          log(`\n✅ [Batch Progress] Completed (${completedCount}/${inputs.length}): ${dataset.domain}\n`);
+        } catch (err) {
+          completedCount++;
+          log(`\n❌ [Batch Error] Failed to collect site "${typeof item === 'string' ? item : item.seedUrl}": ${err instanceof Error ? err.message : String(err)}\n`);
+        }
+      })
+    );
+
+    await Promise.all(tasks);
+    return datasets;
+  }
+}

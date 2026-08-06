@@ -1,0 +1,13 @@
+{
+  "tags": ["reactjs", "typescript"],
+  "maxQuestions": 500,
+  "pageSize": 50,
+  "minScore": 2,
+  "acceptedAnswersOnly": false,
+  "fresh": false,
+  "requestDelayMs": 250,
+  "stackExchangeKey": "",
+  "retryCount": 3,
+  "requestTimeoutMs": 10000,
+  "outputDir": "output/raw/stackoverflow"
+}

@@ -7,6 +7,7 @@ env/
 
 # Build Output & Caches
 dist/
+.cache/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -20,10 +21,12 @@ models/
 *.pth
 *.ckpt
 *.bin
+*.zip
 
 # Data & Pipeline Output
 output/
 data/
+datasets/
 *.jsonl
 *.tmp.jsonl
 *.embeddings.json

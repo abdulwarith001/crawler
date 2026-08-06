@@ -1,0 +1,14 @@
+{
+  "sites": ["https://expressjs.com"],
+  "maxPages": 100,
+  "maxDepth": 5,
+  "concurrency": 10,
+  "requestDelayMs": 50,
+  "respectRobotsTxt": true,
+  "sameDomainOnly": true,
+  "scopedPathOnly": false,
+  "fresh": false,
+  "retryCount": 3,
+  "requestTimeoutMs": 10000,
+  "outputDir": "output/raw/documentation"
+}

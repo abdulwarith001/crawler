@@ -1,0 +1,12 @@
+{
+  "seeds": ["Artificial intelligence"],
+  "maxDepth": 2,
+  "maxPages": 50,
+  "concurrency": 5,
+  "requestDelayMs": 10,
+  "sameDomainOnly": true,
+  "fresh": false,
+  "retryCount": 3,
+  "requestTimeoutMs": 10000,
+  "outputDir": "output/raw/wikipedia"
+}
