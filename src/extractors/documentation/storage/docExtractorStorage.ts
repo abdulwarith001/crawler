@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import readline from 'node:readline';
 import path from 'node:path';
 import { ExtractorConfig } from '../config/extractorConfig.js';
 import { ExtractedDocDataset, ExtractedDocDatasetSchema } from '../types/index.js';
@@ -32,25 +34,29 @@ export class DocExtractorStorage {
   }
 
   /**
-   * Reads raw documentation dataset from disk.
+   * Reads raw documentation dataset from disk using streaming for large files.
    *
-   * @param filename JSON filename inside inputDir
+   * @param filename JSON or JSONL filename inside inputDir
    * @returns Parsed JSON object or null if not found
    */
   public async readRawDataset(filename: string): Promise<any | null> {
     const filePath = path.join(this.inputDir, filename);
     try {
-      const content = await fs.readFile(filePath, 'utf-8');
       if (filename.endsWith('.jsonl')) {
-        const lines = content.split('\n').filter((line) => line.trim().length > 0);
+        const fileStream = fsSync.createReadStream(filePath, { encoding: 'utf-8' });
+        const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
         const pages: any[] = [];
-        for (const line of lines) {
-          try {
-            pages.push(JSON.parse(line));
-          } catch {
-            // Ignore incomplete line from interrupted writes
+
+        for await (const line of rl) {
+          if (line && line.trim().length > 0) {
+            try {
+              pages.push(JSON.parse(line));
+            } catch {
+              // Ignore incomplete lines from interrupted writes
+            }
           }
         }
+
         const slug = filename.replace('.jsonl', '');
         return {
           domain: slug,
@@ -60,8 +66,11 @@ export class DocExtractorStorage {
           pages,
         };
       }
+
+      const content = await fs.readFile(filePath, 'utf-8');
       return JSON.parse(content);
-    } catch {
+    } catch (err: any) {
+      console.warn(`[Storage Warning] Error reading raw dataset file "${filename}":`, err?.message || String(err));
       return null;
     }
   }
