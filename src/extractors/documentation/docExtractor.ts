@@ -1,3 +1,4 @@
+import pLimit from 'p-limit';
 import * as cheerio from 'cheerio';
 import { ExtractorConfigLoader } from './config/extractorConfigLoader.js';
 import { ExtractorConfigInput } from './config/extractorConfig.js';
@@ -65,7 +66,7 @@ export class DocExtractor {
     let errorCount = 0;
 
     for (const filename of rawFiles) {
-      log(`Loading documentation page: "${filename}"...\n`);
+      log(`Processing raw dataset: "${filename}"...`);
 
       const rawData = await storage.readRawDataset(filename);
       if (!rawData) {
@@ -80,86 +81,78 @@ export class DocExtractor {
         ? rawData.pages
         : [rawData];
 
-      for (const item of pages) {
-        try {
-          const url: string = item.url || item.link || 'https://example.com/docs';
-          const rawHtml: string = item.html || item.content || item.body || '';
-          const title: string = item.title || item.heading || 'Documentation Page';
+      const pageLimit = pLimit(16);
+      let fileExtractedCount = 0;
 
-          if (!rawHtml) continue;
+      const pageTasks = pages.map((item: any) =>
+        pageLimit(async () => {
+          try {
+            const url: string = item.url || item.link || 'https://example.com/docs';
+            const rawHtml: string = item.html || item.content || item.body || '';
+            const title: string = item.title || item.heading || 'Documentation Page';
 
-          // Skip non-English locales
-          const langResult = this.languageFilter.shouldKeep(url);
-          if (!langResult.allowed) {
-            log(`[Extractor Skip] ${langResult.reason}: ${url}`);
-            continue;
+            if (!rawHtml) return;
+
+            // Skip non-English locales
+            const langResult = this.languageFilter.shouldKeep(url);
+            if (!langResult.allowed) return;
+
+            // Skip ignored utility/archive/assembly/marketing paths
+            const shouldIgnorePath = this.ignoredPaths.some((ignored) =>
+              url.toLowerCase().includes(ignored.toLowerCase())
+            );
+            if (shouldIgnorePath) return;
+
+            // Skip historical software release version routes
+            if (/\/\d+\.\d+(\.\d+)?\//.test(url)) return;
+
+            const $ = cheerio.load(rawHtml);
+
+            const page: DocPage = {
+              url,
+              title: $('title').text().trim() || title,
+              language: $('html').attr('lang') || 'en',
+              siteName: $('meta[property="og:site_name"]').attr('content') || undefined,
+            };
+
+            const sections = this.sectionClassifier.extractSections($);
+            const codeBlocks = this.codeExtractor.extractCodeBlocks($);
+            const tables = this.tableExtractor.extractTables($);
+            const links = this.linkExtractor.extractLinks($, url);
+
+            const dataset: ExtractedDocDataset = {
+              page,
+              sections,
+              codeBlocks,
+              tables,
+              links,
+              metadata: {
+                extractedAt: new Date().toISOString(),
+                totalSections: sections.length,
+                totalCodeBlocks: codeBlocks.length,
+                totalTables: tables.length,
+                totalLinks: links.length,
+              },
+            };
+
+            let slug = filename.replace(/\.json$/i, '');
+            if (pages.length > 1) {
+              const pathSlug = url.split('/').pop() || 'page';
+              slug = `${slug}_${pathSlug}`;
+            }
+
+            await storage.saveExtractedDataset(dataset, slug);
+            datasets.push(dataset);
+            fileExtractedCount++;
+          } catch (itemErr: any) {
+            errorCount++;
+            log(`❌ [Extractor Error] Failed to extract page in "${filename}": ${itemErr.message || String(itemErr)}`);
           }
+        })
+      );
 
-          // Skip ignored utility/archive/assembly/marketing paths
-          const shouldIgnorePath = this.ignoredPaths.some((ignored) =>
-            url.toLowerCase().includes(ignored.toLowerCase())
-          );
-          if (shouldIgnorePath) {
-            log(`[Extractor Skip] Skipping ignored route: ${url}`);
-            continue;
-          }
-
-          // Skip historical software release version routes (e.g., /1.51.0/ or /1.51/ in Rust docs)
-          if (/\/\d+\.\d+(\.\d+)?\//.test(url)) {
-            log(`[Extractor Skip] Skipping historical version route: ${url}`);
-            continue;
-          }
-
-          const $ = cheerio.load(rawHtml);
-
-          const page: DocPage = {
-            url,
-            title: $('title').text().trim() || title,
-            language: $('html').attr('lang') || 'en',
-            siteName: $('meta[property="og:site_name"]').attr('content') || undefined,
-          };
-
-          const sections = this.sectionClassifier.extractSections($);
-          const codeBlocks = this.codeExtractor.extractCodeBlocks($);
-          const tables = this.tableExtractor.extractTables($);
-          const links = this.linkExtractor.extractLinks($, url);
-
-          const dataset: ExtractedDocDataset = {
-            page,
-            sections,
-            codeBlocks,
-            tables,
-            links,
-            metadata: {
-              extractedAt: new Date().toISOString(),
-              totalSections: sections.length,
-              totalCodeBlocks: codeBlocks.length,
-              totalTables: tables.length,
-              totalLinks: links.length,
-            },
-          };
-
-          let slug = filename.replace(/\.json$/i, '');
-          if (pages.length > 1) {
-            const pathSlug = url.split('/').pop() || 'page';
-            slug = `${slug}_${pathSlug}`;
-          }
-
-          const savedPath = await storage.saveExtractedDataset(dataset, slug);
-          datasets.push(dataset);
-
-          log(`Detected:`);
-          log(`Title: ${page.title}`);
-          log(`Sections: ${sections.length}`);
-          log(`Code Blocks: ${codeBlocks.length}`);
-          log(`Tables: ${tables.length}`);
-          log(`Links: ${links.length}\n`);
-          log(`Saved extracted repository.`);
-        } catch (itemErr: any) {
-          errorCount++;
-          log(`❌ [Extractor Error] Failed to extract page in "${filename}": ${itemErr.message || String(itemErr)}`);
-        }
-      }
+      await Promise.all(pageTasks);
+      log(`  ✅ Extracted ${fileExtractedCount.toLocaleString()} pages from "${filename}".\n`);
     }
 
     const totalCodeBlocks = datasets.reduce((acc, d) => acc + (d.codeBlocks ? d.codeBlocks.length : 0), 0);
