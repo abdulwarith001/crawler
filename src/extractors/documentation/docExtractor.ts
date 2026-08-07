@@ -62,6 +62,7 @@ export class DocExtractor {
     }
 
     const datasets: ExtractedDocDataset[] = [];
+    let errorCount = 0;
 
     for (const filename of rawFiles) {
       log(`Loading documentation page: "${filename}"...\n`);
@@ -80,81 +81,99 @@ export class DocExtractor {
         : [rawData];
 
       for (const item of pages) {
-        const url: string = item.url || item.link || 'https://example.com/docs';
-        const rawHtml: string = item.html || item.content || item.body || '';
-        const title: string = item.title || item.heading || 'Documentation Page';
+        try {
+          const url: string = item.url || item.link || 'https://example.com/docs';
+          const rawHtml: string = item.html || item.content || item.body || '';
+          const title: string = item.title || item.heading || 'Documentation Page';
 
-        if (!rawHtml) continue;
+          if (!rawHtml) continue;
 
-        // Skip non-English locales
-        const langResult = this.languageFilter.shouldKeep(url);
-        if (!langResult.allowed) {
-          log(`[Extractor Skip] ${langResult.reason}: ${url}`);
-          continue;
+          // Skip non-English locales
+          const langResult = this.languageFilter.shouldKeep(url);
+          if (!langResult.allowed) {
+            log(`[Extractor Skip] ${langResult.reason}: ${url}`);
+            continue;
+          }
+
+          // Skip ignored utility/archive/assembly/marketing paths
+          const shouldIgnorePath = this.ignoredPaths.some((ignored) =>
+            url.toLowerCase().includes(ignored.toLowerCase())
+          );
+          if (shouldIgnorePath) {
+            log(`[Extractor Skip] Skipping ignored route: ${url}`);
+            continue;
+          }
+
+          // Skip historical software release version routes (e.g., /1.51.0/ or /1.51/ in Rust docs)
+          if (/\/\d+\.\d+(\.\d+)?\//.test(url)) {
+            log(`[Extractor Skip] Skipping historical version route: ${url}`);
+            continue;
+          }
+
+          const $ = cheerio.load(rawHtml);
+
+          const page: DocPage = {
+            url,
+            title: $('title').text().trim() || title,
+            language: $('html').attr('lang') || 'en',
+            siteName: $('meta[property="og:site_name"]').attr('content') || undefined,
+          };
+
+          const sections = this.sectionClassifier.extractSections($);
+          const codeBlocks = this.codeExtractor.extractCodeBlocks($);
+          const tables = this.tableExtractor.extractTables($);
+          const links = this.linkExtractor.extractLinks($, url);
+
+          const dataset: ExtractedDocDataset = {
+            page,
+            sections,
+            codeBlocks,
+            tables,
+            links,
+            metadata: {
+              extractedAt: new Date().toISOString(),
+              totalSections: sections.length,
+              totalCodeBlocks: codeBlocks.length,
+              totalTables: tables.length,
+              totalLinks: links.length,
+            },
+          };
+
+          let slug = filename.replace(/\.json$/i, '');
+          if (pages.length > 1) {
+            const pathSlug = url.split('/').pop() || 'page';
+            slug = `${slug}_${pathSlug}`;
+          }
+
+          const savedPath = await storage.saveExtractedDataset(dataset, slug);
+          datasets.push(dataset);
+
+          log(`Detected:`);
+          log(`Title: ${page.title}`);
+          log(`Sections: ${sections.length}`);
+          log(`Code Blocks: ${codeBlocks.length}`);
+          log(`Tables: ${tables.length}`);
+          log(`Links: ${links.length}\n`);
+          log(`Saved extracted repository.`);
+        } catch (itemErr: any) {
+          errorCount++;
+          log(`❌ [Extractor Error] Failed to extract page in "${filename}": ${itemErr.message || String(itemErr)}`);
         }
-
-        // Skip ignored utility/archive/assembly/marketing paths
-        const shouldIgnorePath = this.ignoredPaths.some((ignored) =>
-          url.toLowerCase().includes(ignored.toLowerCase())
-        );
-        if (shouldIgnorePath) {
-          log(`[Extractor Skip] Skipping ignored route: ${url}`);
-          continue;
-        }
-
-        // Skip historical software release version routes (e.g., /1.51.0/ or /1.51/ in Rust docs)
-        if (/\/\d+\.\d+(\.\d+)?\//.test(url)) {
-          log(`[Extractor Skip] Skipping historical version route: ${url}`);
-          continue;
-        }
-
-        const $ = cheerio.load(rawHtml);
-
-        const page: DocPage = {
-          url,
-          title: $('title').text().trim() || title,
-          language: $('html').attr('lang') || 'en',
-          siteName: $('meta[property="og:site_name"]').attr('content') || undefined,
-        };
-
-        const sections = this.sectionClassifier.extractSections($);
-        const codeBlocks = this.codeExtractor.extractCodeBlocks($);
-        const tables = this.tableExtractor.extractTables($);
-        const links = this.linkExtractor.extractLinks($, url);
-
-        const dataset: ExtractedDocDataset = {
-          page,
-          sections,
-          codeBlocks,
-          tables,
-          links,
-          metadata: {
-            extractedAt: new Date().toISOString(),
-            totalSections: sections.length,
-            totalCodeBlocks: codeBlocks.length,
-            totalTables: tables.length,
-            totalLinks: links.length,
-          },
-        };
-
-        let slug = filename.replace(/\.json$/i, '');
-        if (pages.length > 1) {
-          const pathSlug = url.split('/').pop() || 'page';
-          slug = `${slug}_${pathSlug}`;
-        }
-
-        const savedPath = await storage.saveExtractedDataset(dataset, slug);
-        datasets.push(dataset);
-
-        log(`Detected:`);
-        log(`Title: ${page.title}`);
-        log(`Sections: ${sections.length}`);
-        log(`Code Blocks: ${codeBlocks.length}`);
-        log(`Tables: ${tables.length}`);
-        log(`Links: ${links.length}\n`);
-        log(`Saved extracted repository.`);
       }
     }
+
+    const totalCodeBlocks = datasets.reduce((acc, d) => acc + (d.codeBlocks ? d.codeBlocks.length : 0), 0);
+    const totalSections = datasets.reduce((acc, d) => acc + (d.sections ? d.sections.length : 0), 0);
+
+    log(`\n========================================`);
+    log(`  Documentation Extraction Summary`);
+    log(`========================================`);
+    log(`  Raw Files Processed : ${rawFiles.length}`);
+    log(`  Extracted Datasets  : ${datasets.length}`);
+    log(`  Total Sections      : ${totalSections.toLocaleString()}`);
+    log(`  Total Code Blocks   : ${totalCodeBlocks.toLocaleString()}`);
+    log(`  Total Errors        : ${errorCount}`);
+    log(`========================================\n`);
 
     return datasets;
   }
