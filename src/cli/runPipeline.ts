@@ -147,7 +147,8 @@ async function main() {
 
     const stepStart = Date.now();
     try {
-      execSync(step.cmd, { stdio: 'inherit', cwd: process.cwd() });
+      const output = execSync(step.cmd, { stdio: 'pipe', cwd: process.cwd() });
+      if (output) process.stdout.write(output);
       const elapsed = ((Date.now() - stepStart) / 1000).toFixed(2);
       console.log(`✔ Completed ${step.name}\n`);
       updateStatusLog(
@@ -158,9 +159,21 @@ async function main() {
         `Successfully completed in ${elapsed}s.`
       );
     } catch (err: any) {
-      const errorMsg = err.stderr ? err.stderr.toString() : err.message || String(err);
+      if (err.stdout) process.stdout.write(err.stdout);
+      if (err.stderr) process.stderr.write(err.stderr);
+
+      const stderrOutput = err.stderr ? err.stderr.toString() : '';
+      const stdoutOutput = err.stdout ? err.stdout.toString() : '';
+      const fullErrorDetail = [
+        `Command       : ${step.cmd}`,
+        `Exit Status   : ${err.status ?? 'Unknown'}`,
+        `Error Message : ${err.message}`,
+        stderrOutput ? `\n[STDERR Output]:\n${stderrOutput}` : '',
+        stdoutOutput ? `\n[STDOUT Output Tail]:\n${stdoutOutput.slice(-2000)}` : '',
+      ].filter(Boolean).join('\n');
+
       console.warn(`⚠️ Warning: ${step.name} command finished with non-zero code or missing input data.\n`);
-      appendErrorLog(step.name, errorMsg);
+      appendErrorLog(step.name, fullErrorDetail);
       updateStatusLog(
         step.name,
         stepIdx,

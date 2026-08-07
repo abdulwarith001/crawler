@@ -154,6 +154,8 @@ export class WikipediaCollector {
             await new Promise((res) => setTimeout(res, config.requestDelayMs));
           }
         }
+      } catch (err: any) {
+        log(`⚠️ Notice: Seed topic "${seedTopic}" collection stopped (${err.message || String(err)}).`);
       } finally {
         process.removeListener('SIGINT', sigintHandler);
         process.removeListener('SIGTERM', sigintHandler);
@@ -161,30 +163,32 @@ export class WikipediaCollector {
 
       const canonicalSeedUrl = this.urlNormalizer.normalize(seedTopic) || seedTopic;
 
-      // Finalize wiki dataset output file from streamed articles
-      const savedFilePath = await storage.saveStreamedDataset(
-        seedTopic,
-        canonicalSeedUrl,
-        config.maxDepth,
-        collectedArticles
-      );
+      if (collectedArticles.length > 0) {
+        // Finalize wiki dataset output file from streamed articles
+        const savedFilePath = await storage.saveStreamedDataset(
+          seedTopic,
+          canonicalSeedUrl,
+          config.maxDepth,
+          collectedArticles
+        );
 
-      // Clear checkpoint on completion
-      await queue.clearCheckpoint(seedSlug);
+        // Clear checkpoint on completion
+        await queue.clearCheckpoint(seedSlug);
 
-      const dataset: RawWikiDataset = {
-        seed: seedTopic,
-        seedUrl: canonicalSeedUrl,
-        totalArticles: collectedArticles.length,
-        collectedAt: new Date().toISOString(),
-        articles: collectedArticles,
-      };
+        const dataset: RawWikiDataset = {
+          seed: seedTopic,
+          seedUrl: canonicalSeedUrl,
+          totalArticles: collectedArticles.length,
+          collectedAt: new Date().toISOString(),
+          articles: collectedArticles,
+        };
 
-      datasets.push(dataset);
+        datasets.push(dataset);
 
-      log(`Visited:\n${collectedArticles.length} articles\n`);
-      log(`Queued:\n${queue.size()} links\n`);
-      log(`Saved:\n${savedFilePath}\n`);
+        log(`Visited:\n${collectedArticles.length} articles\n`);
+        log(`Queued:\n${queue.size()} links\n`);
+        log(`Saved:\n${savedFilePath}\n`);
+      }
     }
 
     return datasets;

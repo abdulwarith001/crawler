@@ -74,75 +74,79 @@ export class StackOverflowCollector {
         log(`[Resume Mode] Restoring checkpoint for tag "${tag}" at page ${page}...`);
       }
 
-      while (hasMore && collectedQuestions.length < config.maxQuestions) {
-        if (!config.stackExchangeKey && page > 25) {
-          log(
-            `  ℹ️ [Stack API Notice] Reached Page 25 unauthenticated limit (${collectedQuestions.length.toLocaleString()} questions). Set STACK_EXCHANGE_KEY env var to collect up to 10,000+ questions per tag.`
+      try {
+        while (hasMore && collectedQuestions.length < config.maxQuestions) {
+          if (!config.stackExchangeKey && page > 25) {
+            log(
+              `  ℹ️ [Stack API Notice] Reached Page 25 unauthenticated limit (${collectedQuestions.length.toLocaleString()} questions). Set STACK_EXCHANGE_KEY env var to collect up to 10,000+ questions per tag.`
+            );
+            break;
+          }
+
+          const pageSize = Math.min(config.pageSize, config.maxQuestions - collectedQuestions.length);
+
+          const response = await client.fetchQuestionsByTag(
+            tag,
+            page,
+            pageSize,
+            config.minScore,
+            config.acceptedAnswersOnly
           );
-          break;
-        }
 
-        const pageSize = Math.min(config.pageSize, config.maxQuestions - collectedQuestions.length);
+          const pageQuestions: StackQuestion[] = [];
+          for (const question of response.items) {
+            if (collectedQuestions.length < config.maxQuestions) {
+              pageQuestions.push(question);
+              collectedQuestions.push(question);
+            }
+          }
 
-        const response = await client.fetchQuestionsByTag(
-          tag,
-          page,
-          pageSize,
-          config.minScore,
-          config.acceptedAnswersOnly
-        );
+          if (pageQuestions.length > 0) {
+            await storage.appendQuestions(tag, pageQuestions);
+          }
 
-        const pageQuestions: StackQuestion[] = [];
-        for (const question of response.items) {
-          if (collectedQuestions.length < config.maxQuestions) {
-            pageQuestions.push(question);
-            collectedQuestions.push(question);
+          log(
+            `  [Tag: ${tag} | Page ${page} | Questions ${collectedQuestions.length}/${config.maxQuestions}] (Quota: ${response.quota_remaining}/${response.quota_max})`
+          );
+
+          hasMore = response.has_more;
+          page++;
+
+          // Save progress checkpoint
+          await cache.saveCheckpoint({
+            tag,
+            currentPage: page,
+            hasMore,
+            collectedCount: collectedQuestions.length,
+            updatedAt: new Date().toISOString(),
+          });
+
+          // Respect rate-limiting delay between page requests
+          if (config.requestDelayMs > 0 && hasMore && collectedQuestions.length < config.maxQuestions) {
+            await new Promise((res) => setTimeout(res, config.requestDelayMs));
           }
         }
-
-        if (pageQuestions.length > 0) {
-          await storage.appendQuestions(tag, pageQuestions);
-        }
-
-        log(
-          `  [Tag: ${tag} | Page ${page} | Questions ${collectedQuestions.length}/${config.maxQuestions}] (Quota: ${response.quota_remaining}/${response.quota_max})`
-        );
-
-        hasMore = response.has_more;
-        page++;
-
-        // Save progress checkpoint
-        await cache.saveCheckpoint({
-          tag,
-          currentPage: page,
-          hasMore,
-          collectedCount: collectedQuestions.length,
-          updatedAt: new Date().toISOString(),
-        });
-
-        // Respect rate-limiting delay between page requests
-        if (config.requestDelayMs > 0 && hasMore && collectedQuestions.length < config.maxQuestions) {
-          await new Promise((res) => setTimeout(res, config.requestDelayMs));
-        }
+      } catch (err: any) {
+        log(`⚠️ Notice: Tag "${tag}" collection stopped (${err.message || String(err)}).`);
       }
 
       // Finalize tag dataset output file from streamed questions
-      const savedPath = await storage.saveStreamedDataset(tag, collectedQuestions);
+      if (collectedQuestions.length > 0) {
+        const savedPath = await storage.saveStreamedDataset(tag, collectedQuestions);
+        await cache.clearCheckpoint(tag);
 
-      // Clear tag checkpoint upon successful completion
-      await cache.clearCheckpoint(tag);
+        const dataset: RawTagDataset = {
+          tag,
+          totalQuestions: collectedQuestions.length,
+          collectedAt: new Date().toISOString(),
+          questions: collectedQuestions,
+        };
 
-      const dataset: RawTagDataset = {
-        tag,
-        totalQuestions: collectedQuestions.length,
-        collectedAt: new Date().toISOString(),
-        questions: collectedQuestions,
-      };
+        datasets.push(dataset);
 
-      datasets.push(dataset);
-
-      log(`Collected:\n${collectedQuestions.length.toLocaleString()} questions\n`);
-      log(`Saved:\n${savedPath}\n`);
+        log(`Collected:\n${collectedQuestions.length.toLocaleString()} questions\n`);
+        log(`Saved:\n${savedPath}\n`);
+      }
     }
 
     return datasets;

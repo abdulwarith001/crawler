@@ -81,67 +81,71 @@ export class DocumentationCollector {
     const collectedPages: RawDocPage[] = [];
     const workerLimit = pLimit(config.concurrency);
 
-    while (queue.size() > 0 && collectedPages.length < config.maxPages) {
-      // Dequeue a batch of items up to concurrency limit
-      const batchItems: QueueItem[] = [];
-      while (
-        queue.size() > 0 &&
-        batchItems.length < config.concurrency &&
-        collectedPages.length + batchItems.length < config.maxPages
-      ) {
-        const item = queue.dequeue();
-        if (item && !queue.isVisited(item.url)) {
-          queue.markVisited(item.url);
-          batchItems.push(item);
+    try {
+      while (queue.size() > 0 && collectedPages.length < config.maxPages) {
+        // Dequeue a batch of items up to concurrency limit
+        const batchItems: QueueItem[] = [];
+        while (
+          queue.size() > 0 &&
+          batchItems.length < config.concurrency &&
+          collectedPages.length + batchItems.length < config.maxPages
+        ) {
+          const item = queue.dequeue();
+          if (item && !queue.isVisited(item.url)) {
+            queue.markVisited(item.url);
+            batchItems.push(item);
+          }
         }
-      }
 
-      if (batchItems.length === 0) break;
+        if (batchItems.length === 0) break;
 
-      const batchPages: RawDocPage[] = [];
+        const batchPages: RawDocPage[] = [];
 
-      const batchPromises = batchItems.map((item) =>
-        workerLimit(async () => {
-          const page = await fetcher.fetchPage(item.url, item.depth);
-          if (page) {
-            batchPages.push(page);
-            collectedPages.push(page);
-            log(
-              `  [Page ${collectedPages.length}/${config.maxPages} | Depth ${item.depth}] ${item.url} (Queued: ${queue.size()})`
-            );
+        const batchPromises = batchItems.map((item) =>
+          workerLimit(async () => {
+            const page = await fetcher.fetchPage(item.url, item.depth);
+            if (page) {
+              batchPages.push(page);
+              collectedPages.push(page);
+              log(
+                `  [Page ${collectedPages.length}/${config.maxPages} | Depth ${item.depth}] ${item.url} (Queued: ${queue.size()})`
+              );
 
-            // Discover and filter internal child links
-            for (const rawLink of page.links) {
-              const filterRes = filter.normalizeAndFilter(rawLink, item.url);
-              if (filterRes.allowed && filterRes.normalizedUrl) {
-                queue.enqueue({
-                  url: filterRes.normalizedUrl,
-                  depth: item.depth + 1,
-                  parentUrl: item.url,
-                });
+              // Discover and filter internal child links
+              for (const rawLink of page.links) {
+                const filterRes = filter.normalizeAndFilter(rawLink, item.url);
+                if (filterRes.allowed && filterRes.normalizedUrl) {
+                  queue.enqueue({
+                    url: filterRes.normalizedUrl,
+                    depth: item.depth + 1,
+                    parentUrl: item.url,
+                  });
+                }
               }
             }
-          }
-        })
-      );
+          })
+        );
 
-      await Promise.all(batchPromises);
+        await Promise.all(batchPromises);
 
-      // Stream batch pages to disk immediately
-      if (batchPages.length > 0) {
-        await storage.appendPages(domainSlug, batchPages);
+        // Stream batch pages to disk immediately
+        if (batchPages.length > 0) {
+          await storage.appendPages(domainSlug, batchPages);
+        }
+
+        // Periodically save checkpoint
+        if (collectedPages.length > 0 && collectedPages.length % 100 === 0) {
+          await queue.saveCheckpoint(domainSlug);
+          log(`  💾 [Checkpoint Saved] ${collectedPages.length} pages persisted to cache.`);
+        }
+
+        // Respect rate-limiting request delay between batch runs
+        if (config.requestDelayMs > 0 && queue.size() > 0) {
+          await new Promise((res) => setTimeout(res, config.requestDelayMs));
+        }
       }
-
-      // Periodically save checkpoint
-      if (collectedPages.length > 0 && collectedPages.length % 100 === 0) {
-        await queue.saveCheckpoint(domainSlug);
-        log(`  💾 [Checkpoint Saved] ${collectedPages.length} pages persisted to cache.`);
-      }
-
-      // Respect rate-limiting request delay between batch runs
-      if (config.requestDelayMs > 0 && queue.size() > 0) {
-        await new Promise((res) => setTimeout(res, config.requestDelayMs));
-      }
+    } catch (err: any) {
+      log(`⚠️ Notice: Site "${config.seedUrl}" collection stopped (${err.message || String(err)}).`);
     }
 
     // Finalize dataset file from streamed pages

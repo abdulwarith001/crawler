@@ -132,15 +132,25 @@ export class Validator {
 
     log(`Loading transformed datasets from "${transformedDir}"...`);
 
-    let entries: string[] = [];
-    try {
-      entries = await fs.readdir(transformedDir);
-    } catch {
-      log(`No transformed directory found at "${transformedDir}".`);
-      return this.reporter.generateReport();
-    }
+    const getAllJsonlFiles = async (dir: string): Promise<string[]> => {
+      const results: string[] = [];
+      try {
+        const items = await fs.readdir(dir, { withFileTypes: true });
+        for (const item of items) {
+          const fullPath = path.join(dir, item.name);
+          if (item.isDirectory()) {
+            results.push(...(await getAllJsonlFiles(fullPath)));
+          } else if (item.isFile() && item.name.endsWith('.jsonl')) {
+            results.push(fullPath);
+          }
+        }
+      } catch {
+        // ignore unreadable subdirs
+      }
+      return results;
+    };
 
-    const jsonlFiles = entries.filter((f) => f.endsWith('.jsonl'));
+    const jsonlFiles = await getAllJsonlFiles(transformedDir);
     if (jsonlFiles.length === 0) {
       log(`No .jsonl transformed datasets found in "${transformedDir}".`);
       return this.reporter.generateReport();
@@ -148,8 +158,8 @@ export class Validator {
 
     await fs.mkdir(outDir, { recursive: true });
 
-    for (const filename of jsonlFiles) {
-      const filePath = path.join(transformedDir, filename);
+    for (const filePath of jsonlFiles) {
+      const filename = path.basename(filePath);
       const sourceName = filename.replace(/\.jsonl$/i, '').toLowerCase();
 
       log(`Validating transformed dataset: "${filename}" (Source: ${sourceName})...`);
