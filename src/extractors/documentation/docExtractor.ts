@@ -1,48 +1,24 @@
-import * as cheerio from 'cheerio';
 import pLimit from 'p-limit';
 import os from 'node:os';
 import { ExtractorConfigLoader } from './config/extractorConfigLoader.js';
 import { ExtractorConfigInput } from './config/extractorConfig.js';
-import { SectionClassifier } from './classification/sectionClassifier.js';
-import { CodeBlockExtractor } from './html/codeBlockExtractor.js';
-import { TableExtractor } from './html/tableExtractor.js';
-import { LinkExtractor } from './html/linkExtractor.js';
-import { LanguageFilter } from '../../plugins/documentation/filters/languageFilter.js';
 import { DocExtractorStorage } from './storage/docExtractorStorage.js';
-import { DocPage, ExtractedDocDataset } from './types/index.js';
+import { DocExtractorWorkerPool } from './workers/docExtractorWorkerPool.js';
+import { ExtractedDocDataset } from './types/index.js';
 
 export type DocExtractorProgressCallback = (message: string) => void;
 
 /**
  * DocExtractor Master Orchestrator:
  * Reads raw documentation HTML/JSON datasets from output/raw/documentation/,
- * executes Cheerio DOM parsing, section classification, code block extraction,
+ * dispatches DOM parsing across a 96-thread V8 Worker Pool across all CPU cores,
  * and exports normalized JSON records to output/extracted/documentation/{slug}.json.
  */
 export class DocExtractor {
   private readonly configLoader: ExtractorConfigLoader;
-  private readonly sectionClassifier: SectionClassifier;
-  private readonly codeBlockExtractor: CodeBlockExtractor;
-  private readonly tableExtractor: TableExtractor;
-  private readonly linkExtractor: LinkExtractor;
-  private readonly languageFilter: LanguageFilter;
-
-  private readonly ignoredPaths: string[] = [
-    '/assets/', '/static/', '/css/', '/js/', '/vendor/', '/dist/', '/build/',
-    '/archive/', '/v1/', '/v2/', '/v3/', '/v4/', '/old/', '/legacy/',
-    '/search', '/login', '/signup', '/register', '/logout', '/account',
-    '/billing', '/pricing', '/privacy', '/terms', '/legal', '/security',
-    '/status', '/support', '/contact', '/blog/', '/news/', '/press/',
-    '/about', '/careers', '/jobs', '/team', '/events', '/community',
-  ];
 
   constructor(private readonly customStorage?: DocExtractorStorage) {
     this.configLoader = new ExtractorConfigLoader();
-    this.sectionClassifier = new SectionClassifier();
-    this.codeBlockExtractor = new CodeBlockExtractor();
-    this.tableExtractor = new TableExtractor();
-    this.linkExtractor = new LinkExtractor();
-    this.languageFilter = new LanguageFilter();
   }
 
   public async extract(
@@ -67,13 +43,15 @@ export class DocExtractor {
     const isSingleFileTest = rawFiles.length === 1;
     const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
 
-    log(`🔥 UNLEASHING ALL ${cpuCount} CPU CORES ON BEAST-MODE EXTRACTION ENGINE...`);
+    log(`🔥 UNLEASHING ALL ${cpuCount} V8 WORKER THREADS ACROSS ALL CPU CORES...`);
+    const pool = new DocExtractorWorkerPool(cpuCount);
 
     const datasets: ExtractedDocDataset[] = [];
     let totalExtractedDatasets = 0;
     let totalSections = 0;
     let totalCodeBlocks = 0;
     let errorCount = 0;
+    let taskIdCounter = 0;
 
     const fileLimit = pLimit(fileConcurrency);
     const fileTasks = rawFiles.map((filename) =>
@@ -86,7 +64,7 @@ export class DocExtractor {
           log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached pages on disk for "${filename}". Resuming...`);
         }
 
-        // Maximum Hardware Saturation: 4,096 parallel page workers per file
+        // Maximum Hardware Saturation: 4,096 parallel page tasks per file
         const pageLimit = pLimit(isSingleFileTest ? 4096 : 1024);
         let fileExtractedCount = 0;
         let skippedCount = 0;
@@ -110,52 +88,19 @@ export class DocExtractor {
                   return;
                 }
 
-                const rawHtml: string = item.html || item.content || item.body || '';
                 const title: string = item.title || item.heading || 'Documentation Page';
+                const taskId = ++taskIdCounter;
 
-                if (!rawHtml) return;
-
-                // Skip non-English locales
-                const langResult = this.languageFilter.shouldKeep(url);
-                if (!langResult.allowed) return;
-
-                // Skip ignored utility/archive/assembly/marketing paths
-                const shouldIgnorePath = this.ignoredPaths.some((ignored) =>
-                  url.toLowerCase().includes(ignored.toLowerCase())
-                );
-                if (shouldIgnorePath) return;
-
-                // Skip historical software release version routes
-                if (/\/\d+\.\d+(\.\d+)?\//.test(url)) return;
-
-                const $ = cheerio.load(rawHtml);
-
-                const page: DocPage = {
+                const dataset = await pool.extractPage({
+                  id: taskId,
+                  item,
                   url,
-                  title: $('title').text().trim() || title,
-                  language: $('html').attr('lang') || 'en',
-                  siteName: $('meta[property="og:site_name"]').attr('content') || undefined,
-                };
+                  title,
+                });
 
-                const sections = this.sectionClassifier.extractSections($);
-                const codeBlocks = this.codeBlockExtractor.extractCodeBlocks($);
-                const tables = this.tableExtractor.extractTables($);
-                const links = this.linkExtractor.extractLinks($, url);
-
-                const dataset: ExtractedDocDataset = {
-                  page,
-                  sections,
-                  codeBlocks,
-                  tables,
-                  links,
-                  metadata: {
-                    extractedAt: new Date().toISOString(),
-                    totalSections: sections.length,
-                    totalCodeBlocks: codeBlocks.length,
-                    totalTables: tables.length,
-                    totalLinks: links.length,
-                  },
-                };
+                if (!dataset) {
+                  return;
+                }
 
                 await storage.appendExtractedDataset(dataset, domainSlug);
                 await storage.saveExtractedDataset(dataset, domainSlug);
@@ -163,8 +108,8 @@ export class DocExtractor {
                   datasets.push(dataset);
                 }
                 totalExtractedDatasets++;
-                totalSections += sections.length;
-                totalCodeBlocks += codeBlocks.length;
+                totalSections += dataset.sections.length;
+                totalCodeBlocks += dataset.codeBlocks.length;
                 fileExtractedCount++;
               } catch (itemErr: any) {
                 errorCount++;
@@ -187,6 +132,7 @@ export class DocExtractor {
     );
 
     await Promise.all(fileTasks);
+    await pool.terminate();
 
     log(`\n========================================`);
     log(`  Documentation Extraction Summary`);
