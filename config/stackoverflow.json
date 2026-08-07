@@ -40,7 +40,7 @@
   "pageSize": 100,
   "minScore": 5,
   "acceptedAnswersOnly": true,
-  "fresh": false,
+  "fresh": true,
   "requestDelayMs": 300,
   "stackExchangeKey": "",
   "retryCount": 3,
