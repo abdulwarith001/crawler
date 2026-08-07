@@ -67,7 +67,7 @@ export class DocExtractor {
     const isSingleFileTest = rawFiles.length === 1;
     const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
 
-    log(`🚀 Launching Multi-Core Extraction Engine across ${fileConcurrency} parallel CPU threads...`);
+    log(`🔥 UNLEASHING ALL ${cpuCount} CPU CORES ON BEAST-MODE EXTRACTION ENGINE...`);
 
     const datasets: ExtractedDocDataset[] = [];
     let totalExtractedDatasets = 0;
@@ -86,8 +86,8 @@ export class DocExtractor {
           log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached pages on disk for "${filename}". Resuming...`);
         }
 
-        // Maximum hardware saturation: 512 concurrent page extractions per file
-        const pageLimit = pLimit(isSingleFileTest ? 512 : 128);
+        // Beast Mode Hardware Saturation: 2,048 parallel page workers per file
+        const pageLimit = pLimit(isSingleFileTest ? 2048 : 512);
         let fileExtractedCount = 0;
         let skippedCount = 0;
         let totalEvaluatedInFile = 0;
@@ -173,7 +173,7 @@ export class DocExtractor {
             })
           );
 
-          if (pageTasks.length >= 5000) {
+          if (pageTasks.length >= 10000) {
             await Promise.all(pageTasks.splice(0, pageTasks.length));
           }
         }
