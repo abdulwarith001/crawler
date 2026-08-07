@@ -9,6 +9,7 @@ Usage:
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 
@@ -38,14 +39,16 @@ def main() -> None:
         ("config", "config"),
     ]
 
+    cli_cmd = "hf" if shutil.which("hf") else "huggingface-cli"
+
     print("=" * 70)
-    print(f"📦 Starting Master Remote Backup to HuggingFace: {repo_id}")
+    print(f"📦 Starting Master Remote Backup to HuggingFace: {repo_id} (using {cli_cmd})")
     print("=" * 70)
 
     for local_folder, remote_path in folders_to_backup:
         if os.path.exists(local_folder):
             print(f"\n🚀 Syncing '{local_folder}/' -> remote '{remote_path}/'...")
-            cmd = f"huggingface-cli upload {repo_id} ./{local_folder} /{remote_path} --repo-type=dataset {private_flag}"
+            cmd = f"{cli_cmd} upload {repo_id} ./{local_folder} /{remote_path} --repo-type=dataset {private_flag}"
             run_command(cmd)
         else:
             print(f"⏩ Skipping '{local_folder}/' (folder does not exist yet).")
