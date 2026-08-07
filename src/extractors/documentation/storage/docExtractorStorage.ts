@@ -4,6 +4,7 @@ import readline from 'node:readline';
 import path from 'node:path';
 import { ExtractorConfig } from '../config/extractorConfig.js';
 import { ExtractedDocDataset, ExtractedDocDatasetSchema } from '../types/index.js';
+import pLimit from 'p-limit';
 
 /**
  * DocExtractorStorage Subsystem:
@@ -154,21 +155,26 @@ export class DocExtractorStorage {
       }
     } catch {}
 
-    // 2. Read URLs from individual .json files from previous runs
+    // 2. Read URLs from individual .json files from previous runs in parallel
     try {
       const files = await fs.readdir(this.outputDir);
       const prefix = `${cleanSlug}_`;
       const domainJsonFiles = files.filter((f) => f.startsWith(prefix) && f.endsWith('.json'));
 
-      for (const f of domainJsonFiles) {
-        try {
-          const content = await fs.readFile(path.join(this.outputDir, f), 'utf-8');
-          const parsed = JSON.parse(content);
-          if (parsed.page && parsed.page.url) {
-            extractedUrls.add(parsed.page.url.toLowerCase());
-          }
-        } catch {}
-      }
+      const readLimit = pLimit(64);
+      const readTasks = domainJsonFiles.map((f) =>
+        readLimit(async () => {
+          try {
+            const content = await fs.readFile(path.join(this.outputDir, f), 'utf-8');
+            const match = content.match(/"url"\s*:\s*"([^"]+)"/);
+            if (match && match[1]) {
+              extractedUrls.add(match[1].toLowerCase());
+            }
+          } catch {}
+        })
+      );
+
+      await Promise.all(readTasks);
     } catch {}
 
     return extractedUrls;
