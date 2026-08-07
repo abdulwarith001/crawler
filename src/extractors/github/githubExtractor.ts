@@ -2,36 +2,24 @@ import pLimit from 'p-limit';
 import os from 'node:os';
 import { ExtractorConfigLoader } from './config/extractorConfigLoader.js';
 import { ExtractorConfigInput } from './config/extractorConfig.js';
-import { LanguageDetector } from './classification/languageDetector.js';
-import { FileTypeClassifier } from './classification/fileTypeClassifier.js';
-import { RepoClassifier } from './classification/repoClassifier.js';
 import { GitHubExtractorStorage } from './storage/githubExtractorStorage.js';
-import {
-  ExtractedFile,
-  ExtractedRepoDataset,
-  RepoStatistics,
-} from './types/index.js';
+import { GitHubExtractorWorkerPool } from './workers/githubExtractorWorkerPool.js';
+import { ExtractedRepoDataset } from './types/index.js';
 
 export type ExtractorProgressCallback = (message: string) => void;
 
 /**
  * GitHubExtractor Master Orchestrator:
- * Reads raw GitHub repository JSON datasets, runs file/language/repo classifiers,
- * computes category statistics, and exports normalized records to output/extracted/github/{owner}_{repo}.json.
+ * Reads raw GitHub repository JSON datasets, runs file/language/repo classifiers
+ * across a multi-threaded V8 worker pool, computes statistics, and exports normalized records to output/extracted/github/{owner}_{repo}.json.
  */
 export class GitHubExtractor {
   private readonly configLoader: ExtractorConfigLoader;
-  private readonly languageDetector: LanguageDetector;
-  private readonly fileTypeClassifier: FileTypeClassifier;
-  private readonly repoClassifier: RepoClassifier;
 
   constructor(
     private readonly customStorage?: GitHubExtractorStorage
   ) {
     this.configLoader = new ExtractorConfigLoader();
-    this.languageDetector = new LanguageDetector();
-    this.fileTypeClassifier = new FileTypeClassifier();
-    this.repoClassifier = new RepoClassifier();
   }
 
   /**
@@ -63,7 +51,8 @@ export class GitHubExtractor {
     const isSingleFileTest = rawFiles.length === 1;
     const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
 
-    log(`🚀 Launching GitHub High-Throughput Extractor across ${fileConcurrency} CPU threads...`);
+    log(`🔥 UNLEASHING GITHUB MULTI-THREADED V8 WORKER ENGINE ACROSS ${cpuCount} CPU CORES...`);
+    const pool = new GitHubExtractorWorkerPool(cpuCount);
 
     const existingExtractedRepos = await storage.loadExtractedRepos();
     if (existingExtractedRepos.size > 0) {
@@ -74,13 +63,14 @@ export class GitHubExtractor {
     let totalExtractedRepos = 0;
     let totalExtractedFiles = 0;
     let errorCount = 0;
+    let taskIdCounter = 0;
 
     const fileLimit = pLimit(fileConcurrency);
     const fileTasks = rawFiles.map((filename) =>
       fileLimit(async () => {
         log('Loading repository...\n');
 
-        // Maximum Hardware Saturation: 4,096 parallel repository workers per file
+        // Maximum Hardware Saturation: 4,096 parallel repository tasks per file
         const repoLimit = pLimit(isSingleFileTest ? 4096 : 1024);
         let fileExtractedCount = 0;
         let skippedCount = 0;
@@ -112,82 +102,14 @@ export class GitHubExtractor {
                   return;
                 }
 
-                const extractedFiles: ExtractedFile[] = [];
-                let totalSizeBytes = 0;
-
-                const stats: RepoStatistics = {
-                  totalFiles: 0,
-                  sourceFiles: 0,
-                  testFiles: 0,
-                  configFiles: 0,
-                  docFiles: 0,
-                  exampleFiles: 0,
-                  scriptFiles: 0,
-                  assetFiles: 0,
-                  generatedFiles: 0,
-                  binaryFiles: 0,
-                  unknownFiles: 0,
-                  totalSizeBytes: 0,
-                };
-
-                for (const file of rawRepoItem.files) {
-                  const filePath: string = file.path || file.name || '';
-                  const rawContent: string = file.content || '';
-                  const size: number = file.size || file.sizeBytes || Buffer.byteLength(rawContent, 'utf-8');
-
-                  const language = this.languageDetector.detectLanguage(filePath);
-                  const fileType = this.fileTypeClassifier.classify(filePath);
-                  const extension = filePath.includes('.') ? `.${filePath.split('.').pop()}` : '';
-
-                  extractedFiles.push({
-                    path: filePath,
-                    language,
-                    extension,
-                    type: fileType,
-                    size,
-                    content: rawContent,
-                  });
-
-                  totalSizeBytes += size;
-                  stats.totalFiles++;
-
-                  switch (fileType) {
-                    case 'source':
-                      stats.sourceFiles++;
-                      break;
-                    case 'test':
-                      stats.testFiles++;
-                      break;
-                    case 'configuration':
-                      stats.configFiles++;
-                      break;
-                    case 'documentation':
-                      stats.docFiles++;
-                      break;
-                    case 'example':
-                      stats.exampleFiles++;
-                      break;
-                    case 'script':
-                      stats.scriptFiles++;
-                      break;
-                    case 'asset':
-                      stats.assetFiles++;
-                      break;
-                    case 'generated':
-                      stats.generatedFiles++;
-                      break;
-                    case 'binary':
-                      stats.binaryFiles++;
-                      break;
-                    default:
-                      stats.unknownFiles++;
-                      break;
-                  }
+                const taskId = ++taskIdCounter;
+                const dataset = await pool.extractRepo({ id: taskId, rawRepoItem, filename });
+                if (!dataset) {
+                  return;
                 }
 
-                stats.totalSizeBytes = totalSizeBytes;
-                const metadata = this.repoClassifier.classify(owner, repo, extractedFiles);
-
+                const metadata = dataset.repository;
+                const stats = dataset.statistics;
                 log('Detected:\n');
                 log(`Languages:\n${metadata.languages.length > 0 ? metadata.languages.join('\n') : 'Unknown'}\n`);
                 if (metadata.framework) {
@@ -198,19 +120,12 @@ export class GitHubExtractor {
                 log(`Configs:\n${stats.configFiles}\n`);
                 log(`Documentation:\n${stats.docFiles}\n`);
 
-                const dataset: ExtractedRepoDataset = {
-                  repository: metadata,
-                  statistics: stats,
-                  files: extractedFiles,
-                  extractedAt: new Date().toISOString(),
-                };
-
                 await storage.saveExtractedDataset(dataset);
                 if (datasets.length < 100) {
                   datasets.push(dataset);
                 }
                 totalExtractedRepos++;
-                totalExtractedFiles += extractedFiles.length;
+                totalExtractedFiles += dataset.files.length;
                 fileExtractedCount++;
 
                 log(`Saved extracted repository.\n`);
@@ -221,7 +136,7 @@ export class GitHubExtractor {
             })
           );
 
-          if (repoTasks.length >= 5000) {
+          if (repoTasks.length >= 10000) {
             await Promise.all(repoTasks.splice(0, repoTasks.length));
           }
         }
@@ -235,6 +150,7 @@ export class GitHubExtractor {
     );
 
     await Promise.all(fileTasks);
+    await pool.terminate();
 
     log(`\n========================================`);
     log(`  GitHub Extraction Summary`);

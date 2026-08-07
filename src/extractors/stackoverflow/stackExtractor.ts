@@ -2,34 +2,22 @@ import pLimit from 'p-limit';
 import os from 'node:os';
 import { ExtractorConfigLoader } from './config/extractorConfigLoader.js';
 import { ExtractorConfigInput } from './config/extractorConfig.js';
-import { CodeExtractor } from './classification/codeExtractor.js';
-import { QAClassifier } from './classification/qaClassifier.js';
-import { TopicDetector } from './classification/topicDetector.js';
 import { StackExtractorStorage } from './storage/stackExtractorStorage.js';
-import {
-  ExtractedStackDataset,
-  StackQuestion,
-  StackCodeBlock,
-} from './types/index.js';
+import { StackExtractorWorkerPool } from './workers/stackExtractorWorkerPool.js';
+import { ExtractedStackDataset } from './types/index.js';
 
 export type StackExtractorProgressCallback = (message: string) => void;
 
 /**
  * StackExtractor Master Orchestrator:
- * Reads raw Stack Overflow Q&A JSON files, executes code extractors & topic detectors,
- * and exports normalized JSON records to output/extracted/stackoverflow/{question_id}.json.
+ * Reads raw Stack Overflow Q&A JSON files, executes code extractors & topic detectors
+ * across a multi-threaded V8 worker pool, and exports normalized JSON records to output/extracted/stackoverflow/{question_id}.json.
  */
 export class StackExtractor {
   private readonly configLoader: ExtractorConfigLoader;
-  private readonly codeExtractor: CodeExtractor;
-  private readonly qaClassifier: QAClassifier;
-  private readonly topicDetector: TopicDetector;
 
   constructor(private readonly customStorage?: StackExtractorStorage) {
     this.configLoader = new ExtractorConfigLoader();
-    this.codeExtractor = new CodeExtractor();
-    this.qaClassifier = new QAClassifier();
-    this.topicDetector = new TopicDetector();
   }
 
   /**
@@ -61,12 +49,14 @@ export class StackExtractor {
     const isSingleFileTest = rawFiles.length === 1;
     const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
 
-    log(`🚀 Launching Stack Overflow High-Throughput Extractor across ${fileConcurrency} CPU threads...`);
+    log(`🔥 UNLEASHING STACKOVERFLOW MULTI-THREADED V8 WORKER ENGINE ACROSS ${cpuCount} CPU CORES...`);
+    const pool = new StackExtractorWorkerPool(cpuCount);
 
     const datasets: ExtractedStackDataset[] = [];
     let totalExtractedQuestions = 0;
     let totalCodeBlocks = 0;
     let errorCount = 0;
+    let taskIdCounter = 0;
 
     const fileLimit = pLimit(fileConcurrency);
     const fileTasks = rawFiles.map((filename) =>
@@ -79,7 +69,7 @@ export class StackExtractor {
           log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached questions on disk for "${filename}". Resuming...`);
         }
 
-        // Maximum Hardware Saturation: 4,096 parallel question workers per file
+        // Maximum Hardware Saturation: 4,096 parallel question tasks per file
         const pageLimit = pLimit(isSingleFileTest ? 4096 : 1024);
         let fileExtractedCount = 0;
         let skippedCount = 0;
@@ -105,67 +95,12 @@ export class StackExtractor {
                   return;
                 }
 
-                const title: string = rawItem.title || 'Stack Overflow Question';
-                const body: string = rawItem.body || '';
-                const score: number = rawItem.score || 0;
-                const views: number = rawItem.view_count || rawItem.views || 0;
-                const tags: string[] = Array.isArray(rawItem.tags) ? rawItem.tags : [];
-                const createdAt = rawItem.creation_date
-                  ? new Date(rawItem.creation_date * 1000).toISOString()
-                  : rawItem.createdAt || new Date().toISOString();
+                const taskId = ++taskIdCounter;
+                const dataset = await pool.extractQuestion({ id: taskId, rawItem });
 
-                const owner = this.qaClassifier.parseUser(rawItem.owner);
-                const { acceptedAnswer, answers, allComments } = this.qaClassifier.classifyAnswersAndComments(rawItem);
-
-                // Detect topic, language, framework, question type & difficulty
-                const detection = this.topicDetector.detect(tags, title, body);
-
-                const question: StackQuestion = {
-                  id: questionId,
-                  title,
-                  body,
-                  score,
-                  views,
-                  tags,
-                  owner,
-                  createdAt,
-                  detectedLanguage: detection.detectedLanguage,
-                  detectedFramework: detection.detectedFramework,
-                  questionType: detection.questionType,
-                  difficulty: detection.difficulty,
-                  apiLibrary: detection.apiLibrary,
-                };
-
-                // Extract code blocks from question body and all answer bodies
-                const questionCodeBlocks = this.codeExtractor.extractCodeBlocks(body);
-                let answerCodeBlocks: StackCodeBlock[] = [];
-
-                if (acceptedAnswer) {
-                  const blocks = this.codeExtractor.extractCodeBlocks(acceptedAnswer.body);
-                  answerCodeBlocks = answerCodeBlocks.concat(blocks);
+                if (!dataset) {
+                  return;
                 }
-
-                for (const ans of answers) {
-                  const blocks = this.codeExtractor.extractCodeBlocks(ans.body);
-                  answerCodeBlocks = answerCodeBlocks.concat(blocks);
-                }
-
-                const allCodeBlocks = questionCodeBlocks.concat(answerCodeBlocks);
-                const totalAnswersCount = (acceptedAnswer ? 1 : 0) + answers.length;
-
-                const dataset: ExtractedStackDataset = {
-                  question,
-                  acceptedAnswer,
-                  answers,
-                  comments: allComments,
-                  codeBlocks: allCodeBlocks,
-                  metadata: {
-                    extractedAt: new Date().toISOString(),
-                    totalAnswers: totalAnswersCount,
-                    totalComments: allComments.length,
-                    totalCodeBlocks: allCodeBlocks.length,
-                  },
-                };
 
                 await storage.appendExtractedDataset(dataset, tagSlug);
                 await storage.saveExtractedDataset(dataset);
@@ -173,7 +108,7 @@ export class StackExtractor {
                   datasets.push(dataset);
                 }
                 totalExtractedQuestions++;
-                totalCodeBlocks += allCodeBlocks.length;
+                totalCodeBlocks += dataset.codeBlocks.length;
                 fileExtractedCount++;
               } catch (itemErr: any) {
                 errorCount++;
@@ -182,7 +117,7 @@ export class StackExtractor {
             })
           );
 
-          if (pageTasks.length >= 5000) {
+          if (pageTasks.length >= 10000) {
             await Promise.all(pageTasks.splice(0, pageTasks.length));
           }
         }
@@ -196,6 +131,7 @@ export class StackExtractor {
     );
 
     await Promise.all(fileTasks);
+    await pool.terminate();
 
     log(`\n========================================`);
     log(`  Stack Overflow Extraction Summary`);

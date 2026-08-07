@@ -1,38 +1,23 @@
-import * as cheerio from 'cheerio';
 import pLimit from 'p-limit';
 import os from 'node:os';
 import { ExtractorConfigLoader } from './config/extractorConfigLoader.js';
 import { ExtractorConfigInput } from './config/extractorConfig.js';
-import { InfoboxExtractor } from './html/infoboxExtractor.js';
-import { ReferenceExtractor } from './html/referenceExtractor.js';
-import { CategoryExtractor } from './html/categoryExtractor.js';
-import { TableExtractor } from './html/tableExtractor.js';
-import { BlockClassifier } from './classification/blockClassifier.js';
 import { WikiExtractorStorage } from './storage/wikiExtractorStorage.js';
+import { WikiExtractorWorkerPool } from './workers/wikiExtractorWorkerPool.js';
 import { ExtractedWikiDataset } from './types/index.js';
 
 export type WikiExtractorProgressCallback = (message: string) => void;
 
 /**
  * WikiExtractor Master Orchestrator:
- * Reads raw Wikipedia article HTML/JSON files, executes parsers & classifiers,
- * and exports normalized JSON records to output/extracted/wikipedia/{slug}.json.
+ * Reads raw Wikipedia article HTML/JSON files, executes parsers & classifiers
+ * across a multi-threaded V8 worker pool, and exports normalized JSON records to output/extracted/wikipedia/{slug}.json.
  */
 export class WikiExtractor {
   private readonly configLoader: ExtractorConfigLoader;
-  private readonly infoboxExtractor: InfoboxExtractor;
-  private readonly referenceExtractor: ReferenceExtractor;
-  private readonly categoryExtractor: CategoryExtractor;
-  private readonly tableExtractor: TableExtractor;
-  private readonly blockClassifier: BlockClassifier;
 
   constructor(private readonly customStorage?: WikiExtractorStorage) {
     this.configLoader = new ExtractorConfigLoader();
-    this.infoboxExtractor = new InfoboxExtractor();
-    this.referenceExtractor = new ReferenceExtractor();
-    this.categoryExtractor = new CategoryExtractor();
-    this.tableExtractor = new TableExtractor();
-    this.blockClassifier = new BlockClassifier();
   }
 
   /**
@@ -64,12 +49,14 @@ export class WikiExtractor {
     const isSingleFileTest = rawFiles.length === 1;
     const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
 
-    log(`🚀 Launching Wikipedia High-Throughput Extractor across ${fileConcurrency} CPU threads...`);
+    log(`🔥 UNLEASHING WIKIPEDIA MULTI-THREADED V8 WORKER ENGINE ACROSS ${cpuCount} CPU CORES...`);
+    const pool = new WikiExtractorWorkerPool(cpuCount);
 
     const datasets: ExtractedWikiDataset[] = [];
     let totalExtractedArticles = 0;
     let totalSections = 0;
     let errorCount = 0;
+    let taskIdCounter = 0;
 
     const fileLimit = pLimit(fileConcurrency);
     const fileTasks = rawFiles.map((filename) =>
@@ -82,7 +69,7 @@ export class WikiExtractor {
           log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached articles on disk for "${filename}". Resuming...`);
         }
 
-        // Maximum Hardware Saturation: 4,096 parallel article workers per file
+        // Maximum Hardware Saturation: 4,096 parallel article tasks per file
         const pageLimit = pLimit(isSingleFileTest ? 4096 : 1024);
         let fileExtractedCount = 0;
         let skippedCount = 0;
@@ -108,42 +95,12 @@ export class WikiExtractor {
                   return;
                 }
 
-                const html: string = rawItem.html || rawItem.content || rawItem.body || '';
-                const pageId: number | undefined = rawItem.pageId || rawItem.pageid || rawItem.id;
-                const language: string = rawItem.language || rawItem.lang || 'en';
+                const taskId = ++taskIdCounter;
+                const dataset = await pool.extractArticle({ id: taskId, rawItem });
 
-                if (!html) return;
-
-                const $ = cheerio.load(html);
-
-                const infobox = this.infoboxExtractor.extractInfobox($);
-                const references = this.referenceExtractor.extractReferences($);
-                const categories = this.categoryExtractor.extractCategories($);
-                const tables = this.tableExtractor.extractTables($);
-
-                const { summary, sections } = this.blockClassifier.extractSectionsAndSummary(html);
-
-                const dataset: ExtractedWikiDataset = {
-                  article: {
-                    pageId,
-                    title,
-                    url,
-                    language,
-                  },
-                  summary,
-                  sections,
-                  infobox,
-                  tables,
-                  references,
-                  categories,
-                  metadata: {
-                    extractedAt: new Date().toISOString(),
-                    totalSections: sections.length,
-                    totalTables: tables.length,
-                    totalReferences: references.length,
-                    totalCategories: categories.length,
-                  },
-                };
+                if (!dataset) {
+                  return;
+                }
 
                 await storage.appendExtractedDataset(dataset, domainSlug);
                 await storage.saveExtractedDataset(dataset);
@@ -151,7 +108,7 @@ export class WikiExtractor {
                   datasets.push(dataset);
                 }
                 totalExtractedArticles++;
-                totalSections += sections.length;
+                totalSections += dataset.sections.length;
                 fileExtractedCount++;
               } catch (itemErr: any) {
                 errorCount++;
@@ -160,7 +117,7 @@ export class WikiExtractor {
             })
           );
 
-          if (pageTasks.length >= 5000) {
+          if (pageTasks.length >= 10000) {
             await Promise.all(pageTasks.splice(0, pageTasks.length));
           }
         }
@@ -174,6 +131,7 @@ export class WikiExtractor {
     );
 
     await Promise.all(fileTasks);
+    await pool.terminate();
 
     log(`\n========================================`);
     log(`  Wikipedia Extraction Summary`);

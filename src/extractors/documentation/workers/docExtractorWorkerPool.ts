@@ -54,6 +54,10 @@ export class DocExtractorWorkerPool {
       for (let i = 0; i < this.maxWorkers; i++) {
         const worker = new Worker(workerPath, {
           execArgv: isTs ? ['--no-warnings', '--import', 'tsx'] : undefined,
+          resourceLimits: {
+            maxOldGenerationSizeMb: 512,
+            maxYoungGenerationSizeMb: 128,
+          },
         });
 
         worker.on('message', (msg: { id: number; status: string; dataset?: ExtractedDocDataset; error?: string }) => {
