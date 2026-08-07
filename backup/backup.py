@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Master Checkpoint Backup Script: Synchronizes PyTorch checkpoints and training state
-to Hugging Face Datasets or Model Hub.
+Master Backup Script: Synchronizes PyTorch checkpoints, binary token data streams,
+and trained models to Hugging Face Datasets or Model Hub.
 
 Usage:
-  python3 backup/backup.py --repo your-username/crawler-checkpoints --private
+  python3 backup/backup.py --repo your-username/crawler-backup --private
 """
 
 import argparse
@@ -23,11 +23,11 @@ def run_command(cmd: str) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Backup model checkpoints and training logs to HuggingFace.")
-    parser.add_argument("--repo", type=str, required=True, help="HuggingFace repo ID (e.g. username/v1-checkpoints-backup)")
+    parser = argparse.ArgumentParser(description="Backup model checkpoints, data streams, and models to HuggingFace.")
+    parser.add_argument("--repo", type=str, required=True, help="HuggingFace repo ID (e.g. username/v1-backup)")
     parser.add_argument("--private", action="store_true", help="Set repository to private")
     parser.add_argument("--all", action="store_true", help="Backup all folders (output, data, models, checkpoints, training, config)")
-    parser.add_argument("--folders", nargs="+", default=["checkpoints"], help="List of specific folders to backup (default: checkpoints)")
+    parser.add_argument("--folders", nargs="+", default=["checkpoints", "data", "models"], help="List of specific folders to backup (default: checkpoints data models)")
     args = parser.parse_args()
 
     repo_id = args.repo
@@ -38,9 +38,9 @@ def main() -> None:
     if args.all:
         folders_to_backup = [
             ("checkpoints", "checkpoints"),
-            ("output", "output"),
             ("data", "data"),
             ("models", "models"),
+            ("output", "output"),
             ("training", "training"),
             ("config", "config"),
         ]
