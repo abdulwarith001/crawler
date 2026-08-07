@@ -99,6 +99,7 @@ export const CollectorConfigSchema = z.object({
   cloneDepth: z.number().int().positive().default(1),
   updateRepositories: z.boolean().default(true),
   forceRefresh: z.boolean().default(false),
+  cleanupRepositoryAfterProcessing: z.boolean().default(true),
 
   // --- New: Concurrency knobs ---
   parallelDownloads: z.number().int().positive().default(3),

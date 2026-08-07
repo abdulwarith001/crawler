@@ -12,6 +12,7 @@ export interface RepositoryDownloadResult {
   stats?: FilterStats;
   downloadedFileCount: number;
   skippedFileCount: number;
+  localPath?: string;
 }
 
 /**

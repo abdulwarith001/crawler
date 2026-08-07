@@ -163,6 +163,7 @@ export class GitRepositoryDownloader {
       stats: filterStats,
       downloadedFileCount: files.length,
       skippedFileCount: filterStats.skippedCount,
+      localPath: cloneResult.localPath,
     };
   }
 }

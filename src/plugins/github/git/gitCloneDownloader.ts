@@ -167,6 +167,17 @@ export class GitCloneDownloader {
   }
 
   /**
+   * Safely deletes a local cloned repository directory.
+   */
+  public async removeClone(localPath: string): Promise<void> {
+    try {
+      await fs.rm(localPath, { recursive: true, force: true });
+    } catch (err) {
+      console.warn(`[GitCloneDownloader Warning] Failed to delete cloned repository at "${localPath}":`, err);
+    }
+  }
+
+  /**
    * Gets the current branch name of the local repo.
    */
   private async getCurrentBranch(repoDir: string): Promise<string> {

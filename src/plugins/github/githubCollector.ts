@@ -11,6 +11,7 @@ import { FsCommitCache } from './cache/fsCommitCache.js';
 import { ICommitCache } from './cache/cacheInterface.js';
 import { RepositoryDownloader } from './downloader/repositoryDownloader.js';
 import { GitRepositoryDownloader } from './downloader/gitRepositoryDownloader.js';
+import { GitCloneDownloader } from './git/gitCloneDownloader.js';
 import { CollectionLogger } from './utils/logger.js';
 import { RawRepositoryDataset } from './types/index.js';
 
@@ -28,6 +29,7 @@ export class GitHubCollector {
   private readonly client: IGitHubClient;
   private readonly cache: ICommitCache;
   private readonly downloader: RepositoryDownloader | GitRepositoryDownloader;
+  private readonly gitClone: GitCloneDownloader;
 
   constructor(
     configOverrides: CollectorConfigInput = {},
@@ -40,6 +42,7 @@ export class GitHubCollector {
 
     this.client = customClient || new GitHubClient(this.config);
     this.cache = customCache || new FsCommitCache(this.config);
+    this.gitClone = new GitCloneDownloader(this.config.retryCount);
 
     if (this.config.downloadStrategy === 'git') {
       this.downloader = new GitRepositoryDownloader(
@@ -88,6 +91,8 @@ export class GitHubCollector {
     let totalFilesProcessed = 0;
     let totalFilesSkipped = 0;
 
+    const collectionLogger = new CollectionLogger(log);
+
     const repoTasks = repos.map((ref) =>
       repoLimit(async () => {
         const repoName = `${ref.owner}/${ref.repo}`;
@@ -111,7 +116,16 @@ export class GitHubCollector {
             datasets.push(result.dataset);
             totalFilesProcessed += result.downloadedFileCount;
             totalFilesSkipped += result.skippedFileCount;
+
+            await this.saveSingleDataset(result.dataset, log);
+            collectionLogger.repositoryWriting(repoName, result.dataset.files.length);
             log(`Finished repository: ${repoName} (Downloaded ${result.downloadedFileCount} files, Skipped ${result.skippedFileCount} files). [${repoProgress}]`);
+
+            if (this.config.cleanupRepositoryAfterProcessing && result.localPath) {
+              collectionLogger.repositoryCleaning(repoName);
+              await this.gitClone.removeClone(result.localPath);
+              collectionLogger.repositoryCleaned(repoName);
+            }
           }
         } catch (err) {
           completedRepoCount++;
@@ -123,12 +137,7 @@ export class GitHubCollector {
 
     await Promise.all(repoTasks);
 
-    if (datasets.length > 0) {
-      await this.saveDatasets(datasets, log);
-    }
-
     // Summary logging
-    const collectionLogger = new CollectionLogger(log);
     collectionLogger.collectionSummary({
       totalRepositories: total,
       processedRepositories: datasets.length,
@@ -144,22 +153,25 @@ export class GitHubCollector {
   }
 
   /**
+   * Persists a single repository dataset to disk immediately upon completion.
+   */
+  private async saveSingleDataset(ds: RawRepositoryDataset, log: ProgressCallback): Promise<void> {
+    try {
+      await fs.mkdir(this.config.outputDir, { recursive: true });
+      const safeName = ds.repository.replace('/', '_');
+      const repoPath = path.join(this.config.outputDir, `${safeName}.json`);
+      await fs.writeFile(repoPath, JSON.stringify(ds, null, 2), 'utf-8');
+    } catch (err) {
+      log(`[GitHubCollector Error] Failed to save dataset for ${ds.repository}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /**
    * Persists collected datasets to the configured output directory.
    */
   private async saveDatasets(datasets: RawRepositoryDataset[], log: ProgressCallback): Promise<void> {
-    try {
-      await fs.mkdir(this.config.outputDir, { recursive: true });
-
-      // Save individual repo datasets
-      for (const ds of datasets) {
-        const safeName = ds.repository.replace('/', '_');
-        const repoPath = path.join(this.config.outputDir, `${safeName}.json`);
-        await fs.writeFile(repoPath, JSON.stringify(ds, null, 2), 'utf-8');
-      }
-
-      log(`\nSuccessfully exported ${datasets.length} repository ${datasets.length === 1 ? 'dataset' : 'datasets'} to "${this.config.outputDir}".`);
-    } catch (err) {
-      log(`[GitHubCollector Error] Failed to save output datasets to disk: ${err instanceof Error ? err.message : String(err)}`);
+    for (const ds of datasets) {
+      await this.saveSingleDataset(ds, log);
     }
   }
 }

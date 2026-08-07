@@ -50,6 +50,7 @@
   "cloneDepth": 1,
   "updateRepositories": true,
   "forceRefresh": true,
+  "cleanupRepositoryAfterProcessing": true,
 
   "parallelDownloads": 2,
   "parallelReaders": 10,

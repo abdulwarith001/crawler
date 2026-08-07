@@ -56,6 +56,18 @@ export class CollectionLogger {
     this.log(`[Read] ${repoName}: ${count} files processed`);
   }
 
+  repositoryWriting(repoName: string, count: number): void {
+    this.log(`[Write] ${repoName}: Saved ${count} records`);
+  }
+
+  repositoryCleaning(repoName: string): void {
+    this.log(`[Cleanup] ${repoName}: Removing cloned repository...`);
+  }
+
+  repositoryCleaned(repoName: string): void {
+    this.log(`[Cleanup] ${repoName}: Done`);
+  }
+
   collectionSummary(stats: CollectionSummary): void {
     const elapsedSec = (stats.elapsedMs / 1000).toFixed(2);
     const speed = stats.totalFiles > 0
