@@ -46,10 +46,53 @@ export class StackStorage {
   }
 
   /**
+   * Appends fetched questions incrementally to disk as JSON Lines (.jsonl).
+   */
+  public async appendQuestions(tag: string, questions: any[]): Promise<void> {
+    if (questions.length === 0) return;
+    await fs.mkdir(this.outputDir, { recursive: true });
+    const slug = this.getTagSlug(tag);
+    const filePath = path.join(this.outputDir, `${slug}.jsonl`);
+    const lines = questions.map((q) => JSON.stringify(q)).join('\n') + '\n';
+    await fs.appendFile(filePath, lines, 'utf-8');
+  }
+
+  /**
+   * Finalizes a streamed tag dataset into a structured JSON file.
+   */
+  public async saveStreamedDataset(tag: string, questions: any[]): Promise<string> {
+    const slug = this.getTagSlug(tag);
+    const jsonlPath = path.join(this.outputDir, `${slug}.jsonl`);
+
+    let allQuestions = questions;
+    try {
+      const content = await fs.readFile(jsonlPath, 'utf-8');
+      const jsonlQuestions = content
+        .split('\n')
+        .filter((line) => line.trim().length > 0)
+        .map((line) => JSON.parse(line));
+      allQuestions = jsonlQuestions;
+    } catch {
+      // Fallback to in-memory questions if .jsonl doesn't exist
+    }
+
+    const dataset: RawTagDataset = {
+      tag,
+      totalQuestions: allQuestions.length,
+      collectedAt: new Date().toISOString(),
+      questions: allQuestions,
+    };
+
+    const targetPath = await this.saveDataset(dataset);
+    try {
+      await fs.unlink(jsonlPath);
+    } catch {}
+
+    return targetPath;
+  }
+
+  /**
    * Loads an existing tag dataset if present on disk.
-   *
-   * @param tag Tag name
-   * @returns RawTagDataset or null if not found
    */
   public async loadDataset(tag: string): Promise<RawTagDataset | null> {
     const filePath = this.getFilePath(tag);

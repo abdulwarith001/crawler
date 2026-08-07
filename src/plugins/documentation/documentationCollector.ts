@@ -98,10 +98,13 @@ export class DocumentationCollector {
 
       if (batchItems.length === 0) break;
 
+      const batchPages: RawDocPage[] = [];
+
       const batchPromises = batchItems.map((item) =>
         workerLimit(async () => {
           const page = await fetcher.fetchPage(item.url, item.depth);
           if (page) {
+            batchPages.push(page);
             collectedPages.push(page);
             log(
               `  [Page ${collectedPages.length}/${config.maxPages} | Depth ${item.depth}] ${item.url} (Queued: ${queue.size()})`
@@ -124,8 +127,13 @@ export class DocumentationCollector {
 
       await Promise.all(batchPromises);
 
+      // Stream batch pages to disk immediately
+      if (batchPages.length > 0) {
+        await storage.appendPages(domainSlug, batchPages);
+      }
+
       // Periodically save checkpoint
-      if (collectedPages.length > 0 && collectedPages.length % 50 === 0) {
+      if (collectedPages.length > 0 && collectedPages.length % 100 === 0) {
         await queue.saveCheckpoint(domainSlug);
         log(`  💾 [Checkpoint Saved] ${collectedPages.length} pages persisted to cache.`);
       }
@@ -135,6 +143,14 @@ export class DocumentationCollector {
         await new Promise((res) => setTimeout(res, config.requestDelayMs));
       }
     }
+
+    // Finalize dataset file from streamed pages
+    const savedFilePath = await storage.saveStreamedDataset(
+      config.seedUrl,
+      domainSlug,
+      config.maxDepth,
+      collectedPages
+    );
 
     // Crawl complete: clear queue checkpoint
     await queue.clearCheckpoint(domainSlug);
@@ -147,7 +163,6 @@ export class DocumentationCollector {
       pages: collectedPages,
     };
 
-    const savedFilePath = await storage.saveDataset(dataset);
     const filterStats = filter.getStats();
 
     log(`Visited:\n${collectedPages.length} pages\n`);

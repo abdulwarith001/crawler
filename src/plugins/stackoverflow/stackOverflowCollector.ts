@@ -92,10 +92,16 @@ export class StackOverflowCollector {
           config.acceptedAnswersOnly
         );
 
+        const pageQuestions: StackQuestion[] = [];
         for (const question of response.items) {
           if (collectedQuestions.length < config.maxQuestions) {
+            pageQuestions.push(question);
             collectedQuestions.push(question);
           }
+        }
+
+        if (pageQuestions.length > 0) {
+          await storage.appendQuestions(tag, pageQuestions);
         }
 
         log(
@@ -120,6 +126,9 @@ export class StackOverflowCollector {
         }
       }
 
+      // Finalize tag dataset output file from streamed questions
+      const savedPath = await storage.saveStreamedDataset(tag, collectedQuestions);
+
       // Clear tag checkpoint upon successful completion
       await cache.clearCheckpoint(tag);
 
@@ -130,7 +139,6 @@ export class StackOverflowCollector {
         questions: collectedQuestions,
       };
 
-      const savedPath = await storage.saveDataset(dataset);
       datasets.push(dataset);
 
       log(`Collected:\n${collectedQuestions.length.toLocaleString()} questions\n`);

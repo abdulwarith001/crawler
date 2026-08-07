@@ -113,10 +113,13 @@ export class WikipediaCollector {
 
           if (batchItems.length === 0) break;
 
+          const batchArticles: WikiArticle[] = [];
+
           const batchPromises = batchItems.map((item) =>
             workerLimit(async () => {
               const article = await fetcher.fetchArticle(item.url, item.depth);
               if (article) {
+                batchArticles.push(article);
                 collectedArticles.push(article);
                 log(
                   `  [Article ${collectedArticles.length}/${config.maxPages} | Depth ${item.depth}] ${article.title} (Queued: ${queue.size()})`
@@ -136,8 +139,12 @@ export class WikipediaCollector {
 
           await Promise.all(batchPromises);
 
+          if (batchArticles.length > 0) {
+            await storage.appendArticles(seedSlug, batchArticles);
+          }
+
           // Save progress checkpoint after every batch iteration
-          if (collectedArticles.length - lastCheckpointCount >= 20 || queue.size() === 0) {
+          if (collectedArticles.length - lastCheckpointCount >= 50 || queue.size() === 0) {
             await queue.saveCheckpoint(seedSlug);
             lastCheckpointCount = collectedArticles.length;
           }
@@ -152,10 +159,18 @@ export class WikipediaCollector {
         process.removeListener('SIGTERM', sigintHandler);
       }
 
+      const canonicalSeedUrl = this.urlNormalizer.normalize(seedTopic) || seedTopic;
+
+      // Finalize wiki dataset output file from streamed articles
+      const savedFilePath = await storage.saveStreamedDataset(
+        seedTopic,
+        canonicalSeedUrl,
+        config.maxDepth,
+        collectedArticles
+      );
+
       // Clear checkpoint on completion
       await queue.clearCheckpoint(seedSlug);
-
-      const canonicalSeedUrl = this.urlNormalizer.normalize(seedTopic) || seedTopic;
 
       const dataset: RawWikiDataset = {
         seed: seedTopic,
@@ -165,11 +180,11 @@ export class WikipediaCollector {
         articles: collectedArticles,
       };
 
-      const savedPath = await storage.saveDataset(dataset);
       datasets.push(dataset);
 
-      log(`Visited:\n${collectedArticles.length.toLocaleString()} articles\n`);
-      log(`Saved:\n${savedPath}\n`);
+      log(`Visited:\n${collectedArticles.length} articles\n`);
+      log(`Queued:\n${queue.size()} links\n`);
+      log(`Saved:\n${savedFilePath}\n`);
     }
 
     return datasets;
