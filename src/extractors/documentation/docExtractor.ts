@@ -63,11 +63,16 @@ export class DocExtractor {
     }
 
     const datasets: ExtractedDocDataset[] = [];
+    let totalExtractedDatasets = 0;
+    let totalSections = 0;
+    let totalCodeBlocks = 0;
     let errorCount = 0;
 
     for (const filename of rawFiles) {
       log(`Processing raw dataset: "${filename}"...`);
 
+      const domainSlug = filename.replace(/\.(json|jsonl)$/i, '');
+      const existingExtracted = await storage.loadExtractedUrls(domainSlug);
       const pageLimit = pLimit(16);
       let fileExtractedCount = 0;
       const pageTasks: Promise<void>[] = [];
@@ -77,6 +82,8 @@ export class DocExtractor {
           pageLimit(async () => {
             try {
               const url: string = item.url || item.link || 'https://example.com/docs';
+              if (existingExtracted.has(url.toLowerCase())) return;
+
               const rawHtml: string = item.html || item.content || item.body || '';
               const title: string = item.title || item.heading || 'Documentation Page';
 
@@ -124,12 +131,11 @@ export class DocExtractor {
                 },
               };
 
-              let slug = filename.replace(/\.(json|jsonl)$/i, '');
-              const pathSlug = url.split('/').pop() || 'page';
-              slug = `${slug}_${pathSlug}`;
-
-              await storage.saveExtractedDataset(dataset, slug);
+              await storage.saveExtractedDataset(dataset, domainSlug);
               datasets.push(dataset);
+              totalExtractedDatasets++;
+              totalSections += sections.length;
+              totalCodeBlocks += codeBlocks.length;
               fileExtractedCount++;
             } catch (itemErr: any) {
               errorCount++;
@@ -150,14 +156,11 @@ export class DocExtractor {
       log(`  ✅ Extracted ${fileExtractedCount.toLocaleString()} pages from "${filename}".\n`);
     }
 
-    const totalCodeBlocks = datasets.reduce((acc, d) => acc + (d.codeBlocks ? d.codeBlocks.length : 0), 0);
-    const totalSections = datasets.reduce((acc, d) => acc + (d.sections ? d.sections.length : 0), 0);
-
     log(`\n========================================`);
     log(`  Documentation Extraction Summary`);
     log(`========================================`);
     log(`  Raw Files Processed : ${rawFiles.length}`);
-    log(`  Extracted Datasets  : ${datasets.length}`);
+    log(`  Extracted Pages     : ${totalExtractedDatasets.toLocaleString()}`);
     log(`  Total Sections      : ${totalSections.toLocaleString()}`);
     log(`  Total Code Blocks   : ${totalCodeBlocks.toLocaleString()}`);
     log(`  Total Errors        : ${errorCount}`);

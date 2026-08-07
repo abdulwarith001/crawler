@@ -27,22 +27,26 @@ export class JSONLWriter {
   public async listExtractedDatasets(): Promise<string[]> {
     try {
       const files = await fs.readdir(this.inputDir);
-      return files.filter((f) => f.endsWith('.json'));
+      return files.filter((f) => f.endsWith('.json') || f.endsWith('.jsonl'));
     } catch {
       return [];
     }
   }
 
   /**
-   * Reads extracted dataset from disk.
+   * Reads extracted dataset from disk (.json or .jsonl).
    *
-   * @param filename JSON filename inside inputDir
-   * @returns Parsed JSON object or null if not found
+   * @param filename JSON or JSONL filename inside inputDir
+   * @returns Parsed JSON object/array or null if not found
    */
   public async readExtractedDataset(filename: string): Promise<any | null> {
     const filePath = path.join(this.inputDir, filename);
     try {
       const content = await fs.readFile(filePath, 'utf-8');
+      if (filename.endsWith('.jsonl')) {
+        const lines = content.split('\n').filter((l) => l.trim().length > 0);
+        return lines.map((l) => JSON.parse(l));
+      }
       return JSON.parse(content);
     } catch {
       return null;

@@ -112,6 +112,69 @@ export class DocExtractorStorage {
   }
 
   /**
+   * Appends an ExtractedDocDataset page payload directly to output/extracted/documentation/{domainSlug}.jsonl.
+   *
+   * @param dataset ExtractedDocDataset object
+   * @param domainSlug Domain slug string (e.g. "developer_mozilla_org")
+   */
+  public async appendExtractedDataset(dataset: ExtractedDocDataset, domainSlug: string): Promise<string> {
+    const validated = ExtractedDocDatasetSchema.parse(dataset);
+    const cleanSlug = domainSlug.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+    await fs.mkdir(this.outputDir, { recursive: true });
+
+    const filePath = path.join(this.outputDir, `${cleanSlug}.jsonl`);
+    const line = JSON.stringify(validated) + '\n';
+    await fs.appendFile(filePath, line, 'utf-8');
+
+    return filePath;
+  }
+
+  /**
+   * Reads previously extracted URLs from output/extracted/documentation/{domainSlug}.jsonl for resume support.
+   */
+  public async loadExtractedUrls(domainSlug: string): Promise<Set<string>> {
+    const extractedUrls = new Set<string>();
+    const cleanSlug = domainSlug.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+
+    // 1. Read URLs from domain JSONL file if it exists
+    const jsonlPath = path.join(this.outputDir, `${cleanSlug}.jsonl`);
+    try {
+      const fileStream = fsSync.createReadStream(jsonlPath, { encoding: 'utf-8' });
+      const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+
+      for await (const line of rl) {
+        if (line && line.trim().length > 0) {
+          try {
+            const parsed = JSON.parse(line);
+            if (parsed.page && parsed.page.url) {
+              extractedUrls.add(parsed.page.url.toLowerCase());
+            }
+          } catch {}
+        }
+      }
+    } catch {}
+
+    // 2. Read URLs from individual .json files from previous runs
+    try {
+      const files = await fs.readdir(this.outputDir);
+      const prefix = `${cleanSlug}_`;
+      const domainJsonFiles = files.filter((f) => f.startsWith(prefix) && f.endsWith('.json'));
+
+      for (const f of domainJsonFiles) {
+        try {
+          const content = await fs.readFile(path.join(this.outputDir, f), 'utf-8');
+          const parsed = JSON.parse(content);
+          if (parsed.page && parsed.page.url) {
+            extractedUrls.add(parsed.page.url.toLowerCase());
+          }
+        } catch {}
+      }
+    } catch {}
+
+    return extractedUrls;
+  }
+
+  /**
    * Validates and exports ExtractedDocDataset payload to output/extracted/documentation/{slug}.json.
    *
    * @param dataset ExtractedDocDataset object
