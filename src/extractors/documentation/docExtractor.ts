@@ -68,90 +68,85 @@ export class DocExtractor {
     for (const filename of rawFiles) {
       log(`Processing raw dataset: "${filename}"...`);
 
-      const rawData = await storage.readRawDataset(filename);
-      if (!rawData) {
-        log(`[Skip] Could not read dataset file "${filename}".`);
-        continue;
-      }
-
-      // Handle raw array datasets, rawData.pages array, or single raw objects
-      const pages = Array.isArray(rawData)
-        ? rawData
-        : Array.isArray(rawData.pages)
-        ? rawData.pages
-        : [rawData];
-
       const pageLimit = pLimit(16);
       let fileExtractedCount = 0;
+      const pageTasks: Promise<void>[] = [];
 
-      const pageTasks = pages.map((item: any) =>
-        pageLimit(async () => {
-          try {
-            const url: string = item.url || item.link || 'https://example.com/docs';
-            const rawHtml: string = item.html || item.content || item.body || '';
-            const title: string = item.title || item.heading || 'Documentation Page';
+      for await (const item of storage.streamPages(filename)) {
+        pageTasks.push(
+          pageLimit(async () => {
+            try {
+              const url: string = item.url || item.link || 'https://example.com/docs';
+              const rawHtml: string = item.html || item.content || item.body || '';
+              const title: string = item.title || item.heading || 'Documentation Page';
 
-            if (!rawHtml) return;
+              if (!rawHtml) return;
 
-            // Skip non-English locales
-            const langResult = this.languageFilter.shouldKeep(url);
-            if (!langResult.allowed) return;
+              // Skip non-English locales
+              const langResult = this.languageFilter.shouldKeep(url);
+              if (!langResult.allowed) return;
 
-            // Skip ignored utility/archive/assembly/marketing paths
-            const shouldIgnorePath = this.ignoredPaths.some((ignored) =>
-              url.toLowerCase().includes(ignored.toLowerCase())
-            );
-            if (shouldIgnorePath) return;
+              // Skip ignored utility/archive/assembly/marketing paths
+              const shouldIgnorePath = this.ignoredPaths.some((ignored) =>
+                url.toLowerCase().includes(ignored.toLowerCase())
+              );
+              if (shouldIgnorePath) return;
 
-            // Skip historical software release version routes
-            if (/\/\d+\.\d+(\.\d+)?\//.test(url)) return;
+              // Skip historical software release version routes
+              if (/\/\d+\.\d+(\.\d+)?\//.test(url)) return;
 
-            const $ = cheerio.load(rawHtml);
+              const $ = cheerio.load(rawHtml);
 
-            const page: DocPage = {
-              url,
-              title: $('title').text().trim() || title,
-              language: $('html').attr('lang') || 'en',
-              siteName: $('meta[property="og:site_name"]').attr('content') || undefined,
-            };
+              const page: DocPage = {
+                url,
+                title: $('title').text().trim() || title,
+                language: $('html').attr('lang') || 'en',
+                siteName: $('meta[property="og:site_name"]').attr('content') || undefined,
+              };
 
-            const sections = this.sectionClassifier.extractSections($);
-            const codeBlocks = this.codeExtractor.extractCodeBlocks($);
-            const tables = this.tableExtractor.extractTables($);
-            const links = this.linkExtractor.extractLinks($, url);
+              const sections = this.sectionClassifier.extractSections($);
+              const codeBlocks = this.codeExtractor.extractCodeBlocks($);
+              const tables = this.tableExtractor.extractTables($);
+              const links = this.linkExtractor.extractLinks($, url);
 
-            const dataset: ExtractedDocDataset = {
-              page,
-              sections,
-              codeBlocks,
-              tables,
-              links,
-              metadata: {
-                extractedAt: new Date().toISOString(),
-                totalSections: sections.length,
-                totalCodeBlocks: codeBlocks.length,
-                totalTables: tables.length,
-                totalLinks: links.length,
-              },
-            };
+              const dataset: ExtractedDocDataset = {
+                page,
+                sections,
+                codeBlocks,
+                tables,
+                links,
+                metadata: {
+                  extractedAt: new Date().toISOString(),
+                  totalSections: sections.length,
+                  totalCodeBlocks: codeBlocks.length,
+                  totalTables: tables.length,
+                  totalLinks: links.length,
+                },
+              };
 
-            let slug = filename.replace(/\.json$/i, '');
-            if (pages.length > 1) {
+              let slug = filename.replace(/\.(json|jsonl)$/i, '');
               const pathSlug = url.split('/').pop() || 'page';
               slug = `${slug}_${pathSlug}`;
+
+              await storage.saveExtractedDataset(dataset, slug);
+              datasets.push(dataset);
+              fileExtractedCount++;
+            } catch (itemErr: any) {
+              errorCount++;
+              log(`❌ [Extractor Error] Failed to extract page in "${filename}": ${itemErr.message || String(itemErr)}`);
             }
+          })
+        );
 
-            await storage.saveExtractedDataset(dataset, slug);
-            datasets.push(dataset);
-            fileExtractedCount++;
-          } catch (itemErr: any) {
-            errorCount++;
-            log(`❌ [Extractor Error] Failed to extract page in "${filename}": ${itemErr.message || String(itemErr)}`);
-          }
-        })
-      );
+        if (pageTasks.length >= 100) {
+          await Promise.all(pageTasks.splice(0, pageTasks.length));
+        }
+      }
 
-      await Promise.all(pageTasks);
+      if (pageTasks.length > 0) {
+        await Promise.all(pageTasks);
+      }
+
       log(`  ✅ Extracted ${fileExtractedCount.toLocaleString()} pages from "${filename}".\n`);
     }
 

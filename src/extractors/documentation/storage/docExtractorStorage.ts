@@ -34,6 +34,42 @@ export class DocExtractorStorage {
   }
 
   /**
+   * Streams raw documentation pages from disk line-by-line with minimal RAM footprint.
+   *
+   * @param filename JSON or JSONL filename inside inputDir
+   * @yields Raw page items
+   */
+  public async *streamPages(filename: string): AsyncGenerator<any, void, unknown> {
+    const filePath = path.join(this.inputDir, filename);
+    try {
+      if (filename.endsWith('.jsonl')) {
+        const fileStream = fsSync.createReadStream(filePath, { encoding: 'utf-8' });
+        const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+
+        for await (const line of rl) {
+          if (line && line.trim().length > 0) {
+            try {
+              yield JSON.parse(line);
+            } catch {
+              // Ignore incomplete lines from interrupted writes
+            }
+          }
+        }
+        return;
+      }
+
+      const content = await fs.readFile(filePath, 'utf-8');
+      const data = JSON.parse(content);
+      const pages = Array.isArray(data) ? data : Array.isArray(data.pages) ? data.pages : [data];
+      for (const p of pages) {
+        yield p;
+      }
+    } catch (err: any) {
+      console.warn(`[Storage Warning] Error reading raw dataset file "${filename}":`, err?.message || String(err));
+    }
+  }
+
+  /**
    * Reads raw documentation dataset from disk using streaming for large files.
    *
    * @param filename JSON or JSONL filename inside inputDir
