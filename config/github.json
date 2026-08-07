@@ -49,7 +49,7 @@
   "downloadStrategy": "git",
   "cloneDepth": 1,
   "updateRepositories": true,
-  "forceRefresh": true,
+  "forceRefresh": false,
   "cleanupRepositoryAfterProcessing": true,
 
   "parallelDownloads": 2,

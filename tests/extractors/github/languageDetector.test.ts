@@ -25,4 +25,11 @@ describe('LanguageDetector Subsystem', () => {
     expect(detector.detectLanguage('data.xyz')).toBe('Unknown');
     expect(detector.detectLanguage('binary.dat')).toBe('Unknown');
   });
+
+  it('should safely handle JavaScript prototype property filenames like toString and valueOf', () => {
+    expect(detector.detectLanguage('toString')).toBe('Unknown');
+    expect(detector.detectLanguage('valueOf.txt')).toBe('Unknown');
+    expect(detector.detectLanguage('constructor.dat')).toBe('Unknown');
+    expect(detector.detectLanguage('toString.ts')).toBe('TypeScript');
+  });
 });

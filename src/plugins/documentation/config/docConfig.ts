@@ -52,6 +52,31 @@ export const DEFAULT_DOC_IGNORED_PATHS = [
   '/version-selector',
   '/cdn-cgi',
   '/dist',
+
+  // Non-English language localization routes
+  '/zh/',
+  '/zh-cn/',
+  '/zh-tw/',
+  '/de/',
+  '/fr/',
+  '/es/',
+  '/ja/',
+  '/ru/',
+  '/pt/',
+  '/pt-br/',
+  '/ko/',
+  '/it/',
+  '/tr/',
+  '/nl/',
+  '/vi/',
+  '/ar/',
+  '/hi/',
+  '/id/',
+  '/pl/',
+  '/ro/',
+  '/sv/',
+  '/th/',
+  '/uk/',
 ];
 
 /**

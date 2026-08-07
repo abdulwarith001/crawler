@@ -90,17 +90,17 @@ export class LanguageDetector {
     const filename = path.basename(filePath).toLowerCase();
 
     // Check special filename map (e.g. Dockerfile, Makefile)
-    if (this.filenameMap[filename]) {
+    if (Object.prototype.hasOwnProperty.call(this.filenameMap, filename)) {
       return this.filenameMap[filename];
     }
     const cleanFilename = filename.split('.')[0];
-    if (this.filenameMap[cleanFilename]) {
+    if (Object.prototype.hasOwnProperty.call(this.filenameMap, cleanFilename)) {
       return this.filenameMap[cleanFilename];
     }
 
     // Check extension map
     const ext = path.extname(filePath).toLowerCase();
-    if (ext && this.extensionMap[ext]) {
+    if (ext && Object.prototype.hasOwnProperty.call(this.extensionMap, ext)) {
       return this.extensionMap[ext];
     }
 

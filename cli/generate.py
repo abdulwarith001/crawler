@@ -51,10 +51,12 @@ def generate_tokens(
     context_length = model.model_config.context_length
 
     if stream:
-        print(prompt, end="", flush=True)
+        print("\nAI: ", end="", flush=True)
 
     generated_ids = prompt_ids.copy()
     eos_id = tokenizer.vocab._special_token_to_id.get("<|endoftext|>", tokenizer.vocab._special_token_to_id.get("<eos>", 3))
+
+    last_text = prompt
 
     with torch.no_grad():
         for _ in range(max_new_tokens):
@@ -106,9 +108,10 @@ def generate_tokens(
             input_ids = torch.cat((input_ids, next_token), dim=1)
 
             if stream:
-                # Stream decoded token string to output terminal
-                tok_str = tokenizer.decode([token_id], skip_special_tokens=False)
-                print(tok_str, end="", flush=True)
+                current_text = tokenizer.decode(generated_ids, skip_special_tokens=False)
+                delta_text = current_text[len(last_text):]
+                print(delta_text, end="", flush=True)
+                last_text = current_text
 
     if stream:
         print("\n")

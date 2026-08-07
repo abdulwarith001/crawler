@@ -25,7 +25,7 @@ export class DocExtractorStorage {
   public async listRawDatasets(): Promise<string[]> {
     try {
       const files = await fs.readdir(this.inputDir);
-      return files.filter((f) => f.endsWith('.json'));
+      return files.filter((f) => f.endsWith('.json') || f.endsWith('.jsonl'));
     } catch {
       return [];
     }
@@ -41,6 +41,20 @@ export class DocExtractorStorage {
     const filePath = path.join(this.inputDir, filename);
     try {
       const content = await fs.readFile(filePath, 'utf-8');
+      if (filename.endsWith('.jsonl')) {
+        const pages = content
+          .split('\n')
+          .filter((line) => line.trim().length > 0)
+          .map((line) => JSON.parse(line));
+        const slug = filename.replace('.jsonl', '');
+        return {
+          domain: slug,
+          seedUrl: `https://${slug}`,
+          totalPages: pages.length,
+          collectedAt: new Date().toISOString(),
+          pages,
+        };
+      }
       return JSON.parse(content);
     } catch {
       return null;

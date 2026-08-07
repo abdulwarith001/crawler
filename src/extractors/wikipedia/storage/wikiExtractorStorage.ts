@@ -25,7 +25,7 @@ export class WikiExtractorStorage {
   public async listRawDatasets(): Promise<string[]> {
     try {
       const files = await fs.readdir(this.inputDir);
-      return files.filter((f) => f.endsWith('.json'));
+      return files.filter((f) => f.endsWith('.json') || f.endsWith('.jsonl'));
     } catch {
       return [];
     }
@@ -41,6 +41,20 @@ export class WikiExtractorStorage {
     const filePath = path.join(this.inputDir, filename);
     try {
       const content = await fs.readFile(filePath, 'utf-8');
+      if (filename.endsWith('.jsonl')) {
+        const articles = content
+          .split('\n')
+          .filter((line) => line.trim().length > 0)
+          .map((line) => JSON.parse(line));
+        const seed = filename.replace('.jsonl', '').replace(/_/g, ' ');
+        return {
+          seed,
+          seedUrl: `https://en.wikipedia.org/wiki/${seed}`,
+          totalArticles: articles.length,
+          collectedAt: new Date().toISOString(),
+          articles,
+        };
+      }
       return JSON.parse(content);
     } catch {
       return null;
