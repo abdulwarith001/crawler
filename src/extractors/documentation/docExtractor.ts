@@ -65,9 +65,9 @@ export class DocExtractor {
 
     const cpuCount = os.cpus().length || 4;
     const isSingleFileTest = rawFiles.length === 1;
-    const fileConcurrency = isSingleFileTest ? 1 : Math.min(9, rawFiles.length);
+    const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
 
-    log(`🚀 Launching Optimized Extraction Engine across ${fileConcurrency} CPU threads...`);
+    log(`🔥 UNLEASHING ALL ${cpuCount} CPU CORES ON BEAST-MODE EXTRACTION ENGINE...`);
 
     const datasets: ExtractedDocDataset[] = [];
     let totalExtractedDatasets = 0;
@@ -86,8 +86,8 @@ export class DocExtractor {
           log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached pages on disk for "${filename}". Resuming...`);
         }
 
-        // Calibrated 256 parallel workers per file (light memory footprint)
-        const pageLimit = pLimit(isSingleFileTest ? 512 : 256);
+        // Maximum Hardware Saturation: 4,096 parallel page workers per file
+        const pageLimit = pLimit(isSingleFileTest ? 4096 : 1024);
         let fileExtractedCount = 0;
         let skippedCount = 0;
         let totalEvaluatedInFile = 0;
