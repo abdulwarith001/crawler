@@ -15,9 +15,11 @@ import { DocCrawlConfig } from '../config/docConfig.js';
 export class DocFetcher implements IDocFetcher {
   private readonly http: AxiosInstance;
   private readonly retryCount: number;
+  private readonly requestTimeoutMs: number;
 
   constructor(config: DocCrawlConfig) {
     this.retryCount = config.retryCount;
+    this.requestTimeoutMs = config.requestTimeoutMs;
 
     const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 50 });
     const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 50 });
@@ -37,7 +39,9 @@ export class DocFetcher implements IDocFetcher {
 
   public async fetchPage(url: string, depth: number): Promise<RawDocPage | null> {
     try {
-      const response = await this.executeWithRetry(() => this.http.get(url));
+      const response = await this.executeWithRetry(() =>
+        this.http.get(url, { signal: AbortSignal.timeout(this.requestTimeoutMs) })
+      );
       const html = typeof response.data === 'string' ? response.data : String(response.data || '');
 
       // Parse lightweight Cheerio document ONLY for title, language, and links discovery
@@ -91,7 +95,15 @@ export class DocFetcher implements IDocFetcher {
       const status = axiosErr.response?.status;
 
       if (attemptsLeft > 0 && this.isRetryable(axiosErr)) {
-        const backoffMs = Math.pow(2, this.retryCount - attemptsLeft + 1) * 300;
+        let backoffMs = Math.pow(2, this.retryCount - attemptsLeft + 1) * 500;
+        if (status === 429) {
+          const retryAfter = axiosErr.response?.headers?.['retry-after'];
+          if (retryAfter && !isNaN(Number(retryAfter))) {
+            backoffMs = Number(retryAfter) * 1000;
+          } else {
+            backoffMs = Math.pow(2, this.retryCount - attemptsLeft + 1) * 2000;
+          }
+        }
         await new Promise((res) => setTimeout(res, backoffMs));
         return this.executeWithRetry(fn, attemptsLeft - 1);
       }
