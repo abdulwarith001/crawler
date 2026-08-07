@@ -13,7 +13,7 @@ export class FsCommitCache implements ICommitCache {
   private cacheMap: Map<string, string> = new Map();
   private loaded = false;
 
-  constructor(config: CollectorConfig) {
+  constructor(private readonly config: CollectorConfig) {
     this.cacheFilePath = path.join(config.cacheDir, 'commit_cache.json');
   }
 
@@ -29,6 +29,7 @@ export class FsCommitCache implements ICommitCache {
   }
 
   public async hasChanged(repository: string, latestSha: string): Promise<boolean> {
+    if (this.config.forceRefresh) return true;
     const cachedSha = await this.getCommitSha(repository);
     if (!cachedSha) return true; // New repo
     return cachedSha !== latestSha;

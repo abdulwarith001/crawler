@@ -20,8 +20,16 @@ export interface CollectionSummary {
 export class CollectionLogger {
   constructor(private readonly log: LogCallback) {}
 
+  repositoryCloning(name: string): void {
+    this.log(`[Clone] Cloning repository: ${name}...`);
+  }
+
   repositoryCloned(name: string): void {
     this.log(`[Clone] Repository cloned: ${name}`);
+  }
+
+  repositoryUpdating(name: string): void {
+    this.log(`[Update] Updating repository: ${name}...`);
   }
 
   repositoryUpdated(name: string): void {

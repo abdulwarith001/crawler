@@ -78,6 +78,7 @@ export class GitRepositoryDownloader {
     }
 
     // 2. Clone or update repository
+    this.logger.repositoryCloning(repoName);
     const cloneResult = await this.gitClone.clone({
       owner: ref.owner,
       repo: ref.repo,
