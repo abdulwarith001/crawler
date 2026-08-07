@@ -77,7 +77,7 @@ export class DocExtractor {
         log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached pages on disk. Resuming extraction...`);
       }
 
-      const pageLimit = pLimit(16);
+      const pageLimit = pLimit(64);
       let fileExtractedCount = 0;
       let skippedCount = 0;
       const pageTasks: Promise<void>[] = [];
@@ -152,7 +152,7 @@ export class DocExtractor {
           })
         );
 
-        if (pageTasks.length >= 100) {
+        if (pageTasks.length >= 500) {
           await Promise.all(pageTasks.splice(0, pageTasks.length));
         }
       }
