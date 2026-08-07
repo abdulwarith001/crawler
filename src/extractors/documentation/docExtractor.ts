@@ -87,7 +87,7 @@ export class DocExtractor {
           log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached pages on disk for "${filename}". Resuming...`);
         }
 
-        const pageLimit = pLimit(128);
+        const pageLimit = pLimit(isSingleFileTest ? 128 : 32);
         let fileExtractedCount = 0;
         let skippedCount = 0;
         let totalEvaluatedInFile = 0;
@@ -158,7 +158,9 @@ export class DocExtractor {
                 };
 
                 await storage.saveExtractedDataset(dataset, domainSlug);
-                datasets.push(dataset);
+                if (datasets.length < 100) {
+                  datasets.push(dataset);
+                }
                 totalExtractedDatasets++;
                 totalSections += sections.length;
                 totalCodeBlocks += codeBlocks.length;
