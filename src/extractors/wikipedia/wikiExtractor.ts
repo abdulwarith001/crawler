@@ -117,7 +117,7 @@ export class WikiExtractor {
             })
           );
 
-          if (pageTasks.length >= 10000) {
+          if (pageTasks.length >= 500) {
             await Promise.all(pageTasks.splice(0, pageTasks.length));
           }
         }

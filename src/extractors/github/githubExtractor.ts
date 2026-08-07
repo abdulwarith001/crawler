@@ -136,7 +136,7 @@ export class GitHubExtractor {
             })
           );
 
-          if (repoTasks.length >= 10000) {
+          if (repoTasks.length >= 500) {
             await Promise.all(repoTasks.splice(0, repoTasks.length));
           }
         }

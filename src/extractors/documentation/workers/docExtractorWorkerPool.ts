@@ -55,8 +55,7 @@ export class DocExtractorWorkerPool {
         const worker = new Worker(workerPath, {
           execArgv: isTs ? ['--no-warnings', '--import', 'tsx'] : undefined,
           resourceLimits: {
-            maxOldGenerationSizeMb: 512,
-            maxYoungGenerationSizeMb: 128,
+            maxOldGenerationSizeMb: 1024,
           },
         });
 
