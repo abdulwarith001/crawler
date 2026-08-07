@@ -3,6 +3,7 @@ import { UrlNormalizer } from './urlNormalizer.js';
 import { AssetFilter } from './assetFilter.js';
 import { ScopeFilter } from './scopeFilter.js';
 import { SearchFilter } from './searchFilter.js';
+import { LanguageFilter } from './languageFilter.js';
 import { DocCrawlConfig } from '../config/docConfig.js';
 
 export interface FilteredUrlResult {
@@ -37,6 +38,7 @@ export class CompositeUrlFilter {
       new ScopeFilter(config.sameDomainOnly, config.scopedPathOnly),
       new AssetFilter(config.ignoredExtensions),
       new SearchFilter(config.ignoredPaths),
+      new LanguageFilter(),
     ];
   }
 

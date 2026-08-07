@@ -42,7 +42,7 @@
   "respectRobotsTxt": true,
   "sameDomainOnly": true,
   "scopedPathOnly": false,
-  "fresh": true,
+  "fresh": false,
   "retryCount": 3,
   "requestTimeoutMs": 15000,
   "outputDir": "output/raw/documentation"

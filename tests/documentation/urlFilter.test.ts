@@ -3,6 +3,7 @@ import { UrlNormalizer } from '../../src/plugins/documentation/filters/urlNormal
 import { AssetFilter } from '../../src/plugins/documentation/filters/assetFilter.js';
 import { ScopeFilter } from '../../src/plugins/documentation/filters/scopeFilter.js';
 import { SearchFilter } from '../../src/plugins/documentation/filters/searchFilter.js';
+import { LanguageFilter } from '../../src/plugins/documentation/filters/languageFilter.js';
 import { CompositeUrlFilter } from '../../src/plugins/documentation/filters/compositeUrlFilter.js';
 import { DocConfigLoader } from '../../src/plugins/documentation/config/docConfigLoader.js';
 
@@ -64,6 +65,28 @@ describe('SearchFilter', () => {
   });
 });
 
+describe('LanguageFilter', () => {
+  const filter = new LanguageFilter();
+
+  it('should reject non-English locale documentation routes', () => {
+    expect(filter.shouldKeep('https://fastapi.tiangolo.com/zh/tutorial/bigger-applications/').allowed).toBe(false);
+    expect(filter.shouldKeep('https://developer.mozilla.org/de/docs/Web/CSS').allowed).toBe(false);
+    expect(filter.shouldKeep('https://developer.mozilla.org/fr/docs/Web/JavaScript').allowed).toBe(false);
+    expect(filter.shouldKeep('https://developer.mozilla.org/es/docs/Web/HTML').allowed).toBe(false);
+    expect(filter.shouldKeep('https://developer.mozilla.org/ja/docs/Web/API').allowed).toBe(false);
+    expect(filter.shouldKeep('https://developer.mozilla.org/ru/docs/Web/CSS').allowed).toBe(false);
+    expect(filter.shouldKeep('https://python.org/zh-hans/3/').allowed).toBe(false);
+    expect(filter.shouldKeep('https://docs.docker.com/pt-br/get-started/').allowed).toBe(false);
+    expect(filter.shouldKeep('https://nextjs.org/docs/es-mx/getting-started').allowed).toBe(false);
+  });
+
+  it('should allow English documentation routes', () => {
+    expect(filter.shouldKeep('https://developer.mozilla.org/en-US/docs/Web/JavaScript').allowed).toBe(true);
+    expect(filter.shouldKeep('https://fastapi.tiangolo.com/tutorial/bigger-applications/').allowed).toBe(true);
+    expect(filter.shouldKeep('https://react.dev/learn').allowed).toBe(true);
+  });
+});
+
 describe('CompositeUrlFilter', () => {
   const config = new DocConfigLoader().load({ seedUrl: 'https://react.dev' });
   const composite = new CompositeUrlFilter(config);
@@ -75,5 +98,8 @@ describe('CompositeUrlFilter', () => {
 
     const res2 = composite.normalizeAndFilter('https://twitter.com/react', 'https://react.dev');
     expect(res2.allowed).toBe(false);
+
+    const res3 = composite.normalizeAndFilter('https://fastapi.tiangolo.com/zh/advanced/', 'https://fastapi.tiangolo.com');
+    expect(res3.allowed).toBe(false);
   });
 });
