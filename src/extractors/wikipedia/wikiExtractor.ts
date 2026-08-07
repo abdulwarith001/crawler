@@ -82,8 +82,8 @@ export class WikiExtractor {
           log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached articles on disk for "${filename}". Resuming...`);
         }
 
-        // Maximum hardware saturation: 512 concurrent article extractions per file
-        const pageLimit = pLimit(isSingleFileTest ? 512 : 128);
+        // Maximum Hardware Saturation: 4,096 parallel article workers per file
+        const pageLimit = pLimit(isSingleFileTest ? 4096 : 1024);
         let fileExtractedCount = 0;
         let skippedCount = 0;
         let totalEvaluatedInFile = 0;

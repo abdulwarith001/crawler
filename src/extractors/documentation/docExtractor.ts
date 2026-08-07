@@ -86,8 +86,8 @@ export class DocExtractor {
           log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached pages on disk for "${filename}". Resuming...`);
         }
 
-        // Beast Mode Hardware Saturation: 2,048 parallel page workers per file
-        const pageLimit = pLimit(isSingleFileTest ? 2048 : 512);
+        // Maximum Hardware Saturation: 4,096 parallel page workers per file
+        const pageLimit = pLimit(isSingleFileTest ? 4096 : 1024);
         let fileExtractedCount = 0;
         let skippedCount = 0;
         let totalEvaluatedInFile = 0;

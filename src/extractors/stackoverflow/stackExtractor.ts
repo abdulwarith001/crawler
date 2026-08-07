@@ -79,8 +79,8 @@ export class StackExtractor {
           log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached questions on disk for "${filename}". Resuming...`);
         }
 
-        // Maximum hardware saturation: 512 concurrent question extractions per file
-        const pageLimit = pLimit(isSingleFileTest ? 512 : 128);
+        // Maximum Hardware Saturation: 4,096 parallel question workers per file
+        const pageLimit = pLimit(isSingleFileTest ? 4096 : 1024);
         let fileExtractedCount = 0;
         let skippedCount = 0;
         let totalEvaluatedInFile = 0;

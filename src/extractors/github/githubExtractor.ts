@@ -80,8 +80,8 @@ export class GitHubExtractor {
       fileLimit(async () => {
         log('Loading repository...\n');
 
-        // Maximum hardware saturation: 512 concurrent repository extractions per file
-        const repoLimit = pLimit(isSingleFileTest ? 512 : 128);
+        // Maximum Hardware Saturation: 4,096 parallel repository workers per file
+        const repoLimit = pLimit(isSingleFileTest ? 4096 : 1024);
         let fileExtractedCount = 0;
         let skippedCount = 0;
         const repoTasks: Promise<void>[] = [];
