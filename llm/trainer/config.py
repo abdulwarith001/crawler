@@ -53,6 +53,7 @@ class TrainerConfig:
     resume_checkpoint: Optional[str] = None
     checkpoint_prefix: Optional[str] = None
     output_directory: str = "checkpoints"
+    max_checkpoints_to_keep: int = 2
     patience: Optional[int] = None
     min_delta: float = 1e-4
 

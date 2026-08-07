@@ -14,12 +14,15 @@ from .trainer import GPTTrainer
 from .training_loop import TrainingLoop
 from .validator import validate_trainer_setup
 
+from .history_manager import TrainingHistoryManager
+
 __all__ = [
     "GPTTrainer",
     "TrainerConfig",
     "TrainingLoop",
     "Evaluator",
     "CheckpointManager",
+    "TrainingHistoryManager",
     "MetricsTracker",
     "TrainerLogger",
     "EarlyStopping",

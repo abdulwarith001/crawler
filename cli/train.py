@@ -34,6 +34,7 @@ def run_training(
     resume_checkpoint: str = None,
     compile_model: bool = False,
     seed: int = 42,
+    max_checkpoints_to_keep: int = 2,
 ) -> None:
     model_config = get_preset(preset_name, context_length=context_length)
     trainer_config = TrainerConfig(
@@ -45,6 +46,7 @@ def run_training(
         resume_checkpoint=resume_checkpoint,
         compile_model=compile_model,
         seed=seed,
+        max_checkpoints_to_keep=max_checkpoints_to_keep,
     )
 
     model = GPTModel(model_config)
@@ -95,6 +97,7 @@ def main(args_list: List[str] = None) -> int:
     parser.add_argument("--resume", type=str, default=None, help="Checkpoint path to resume training")
     parser.add_argument("--compile", action="store_true", help="Compile model with torch.compile")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
+    parser.add_argument("--max-checkpoints", type=int, default=2, help="Maximum periodic step checkpoints to keep (default: 2)")
 
     args = parser.parse_args(args_list)
 
@@ -110,6 +113,7 @@ def main(args_list: List[str] = None) -> int:
         resume_checkpoint=args.resume,
         compile_model=args.compile,
         seed=args.seed,
+        max_checkpoints_to_keep=args.max_checkpoints,
     )
     return 0
 

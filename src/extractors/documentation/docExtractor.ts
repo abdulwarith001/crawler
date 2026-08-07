@@ -7,6 +7,8 @@ import { LinkExtractor } from './html/linkExtractor.js';
 import { SectionClassifier } from './classification/sectionClassifier.js';
 import { DocExtractorStorage } from './storage/docExtractorStorage.js';
 import { ExtractedDocDataset, DocPage } from './types/index.js';
+import { DEFAULT_DOC_IGNORED_PATHS } from '../../plugins/documentation/config/docConfig.js';
+import { LanguageFilter } from '../../plugins/documentation/filters/languageFilter.js';
 
 export type DocExtractorProgressCallback = (message: string) => void;
 
@@ -21,6 +23,8 @@ export class DocExtractor {
   private readonly tableExtractor: TableExtractor;
   private readonly linkExtractor: LinkExtractor;
   private readonly sectionClassifier: SectionClassifier;
+  private readonly languageFilter: LanguageFilter;
+  private readonly ignoredPaths: string[];
 
   constructor(private readonly customStorage?: DocExtractorStorage) {
     this.configLoader = new ExtractorConfigLoader();
@@ -28,6 +32,8 @@ export class DocExtractor {
     this.tableExtractor = new TableExtractor();
     this.linkExtractor = new LinkExtractor();
     this.sectionClassifier = new SectionClassifier();
+    this.languageFilter = new LanguageFilter();
+    this.ignoredPaths = DEFAULT_DOC_IGNORED_PATHS;
   }
 
   /**
@@ -79,6 +85,28 @@ export class DocExtractor {
         const title: string = item.title || item.heading || 'Documentation Page';
 
         if (!rawHtml) continue;
+
+        // Skip non-English locales
+        const langResult = this.languageFilter.shouldKeep(url);
+        if (!langResult.allowed) {
+          log(`[Extractor Skip] ${langResult.reason}: ${url}`);
+          continue;
+        }
+
+        // Skip ignored utility/archive/assembly/marketing paths
+        const shouldIgnorePath = this.ignoredPaths.some((ignored) =>
+          url.toLowerCase().includes(ignored.toLowerCase())
+        );
+        if (shouldIgnorePath) {
+          log(`[Extractor Skip] Skipping ignored route: ${url}`);
+          continue;
+        }
+
+        // Skip historical software release version routes (e.g., /1.51.0/ or /1.51/ in Rust docs)
+        if (/\/\d+\.\d+(\.\d+)?\//.test(url)) {
+          log(`[Extractor Skip] Skipping historical version route: ${url}`);
+          continue;
+        }
 
         const $ = cheerio.load(rawHtml);
 

@@ -43,6 +43,7 @@ export const DEFAULT_DOC_IGNORED_EXTENSIONS = [
 ];
 
 export const DEFAULT_DOC_IGNORED_PATHS = [
+  // Utility, Authentication & Search
   '/search',
   '/login',
   '/signin',
@@ -52,6 +53,42 @@ export const DEFAULT_DOC_IGNORED_PATHS = [
   '/version-selector',
   '/cdn-cgi',
   '/dist',
+
+  // Low-Level Auto-Generated Assembly Intrinsics & Source Views
+  '/core/arch/',
+  '/std/arch/',
+  '/alloc/arch/',
+  '/src/',
+
+  // Legacy Archives & Non-Core Sub-Trees
+  '/en-US/docs/Mozilla/',
+  '/en-US/docs/Archive/',
+  '/archive/',
+  '/archives/',
+  '/users/',
+  '/profile/',
+  'enterprise-server@',
+  'enterprise-cloud@',
+
+  // Marketing, Community & Legal Boilerplate
+  '/blog/',
+  '/news/',
+  '/events/',
+  '/pricing/',
+  '/about/',
+  '/terms/',
+  '/privacy/',
+  '/cookie/',
+  '/legal/',
+  '/careers/',
+  '/jobs/',
+  '/press/',
+  '/contact/',
+  '/community/',
+  '/forum/',
+  '/changelog/',
+  '/releases/',
+  '/release-notes/',
 
   // Non-English language localization routes
   '/zh/',

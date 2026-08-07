@@ -78,6 +78,17 @@ export class DocumentationCollector {
       }
     }
 
+    // Pre-populate visited set with URLs already saved on disk to prevent any duplicate fetching
+    if (!config.fresh) {
+      const existingUrls = await storage.loadExistingUrls(domainSlug);
+      if (existingUrls.length > 0) {
+        for (const url of existingUrls) {
+          queue.markVisited(url);
+        }
+        log(`[Resume Mode] Pre-loaded ${existingUrls.length.toLocaleString()} existing URLs from disk for "${domainSlug}".`);
+      }
+    }
+
     const collectedPages: RawDocPage[] = [];
     const workerLimit = pLimit(config.concurrency);
 

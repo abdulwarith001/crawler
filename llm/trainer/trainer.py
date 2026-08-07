@@ -2,6 +2,7 @@
 GPTTrainer orchestrator class conducting complete multi-epoch GPT training runs.
 """
 
+import os
 from typing import Any, Dict, Optional
 import torch
 import torch.nn as nn
@@ -19,6 +20,7 @@ from .checkpoint_manager import CheckpointManager
 from .config import TrainerConfig
 from .evaluator import Evaluator
 from .exceptions import InvalidTrainerConfigError
+from .history_manager import TrainingHistoryManager
 from .logger import TrainerLogger
 from .metrics import MetricsTracker
 from .progress import EarlyStopping
@@ -108,7 +110,11 @@ class GPTTrainer:
 
         # 5. Instantiate Auxiliary Components
         self.training_loop = TrainingLoop(self.config, self.device)
-        self.checkpoint_manager = CheckpointManager(self.config.output_directory)
+        self.checkpoint_manager = CheckpointManager(
+            self.config.output_directory,
+            max_to_keep=self.config.max_checkpoints_to_keep,
+        )
+        self.history_manager = TrainingHistoryManager(output_dir="training")
         self.metrics_tracker = MetricsTracker(total_steps=max(1, total_steps))
         self.early_stopping = EarlyStopping(patience=self.config.patience, min_delta=self.config.min_delta)
 
@@ -142,6 +148,15 @@ class GPTTrainer:
 
         total_batches = len(self.train_dataloader)
         seq_len = self.model_config.context_length
+        total_dataset_tokens = total_batches * self.config.effective_batch_size * seq_len
+
+        # Initialize history run metadata and system info
+        self.history_manager.start_run(
+            config=self.config,
+            model_config=self.model_config,
+            dataset_name=getattr(self.config, "dataset_dir", "data"),
+            dataset_tokens=total_dataset_tokens,
+        )
 
         for epoch in range(self.current_epoch, self.config.epochs):
             self.current_epoch = epoch
@@ -177,7 +192,7 @@ class GPTTrainer:
                         )
                         TrainerLogger.log_metrics(metrics)
 
-                    # 2. Run Evaluation Pass
+                    # 2. Run Evaluation Pass & Update History Loggers
                     if self.val_dataloader is not None and self.global_step % self.config.eval_interval == 0:
                         eval_loss, eval_ppl = Evaluator.evaluate(
                             model=self.model,
@@ -197,9 +212,22 @@ class GPTTrainer:
                         )
                         TrainerLogger.log_metrics(metrics)
 
+                        # Record to training_history.json and latest_run.json
+                        self.history_manager.append_history(metrics)
+                        tag = self._get_preset_tag()
+                        current_ckpt_name = f"checkpoint_{tag}_step_{self.global_step}.pt"
+                        self.history_manager.update_latest(
+                            step=self.global_step,
+                            epoch=self.current_epoch,
+                            train_loss=loss_val,
+                            eval_loss=eval_loss,
+                            best_eval_loss=self.best_eval_loss if self.best_eval_loss != float("inf") else eval_loss,
+                            perplexity=eval_ppl,
+                            checkpoint_path=os.path.join(self.config.output_directory, current_ckpt_name),
+                        )
+
                         # Check Early Stopping & Save Best Checkpoint
                         should_stop, is_best = self.early_stopping.step(eval_loss)
-                        tag = self._get_preset_tag()
                         if is_best:
                             self.best_eval_loss = eval_loss
                             self.checkpoint_manager.save_checkpoint(
@@ -228,6 +256,7 @@ class GPTTrainer:
                             step=self.global_step,
                             epoch=self.current_epoch,
                             best_loss=self.best_eval_loss,
+                            is_periodic=True,
                         )
 
                     # Check max_steps cutoff
@@ -270,6 +299,18 @@ class GPTTrainer:
             best_loss=self.best_eval_loss,
         )
         print(f"[Trainer] Saved final model checkpoint to '{final_path}'")
+
+        best_ckpt_path = os.path.join(self.config.output_directory, f"best_checkpoint_{tag}.pt")
+        tokens_processed = self.global_step * self.config.effective_batch_size * self.model_config.context_length
+        archive_path = self.history_manager.finish_run(
+            final_step=self.global_step,
+            final_epoch=self.current_epoch,
+            best_eval_loss=self.best_eval_loss,
+            final_checkpoint=final_path,
+            best_checkpoint=best_ckpt_path if os.path.exists(best_ckpt_path) else final_path,
+            tokens_processed=tokens_processed,
+        )
+        print(f"[HistoryManager] Archived completed run summary to '{archive_path}'")
 
         return {
             "global_step": self.global_step,

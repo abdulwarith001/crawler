@@ -51,6 +51,40 @@ export class DocStorage {
   }
 
   /**
+   * Reads all previously collected page URLs from raw disk files (.jsonl or .json).
+   */
+  public async loadExistingUrls(domainSlug: string): Promise<string[]> {
+    const urls: Set<string> = new Set();
+    const jsonlPath = path.join(this.outputDir, `${domainSlug}.jsonl`);
+    const jsonPath = path.join(this.outputDir, `${domainSlug}.json`);
+
+    try {
+      const content = await fs.readFile(jsonlPath, 'utf-8');
+      const lines = content.split('\n').filter((l) => l.trim().length > 0);
+      for (const line of lines) {
+        try {
+          const parsed = JSON.parse(line);
+          const u = parsed.url || parsed.link;
+          if (u) urls.add(u.toLowerCase());
+        } catch {}
+      }
+    } catch {}
+
+    try {
+      const content = await fs.readFile(jsonPath, 'utf-8');
+      const parsed = JSON.parse(content);
+      if (parsed && Array.isArray(parsed.pages)) {
+        for (const p of parsed.pages) {
+          const u = p.url || p.link;
+          if (u) urls.add(u.toLowerCase());
+        }
+      }
+    } catch {}
+
+    return Array.from(urls);
+  }
+
+  /**
    * Finalizes a streamed dataset into a structured JSON file.
    */
   public async saveStreamedDataset(
