@@ -42,10 +42,15 @@ export class DocExtractorStorage {
     try {
       const content = await fs.readFile(filePath, 'utf-8');
       if (filename.endsWith('.jsonl')) {
-        const pages = content
-          .split('\n')
-          .filter((line) => line.trim().length > 0)
-          .map((line) => JSON.parse(line));
+        const lines = content.split('\n').filter((line) => line.trim().length > 0);
+        const pages: any[] = [];
+        for (const line of lines) {
+          try {
+            pages.push(JSON.parse(line));
+          } catch {
+            // Ignore incomplete line from interrupted writes
+          }
+        }
         const slug = filename.replace('.jsonl', '');
         return {
           domain: slug,
