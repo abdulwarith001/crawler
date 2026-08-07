@@ -31,7 +31,7 @@ export class GitHubExtractorWorkerPool {
   private readonly fileTypeClassifier = new FileTypeClassifier();
   private readonly repoClassifier = new RepoClassifier();
 
-  constructor(maxWorkers = os.cpus().length) {
+  constructor(maxWorkers = Math.min(os.cpus().length, 8)) {
     this.maxWorkers = Math.max(1, maxWorkers);
     this.isTestEnv = !!process.env.VITEST || process.env.NODE_ENV === 'test';
 

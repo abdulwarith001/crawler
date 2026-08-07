@@ -11,7 +11,7 @@ export type ExtractorProgressCallback = (message: string) => void;
 /**
  * GitHubExtractor Master Orchestrator:
  * Reads raw GitHub repository JSON datasets, runs file/language/repo classifiers
- * across a multi-threaded V8 worker pool, computes statistics, and exports normalized records to output/extracted/github/{owner}_{repo}.json.
+ * across an 8-thread V8 worker pool, computes statistics, and exports normalized records to output/extracted/github/{owner}_{repo}.json.
  */
 export class GitHubExtractor {
   private readonly configLoader: ExtractorConfigLoader;
@@ -47,11 +47,11 @@ export class GitHubExtractor {
       return [];
     }
 
-    const cpuCount = os.cpus().length || 4;
+    const cpuCount = Math.min(os.cpus().length || 4, 8);
     const isSingleFileTest = rawFiles.length === 1;
     const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
 
-    log(`🔥 UNLEASHING GITHUB MULTI-THREADED V8 WORKER ENGINE ACROSS ${cpuCount} CPU CORES...`);
+    log(`🔥 LAUNCHING STABLE GITHUB 8-WORKER ENGINE ACROSS ALL CPU CORES...`);
     const pool = new GitHubExtractorWorkerPool(cpuCount);
 
     const existingExtractedRepos = await storage.loadExtractedRepos();
@@ -70,8 +70,8 @@ export class GitHubExtractor {
       fileLimit(async () => {
         log('Loading repository...\n');
 
-        // Maximum Hardware Saturation: 4,096 parallel repository tasks per file
-        const repoLimit = pLimit(isSingleFileTest ? 4096 : 1024);
+        // Optimized Concurrency per File: 256 tasks
+        const repoLimit = pLimit(isSingleFileTest ? 512 : 256);
         let fileExtractedCount = 0;
         let skippedCount = 0;
         const repoTasks: Promise<void>[] = [];
@@ -136,7 +136,7 @@ export class GitHubExtractor {
             })
           );
 
-          if (repoTasks.length >= 500) {
+          if (repoTasks.length >= 256) {
             await Promise.all(repoTasks.splice(0, repoTasks.length));
           }
         }

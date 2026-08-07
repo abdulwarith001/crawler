@@ -30,7 +30,7 @@ export class StackExtractorWorkerPool {
   private readonly qaClassifier = new QAClassifier();
   private readonly topicDetector = new TopicDetector();
 
-  constructor(maxWorkers = os.cpus().length) {
+  constructor(maxWorkers = Math.min(os.cpus().length, 8)) {
     this.maxWorkers = Math.max(1, maxWorkers);
     this.isTestEnv = !!process.env.VITEST || process.env.NODE_ENV === 'test';
 

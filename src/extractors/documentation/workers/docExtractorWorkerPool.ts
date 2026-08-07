@@ -42,7 +42,7 @@ export class DocExtractorWorkerPool {
     '/about', '/careers', '/jobs', '/team', '/events', '/community',
   ];
 
-  constructor(maxWorkers = os.cpus().length) {
+  constructor(maxWorkers = Math.min(os.cpus().length, 8)) {
     this.maxWorkers = Math.max(1, maxWorkers);
     this.isTestEnv = !!process.env.VITEST || process.env.NODE_ENV === 'test';
 

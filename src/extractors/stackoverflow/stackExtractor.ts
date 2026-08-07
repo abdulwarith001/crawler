@@ -11,7 +11,7 @@ export type StackExtractorProgressCallback = (message: string) => void;
 /**
  * StackExtractor Master Orchestrator:
  * Reads raw Stack Overflow Q&A JSON files, executes code extractors & topic detectors
- * across a multi-threaded V8 worker pool, and exports normalized JSON records to output/extracted/stackoverflow/{question_id}.json.
+ * across an 8-thread V8 worker pool, and exports normalized JSON records to output/extracted/stackoverflow/{question_id}.json.
  */
 export class StackExtractor {
   private readonly configLoader: ExtractorConfigLoader;
@@ -45,11 +45,11 @@ export class StackExtractor {
       return [];
     }
 
-    const cpuCount = os.cpus().length || 4;
+    const cpuCount = Math.min(os.cpus().length || 4, 8);
     const isSingleFileTest = rawFiles.length === 1;
     const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
 
-    log(`🔥 UNLEASHING STACKOVERFLOW MULTI-THREADED V8 WORKER ENGINE ACROSS ${cpuCount} CPU CORES...`);
+    log(`🔥 LAUNCHING STABLE STACKOVERFLOW 8-WORKER ENGINE ACROSS ALL CPU CORES...`);
     const pool = new StackExtractorWorkerPool(cpuCount);
 
     const datasets: ExtractedStackDataset[] = [];
@@ -69,8 +69,8 @@ export class StackExtractor {
           log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached questions on disk for "${filename}". Resuming...`);
         }
 
-        // Maximum Hardware Saturation: 4,096 parallel question tasks per file
-        const pageLimit = pLimit(isSingleFileTest ? 4096 : 1024);
+        // Optimized Concurrency per File: 256 tasks
+        const pageLimit = pLimit(isSingleFileTest ? 512 : 256);
         let fileExtractedCount = 0;
         let skippedCount = 0;
         let totalEvaluatedInFile = 0;
@@ -117,7 +117,7 @@ export class StackExtractor {
             })
           );
 
-          if (pageTasks.length >= 500) {
+          if (pageTasks.length >= 256) {
             await Promise.all(pageTasks.splice(0, pageTasks.length));
           }
         }

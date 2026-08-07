@@ -11,7 +11,7 @@ export type DocExtractorProgressCallback = (message: string) => void;
 /**
  * DocExtractor Master Orchestrator:
  * Reads raw documentation HTML/JSON datasets from output/raw/documentation/,
- * dispatches DOM parsing across a 96-thread V8 Worker Pool across all CPU cores,
+ * dispatches DOM parsing across an 8-thread V8 Worker Pool matched to server vCPU capacity,
  * and exports normalized JSON records to output/extracted/documentation/{slug}.json.
  */
 export class DocExtractor {
@@ -39,11 +39,11 @@ export class DocExtractor {
       return [];
     }
 
-    const cpuCount = os.cpus().length || 4;
+    const cpuCount = Math.min(os.cpus().length || 4, 8);
     const isSingleFileTest = rawFiles.length === 1;
     const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
 
-    log(`🔥 UNLEASHING ALL ${cpuCount} V8 WORKER THREADS ACROSS ALL CPU CORES...`);
+    log(`🔥 LAUNCHING STABLE 8-WORKER HIGH-THROUGHPUT ENGINE...`);
     const pool = new DocExtractorWorkerPool(cpuCount);
 
     const datasets: ExtractedDocDataset[] = [];
@@ -64,8 +64,8 @@ export class DocExtractor {
           log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached pages on disk for "${filename}". Resuming...`);
         }
 
-        // Maximum Hardware Saturation: 4,096 parallel page tasks per file
-        const pageLimit = pLimit(isSingleFileTest ? 4096 : 1024);
+        // Optimized Concurrency per File: 256 tasks
+        const pageLimit = pLimit(isSingleFileTest ? 512 : 256);
         let fileExtractedCount = 0;
         let skippedCount = 0;
         let totalEvaluatedInFile = 0;
@@ -118,7 +118,7 @@ export class DocExtractor {
             })
           );
 
-          if (pageTasks.length >= 500) {
+          if (pageTasks.length >= 256) {
             await Promise.all(pageTasks.splice(0, pageTasks.length));
           }
         }
