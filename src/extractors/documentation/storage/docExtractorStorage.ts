@@ -161,7 +161,7 @@ export class DocExtractorStorage {
       const prefix = `${cleanSlug}_`;
       const domainJsonFiles = files.filter((f) => f.startsWith(prefix) && f.endsWith('.json'));
 
-      const readLimit = pLimit(128);
+      const readLimit = pLimit(512);
       const readTasks = domainJsonFiles.map((f) =>
         readLimit(async () => {
           try {
