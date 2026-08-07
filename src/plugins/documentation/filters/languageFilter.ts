@@ -86,9 +86,9 @@ export class LanguageFilter implements UrlFilter {
           };
         }
 
-        // Generic ISO language code pattern match (e.g., 2-letter language code or xx-yy / xx_yy locale)
-        const isIsoLocalePattern = /^[a-z]{2}([-_][a-z]{2,4})?$/i.test(segment);
-        if (isIsoLocalePattern && !this.allowedEnglishLocales.has(segment)) {
+        // Match explicit ISO language codes (e.g. /fr/, /de/, /zh-cn/, /es-es/)
+        const langCode = segment.split(/[-_]/)[0];
+        if (this.explicitNonEnglishLocales.has(langCode)) {
           return {
             allowed: false,
             reason: `URL contains non-English ISO locale segment "${segment}"`,

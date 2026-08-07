@@ -1,3 +1,5 @@
+import pLimit from 'p-limit';
+import os from 'node:os';
 import { ExtractorConfigLoader } from './config/extractorConfigLoader.js';
 import { ExtractorConfigInput } from './config/extractorConfig.js';
 import { CodeExtractor } from './classification/codeExtractor.js';
@@ -55,102 +57,154 @@ export class StackExtractor {
       return [];
     }
 
+    const cpuCount = os.cpus().length || 4;
+    const isSingleFileTest = rawFiles.length === 1;
+    const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
+
+    log(`🚀 Launching Stack Overflow High-Throughput Extractor across ${fileConcurrency} CPU threads...`);
+
     const datasets: ExtractedStackDataset[] = [];
+    let totalExtractedQuestions = 0;
+    let totalCodeBlocks = 0;
+    let errorCount = 0;
 
-    for (const filename of rawFiles) {
-      log(`Loading Stack Overflow dataset: "${filename}"...\n`);
+    const fileLimit = pLimit(fileConcurrency);
+    const fileTasks = rawFiles.map((filename) =>
+      fileLimit(async () => {
+        log(`Loading Stack Overflow dataset: "${filename}"...\n`);
 
-      const rawData = await storage.readRawDataset(filename);
-      if (!rawData) {
-        log(`[Skip] Could not read dataset file "${filename}".`);
-        continue;
-      }
-
-      // Handle items array from Stack Exchange API or array/object files
-      const rawQuestions = Array.isArray(rawData)
-        ? rawData
-        : Array.isArray(rawData.items)
-        ? rawData.items
-        : Array.isArray(rawData.questions)
-        ? rawData.questions
-        : [rawData];
-
-      for (const item of rawQuestions) {
-        const questionId: number = item.question_id || item.id || 0;
-        const title: string = item.title || 'Stack Overflow Question';
-        const body: string = item.body || '';
-        const score: number = item.score || 0;
-        const views: number = item.view_count || item.views || 0;
-        const tags: string[] = Array.isArray(item.tags) ? item.tags : [];
-        const createdAt = item.creation_date
-          ? new Date(item.creation_date * 1000).toISOString()
-          : item.createdAt || new Date().toISOString();
-
-        if (!questionId) continue;
-
-        const owner = this.qaClassifier.parseUser(item.owner);
-        const { acceptedAnswer, answers, allComments } = this.qaClassifier.classifyAnswersAndComments(item);
-
-        // Detect topic, language, framework, question type & difficulty
-        const detection = this.topicDetector.detect(tags, title, body);
-
-        const question: StackQuestion = {
-          id: questionId,
-          title,
-          body,
-          score,
-          views,
-          tags,
-          owner,
-          createdAt,
-          detectedLanguage: detection.detectedLanguage,
-          detectedFramework: detection.detectedFramework,
-          questionType: detection.questionType,
-          difficulty: detection.difficulty,
-          apiLibrary: detection.apiLibrary,
-        };
-
-        // Extract code blocks from question body and all answer bodies
-        const codeBlocks: StackCodeBlock[] = [];
-        codeBlocks.push(...this.codeExtractor.extractCodeBlocks(body));
-
-        if (acceptedAnswer) {
-          codeBlocks.push(...this.codeExtractor.extractCodeBlocks(acceptedAnswer.body));
+        const tagSlug = filename.replace(/\.(json|jsonl)$/i, '');
+        const existingExtracted = await storage.loadExtractedQuestionIds(tagSlug);
+        if (existingExtracted.size > 0) {
+          log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached questions on disk for "${filename}". Resuming...`);
         }
 
-        for (const ans of answers) {
-          codeBlocks.push(...this.codeExtractor.extractCodeBlocks(ans.body));
+        // Maximum hardware saturation: 512 concurrent question extractions per file
+        const pageLimit = pLimit(isSingleFileTest ? 512 : 128);
+        let fileExtractedCount = 0;
+        let skippedCount = 0;
+        let totalEvaluatedInFile = 0;
+        let lastReportedCount = 0;
+        const pageTasks: Promise<void>[] = [];
+
+        for await (const rawItem of storage.streamPages(filename)) {
+          totalEvaluatedInFile++;
+          if (totalEvaluatedInFile - lastReportedCount >= 5000) {
+            lastReportedCount = totalEvaluatedInFile;
+            log(`  ⏳ ["${filename}"]: ${totalEvaluatedInFile.toLocaleString()} questions evaluated (${fileExtractedCount.toLocaleString()} new, ${skippedCount.toLocaleString()} cached)...`);
+          }
+
+          pageTasks.push(
+            pageLimit(async () => {
+              try {
+                const questionId: number = rawItem.question_id || rawItem.id || 0;
+                if (!questionId) return;
+
+                if (existingExtracted.has(questionId)) {
+                  skippedCount++;
+                  return;
+                }
+
+                const title: string = rawItem.title || 'Stack Overflow Question';
+                const body: string = rawItem.body || '';
+                const score: number = rawItem.score || 0;
+                const views: number = rawItem.view_count || rawItem.views || 0;
+                const tags: string[] = Array.isArray(rawItem.tags) ? rawItem.tags : [];
+                const createdAt = rawItem.creation_date
+                  ? new Date(rawItem.creation_date * 1000).toISOString()
+                  : rawItem.createdAt || new Date().toISOString();
+
+                const owner = this.qaClassifier.parseUser(rawItem.owner);
+                const { acceptedAnswer, answers, allComments } = this.qaClassifier.classifyAnswersAndComments(rawItem);
+
+                // Detect topic, language, framework, question type & difficulty
+                const detection = this.topicDetector.detect(tags, title, body);
+
+                const question: StackQuestion = {
+                  id: questionId,
+                  title,
+                  body,
+                  score,
+                  views,
+                  tags,
+                  owner,
+                  createdAt,
+                  detectedLanguage: detection.detectedLanguage,
+                  detectedFramework: detection.detectedFramework,
+                  questionType: detection.questionType,
+                  difficulty: detection.difficulty,
+                  apiLibrary: detection.apiLibrary,
+                };
+
+                // Extract code blocks from question body and all answer bodies
+                const questionCodeBlocks = this.codeExtractor.extractCodeBlocks(body);
+                let answerCodeBlocks: StackCodeBlock[] = [];
+
+                if (acceptedAnswer) {
+                  const blocks = this.codeExtractor.extractCodeBlocks(acceptedAnswer.body);
+                  answerCodeBlocks = answerCodeBlocks.concat(blocks);
+                }
+
+                for (const ans of answers) {
+                  const blocks = this.codeExtractor.extractCodeBlocks(ans.body);
+                  answerCodeBlocks = answerCodeBlocks.concat(blocks);
+                }
+
+                const allCodeBlocks = questionCodeBlocks.concat(answerCodeBlocks);
+                const totalAnswersCount = (acceptedAnswer ? 1 : 0) + answers.length;
+
+                const dataset: ExtractedStackDataset = {
+                  question,
+                  acceptedAnswer,
+                  answers,
+                  comments: allComments,
+                  codeBlocks: allCodeBlocks,
+                  metadata: {
+                    extractedAt: new Date().toISOString(),
+                    totalAnswers: totalAnswersCount,
+                    totalComments: allComments.length,
+                    totalCodeBlocks: allCodeBlocks.length,
+                  },
+                };
+
+                await storage.appendExtractedDataset(dataset, tagSlug);
+                await storage.saveExtractedDataset(dataset);
+                if (datasets.length < 100) {
+                  datasets.push(dataset);
+                }
+                totalExtractedQuestions++;
+                totalCodeBlocks += allCodeBlocks.length;
+                fileExtractedCount++;
+              } catch (itemErr: any) {
+                errorCount++;
+                log(`❌ [StackExtractor Error] Failed to extract question in "${filename}": ${itemErr.message || String(itemErr)}`);
+              }
+            })
+          );
+
+          if (pageTasks.length >= 5000) {
+            await Promise.all(pageTasks.splice(0, pageTasks.length));
+          }
         }
 
-        const dataset: ExtractedStackDataset = {
-          question,
-          acceptedAnswer,
-          answers,
-          comments: allComments,
-          codeBlocks,
-          metadata: {
-            extractedAt: new Date().toISOString(),
-            totalAnswers: (acceptedAnswer ? 1 : 0) + answers.length,
-            totalComments: allComments.length,
-            totalCodeBlocks: codeBlocks.length,
-          },
-        };
+        if (pageTasks.length > 0) {
+          await Promise.all(pageTasks);
+        }
 
-        const savedPath = await storage.saveExtractedDataset(dataset);
-        datasets.push(dataset);
+        log(`  ✅ Extracted ${fileExtractedCount.toLocaleString()} new questions (${skippedCount.toLocaleString()} skipped from cache) from "${filename}".\n`);
+      })
+    );
 
-        log(`Detected:`);
-        log(`Title: ${question.title}`);
-        log(`Language: ${question.detectedLanguage}`);
-        if (question.detectedFramework) log(`Framework: ${question.detectedFramework}`);
-        log(`Difficulty: ${question.difficulty}`);
-        log(`Question Type: ${question.questionType}`);
-        log(`Answers: ${dataset.metadata.totalAnswers}`);
-        log(`Comments: ${dataset.metadata.totalComments}`);
-        log(`Code Blocks: ${dataset.metadata.totalCodeBlocks}\n`);
-        log(`Saved extracted repository.`);
-      }
-    }
+    await Promise.all(fileTasks);
+
+    log(`\n========================================`);
+    log(`  Stack Overflow Extraction Summary`);
+    log(`========================================`);
+    log(`  Raw Files Processed : ${rawFiles.length}`);
+    log(`  Extracted Questions : ${totalExtractedQuestions.toLocaleString()}`);
+    log(`  Total Code Blocks   : ${totalCodeBlocks.toLocaleString()}`);
+    log(`  Total Errors        : ${errorCount}`);
+    log(`========================================\n`);
 
     return datasets;
   }

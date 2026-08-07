@@ -1,4 +1,6 @@
 import * as cheerio from 'cheerio';
+import pLimit from 'p-limit';
+import os from 'node:os';
 import { ExtractorConfigLoader } from './config/extractorConfigLoader.js';
 import { ExtractorConfigInput } from './config/extractorConfig.js';
 import { InfoboxExtractor } from './html/infoboxExtractor.js';
@@ -58,76 +60,129 @@ export class WikiExtractor {
       return [];
     }
 
+    const cpuCount = os.cpus().length || 4;
+    const isSingleFileTest = rawFiles.length === 1;
+    const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
+
+    log(`🚀 Launching Wikipedia High-Throughput Extractor across ${fileConcurrency} CPU threads...`);
+
     const datasets: ExtractedWikiDataset[] = [];
+    let totalExtractedArticles = 0;
+    let totalSections = 0;
+    let errorCount = 0;
 
-    for (const filename of rawFiles) {
-      log(`Loading Wikipedia dataset: "${filename}"...\n`);
+    const fileLimit = pLimit(fileConcurrency);
+    const fileTasks = rawFiles.map((filename) =>
+      fileLimit(async () => {
+        log(`Processing raw Wikipedia dataset: "${filename}"...`);
 
-      const rawData = await storage.readRawDataset(filename);
-      if (!rawData) {
-        log(`[Skip] Could not read dataset file "${filename}".`);
-        continue;
-      }
+        const domainSlug = filename.replace(/\.(json|jsonl)$/i, '');
+        const existingExtracted = await storage.loadExtractedUrls(domainSlug);
+        if (existingExtracted.size > 0) {
+          log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached articles on disk for "${filename}". Resuming...`);
+        }
 
-      // Handle raw array datasets, rawData.articles array, or single raw objects
-      const articles = Array.isArray(rawData)
-        ? rawData
-        : Array.isArray(rawData.articles)
-        ? rawData.articles
-        : [rawData];
+        // Maximum hardware saturation: 512 concurrent article extractions per file
+        const pageLimit = pLimit(isSingleFileTest ? 512 : 128);
+        let fileExtractedCount = 0;
+        let skippedCount = 0;
+        let totalEvaluatedInFile = 0;
+        let lastReportedCount = 0;
+        const pageTasks: Promise<void>[] = [];
 
-      for (const item of articles) {
-        const title: string = item.title || item.pageTitle || 'Wikipedia Article';
-        const url: string = item.url || item.link || `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}`;
-        const html: string = item.html || item.content || item.body || '';
-        const pageId: number | undefined = item.pageId || item.pageid || item.id;
-        const language: string = item.language || item.lang || 'en';
+        for await (const rawItem of storage.streamPages(filename)) {
+          totalEvaluatedInFile++;
+          if (totalEvaluatedInFile - lastReportedCount >= 5000) {
+            lastReportedCount = totalEvaluatedInFile;
+            log(`  ⏳ ["${filename}"]: ${totalEvaluatedInFile.toLocaleString()} articles evaluated (${fileExtractedCount.toLocaleString()} new, ${skippedCount.toLocaleString()} cached)...`);
+          }
 
-        if (!html) continue;
+          pageTasks.push(
+            pageLimit(async () => {
+              try {
+                const title: string = rawItem.title || rawItem.pageTitle || 'Wikipedia Article';
+                const url: string = rawItem.url || rawItem.link || `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}`;
 
-        const $ = cheerio.load(html);
+                if (existingExtracted.has(url.toLowerCase())) {
+                  skippedCount++;
+                  return;
+                }
 
-        const infobox = this.infoboxExtractor.extractInfobox($);
-        const references = this.referenceExtractor.extractReferences($);
-        const categories = this.categoryExtractor.extractCategories($);
-        const tables = this.tableExtractor.extractTables($);
+                const html: string = rawItem.html || rawItem.content || rawItem.body || '';
+                const pageId: number | undefined = rawItem.pageId || rawItem.pageid || rawItem.id;
+                const language: string = rawItem.language || rawItem.lang || 'en';
 
-        const { summary, sections } = this.blockClassifier.extractSectionsAndSummary(html);
+                if (!html) return;
 
-        const dataset: ExtractedWikiDataset = {
-          article: {
-            pageId,
-            title,
-            url,
-            language,
-          },
-          summary,
-          sections,
-          infobox,
-          tables,
-          references,
-          categories,
-          metadata: {
-            extractedAt: new Date().toISOString(),
-            totalSections: sections.length,
-            totalTables: tables.length,
-            totalReferences: references.length,
-            totalCategories: categories.length,
-          },
-        };
+                const $ = cheerio.load(html);
 
-        const savedPath = await storage.saveExtractedDataset(dataset);
-        datasets.push(dataset);
+                const infobox = this.infoboxExtractor.extractInfobox($);
+                const references = this.referenceExtractor.extractReferences($);
+                const categories = this.categoryExtractor.extractCategories($);
+                const tables = this.tableExtractor.extractTables($);
 
-        log(`Detected:`);
-        log(`Title: ${title}`);
-        log(`Sections: ${dataset.metadata.totalSections}`);
-        log(`Tables: ${dataset.metadata.totalTables}`);
-        log(`References: ${dataset.metadata.totalReferences}`);
-        log(`Categories: ${dataset.metadata.totalCategories}\n`);
-        log(`Saved extracted repository.`);
-      }
-    }
+                const { summary, sections } = this.blockClassifier.extractSectionsAndSummary(html);
+
+                const dataset: ExtractedWikiDataset = {
+                  article: {
+                    pageId,
+                    title,
+                    url,
+                    language,
+                  },
+                  summary,
+                  sections,
+                  infobox,
+                  tables,
+                  references,
+                  categories,
+                  metadata: {
+                    extractedAt: new Date().toISOString(),
+                    totalSections: sections.length,
+                    totalTables: tables.length,
+                    totalReferences: references.length,
+                    totalCategories: categories.length,
+                  },
+                };
+
+                await storage.appendExtractedDataset(dataset, domainSlug);
+                await storage.saveExtractedDataset(dataset);
+                if (datasets.length < 100) {
+                  datasets.push(dataset);
+                }
+                totalExtractedArticles++;
+                totalSections += sections.length;
+                fileExtractedCount++;
+              } catch (itemErr: any) {
+                errorCount++;
+                log(`❌ [WikiExtractor Error] Failed to extract article in "${filename}": ${itemErr.message || String(itemErr)}`);
+              }
+            })
+          );
+
+          if (pageTasks.length >= 5000) {
+            await Promise.all(pageTasks.splice(0, pageTasks.length));
+          }
+        }
+
+        if (pageTasks.length > 0) {
+          await Promise.all(pageTasks);
+        }
+
+        log(`  ✅ Extracted ${fileExtractedCount.toLocaleString()} new articles (${skippedCount.toLocaleString()} skipped from cache) from "${filename}".\n`);
+      })
+    );
+
+    await Promise.all(fileTasks);
+
+    log(`\n========================================`);
+    log(`  Wikipedia Extraction Summary`);
+    log(`========================================`);
+    log(`  Raw Files Processed : ${rawFiles.length}`);
+    log(`  Extracted Articles  : ${totalExtractedArticles.toLocaleString()}`);
+    log(`  Total Sections      : ${totalSections.toLocaleString()}`);
+    log(`  Total Errors        : ${errorCount}`);
+    log(`========================================\n`);
 
     return datasets;
   }

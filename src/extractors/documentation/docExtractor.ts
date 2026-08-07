@@ -1,51 +1,50 @@
-import pLimit from 'p-limit';
 import * as cheerio from 'cheerio';
+import pLimit from 'p-limit';
+import os from 'node:os';
 import { ExtractorConfigLoader } from './config/extractorConfigLoader.js';
 import { ExtractorConfigInput } from './config/extractorConfig.js';
+import { SectionClassifier } from './classification/sectionClassifier.js';
 import { CodeBlockExtractor } from './html/codeBlockExtractor.js';
 import { TableExtractor } from './html/tableExtractor.js';
 import { LinkExtractor } from './html/linkExtractor.js';
-import { SectionClassifier } from './classification/sectionClassifier.js';
-import { DocExtractorStorage } from './storage/docExtractorStorage.js';
-import { ExtractedDocDataset, DocPage } from './types/index.js';
-import { DEFAULT_DOC_IGNORED_PATHS } from '../../plugins/documentation/config/docConfig.js';
 import { LanguageFilter } from '../../plugins/documentation/filters/languageFilter.js';
-
-import os from 'node:os';
+import { DocExtractorStorage } from './storage/docExtractorStorage.js';
+import { DocPage, ExtractedDocDataset } from './types/index.js';
 
 export type DocExtractorProgressCallback = (message: string) => void;
 
 /**
  * DocExtractor Master Orchestrator:
- * Reads raw documentation HTML/JSON files, executes HTML parsers & section classifiers,
+ * Reads raw documentation HTML/JSON datasets from output/raw/documentation/,
+ * executes Cheerio DOM parsing, section classification, code block extraction,
  * and exports normalized JSON records to output/extracted/documentation/{slug}.json.
  */
 export class DocExtractor {
   private readonly configLoader: ExtractorConfigLoader;
-  private readonly codeExtractor: CodeBlockExtractor;
+  private readonly sectionClassifier: SectionClassifier;
+  private readonly codeBlockExtractor: CodeBlockExtractor;
   private readonly tableExtractor: TableExtractor;
   private readonly linkExtractor: LinkExtractor;
-  private readonly sectionClassifier: SectionClassifier;
   private readonly languageFilter: LanguageFilter;
-  private readonly ignoredPaths: string[];
+
+  private readonly ignoredPaths: string[] = [
+    '/assets/', '/static/', '/css/', '/js/', '/vendor/', '/dist/', '/build/',
+    '/archive/', '/v1/', '/v2/', '/v3/', '/v4/', '/old/', '/legacy/',
+    '/search', '/login', '/signup', '/register', '/logout', '/account',
+    '/billing', '/pricing', '/privacy', '/terms', '/legal', '/security',
+    '/status', '/support', '/contact', '/blog/', '/news/', '/press/',
+    '/about', '/careers', '/jobs', '/team', '/events', '/community',
+  ];
 
   constructor(private readonly customStorage?: DocExtractorStorage) {
     this.configLoader = new ExtractorConfigLoader();
-    this.codeExtractor = new CodeBlockExtractor();
+    this.sectionClassifier = new SectionClassifier();
+    this.codeBlockExtractor = new CodeBlockExtractor();
     this.tableExtractor = new TableExtractor();
     this.linkExtractor = new LinkExtractor();
-    this.sectionClassifier = new SectionClassifier();
     this.languageFilter = new LanguageFilter();
-    this.ignoredPaths = DEFAULT_DOC_IGNORED_PATHS;
   }
 
-  /**
-   * Extracts raw documentation pages into structured ExtractedDocDataset JSON records.
-   *
-   * @param input ExtractorConfigInput or undefined
-   * @param onProgress Logging callback
-   * @returns Array of ExtractedDocDataset objects
-   */
   public async extract(
     input?: ExtractorConfigInput,
     onProgress?: DocExtractorProgressCallback
@@ -87,7 +86,8 @@ export class DocExtractor {
           log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached pages on disk for "${filename}". Resuming...`);
         }
 
-        const pageLimit = pLimit(isSingleFileTest ? 128 : 32);
+        // Maximum hardware saturation: 512 concurrent page extractions per file
+        const pageLimit = pLimit(isSingleFileTest ? 512 : 128);
         let fileExtractedCount = 0;
         let skippedCount = 0;
         let totalEvaluatedInFile = 0;
@@ -138,7 +138,7 @@ export class DocExtractor {
                 };
 
                 const sections = this.sectionClassifier.extractSections($);
-                const codeBlocks = this.codeExtractor.extractCodeBlocks($);
+                const codeBlocks = this.codeBlockExtractor.extractCodeBlocks($);
                 const tables = this.tableExtractor.extractTables($);
                 const links = this.linkExtractor.extractLinks($, url);
 
@@ -157,6 +157,7 @@ export class DocExtractor {
                   },
                 };
 
+                await storage.appendExtractedDataset(dataset, domainSlug);
                 await storage.saveExtractedDataset(dataset, domainSlug);
                 if (datasets.length < 100) {
                   datasets.push(dataset);
@@ -167,12 +168,12 @@ export class DocExtractor {
                 fileExtractedCount++;
               } catch (itemErr: any) {
                 errorCount++;
-                log(`❌ [Extractor Error] Failed to extract page in "${filename}": ${itemErr.message || String(itemErr)}`);
+                log(`❌ [DocExtractor Error] Failed to extract page in "${filename}": ${itemErr.message || String(itemErr)}`);
               }
             })
           );
 
-          if (pageTasks.length >= 1000) {
+          if (pageTasks.length >= 5000) {
             await Promise.all(pageTasks.splice(0, pageTasks.length));
           }
         }
@@ -191,7 +192,7 @@ export class DocExtractor {
     log(`  Documentation Extraction Summary`);
     log(`========================================`);
     log(`  Raw Files Processed : ${rawFiles.length}`);
-    log(`  Extracted Pages     : ${totalExtractedDatasets.toLocaleString()}`);
+    log(`  Extracted Datasets  : ${totalExtractedDatasets.toLocaleString()}`);
     log(`  Total Sections      : ${totalSections.toLocaleString()}`);
     log(`  Total Code Blocks   : ${totalCodeBlocks.toLocaleString()}`);
     log(`  Total Errors        : ${errorCount}`);

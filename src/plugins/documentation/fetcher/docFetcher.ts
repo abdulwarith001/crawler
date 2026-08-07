@@ -21,15 +21,24 @@ export class DocFetcher implements IDocFetcher {
     this.retryCount = config.retryCount;
     this.requestTimeoutMs = config.requestTimeoutMs;
 
-    const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 50 });
-    const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 50 });
+    const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 100 });
+    const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 100 });
 
     this.http = axios.create({
       timeout: config.requestTimeoutMs,
       headers: {
-        'User-Agent': 'Generic-Documentation-Collector/1.0 (+https://github.com/crawler)',
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.9',
+        'Accept-Encoding': 'gzip, deflate, br',
+        'Sec-CH-UA': '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+        'Sec-CH-UA-Mobile': '?0',
+        'Sec-CH-UA-Platform': '"macOS"',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+        'Sec-Fetch-User': '?1',
+        'Upgrade-Insecure-Requests': '1',
       },
       httpAgent,
       httpsAgent,
@@ -42,11 +51,15 @@ export class DocFetcher implements IDocFetcher {
       const response = await this.executeWithRetry(() =>
         this.http.get(url, { signal: AbortSignal.timeout(this.requestTimeoutMs) })
       );
-      const html = typeof response.data === 'string' ? response.data : String(response.data || '');
+      let html = typeof response.data === 'string' ? response.data : String(response.data || '');
 
       // Parse lightweight Cheerio document ONLY for title, language, and links discovery
       const $ = cheerio.load(html);
 
+      // Strip heavy non-content elements before saving to save 60% disk space
+      $('script, style, svg, canvas, noscript, iframe').remove();
+
+      const cleanHtml = $.html();
       const title = $('title').first().text().trim() || url;
       const htmlLang = $('html').attr('lang') || 'en';
       const language = htmlLang.split('-')[0].toLowerCase();
@@ -75,7 +88,7 @@ export class DocFetcher implements IDocFetcher {
         title,
         status: response.status,
         depth,
-        html,
+        html: cleanHtml,
         headers,
         language,
         collectedAt: new Date().toISOString(),

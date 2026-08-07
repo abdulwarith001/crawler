@@ -1,5 +1,7 @@
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline';
 import { ExtractorConfig } from '../config/extractorConfig.js';
 import { ExtractedRepoDataset, ExtractedRepoDatasetSchema } from '../types/index.js';
 
@@ -25,9 +27,45 @@ export class GitHubExtractorStorage {
   public async listRawDatasets(): Promise<string[]> {
     try {
       const files = await fs.readdir(this.inputDir);
-      return files.filter((f) => f.endsWith('.json'));
+      return files.filter((f) => f.endsWith('.json') || f.endsWith('.jsonl'));
     } catch {
       return [];
+    }
+  }
+
+  /**
+   * Streams raw GitHub repository dataset objects line-by-line or object-by-object.
+   *
+   * @param filename JSON or JSONL filename inside inputDir
+   * @yields Raw repository items
+   */
+  public async *streamPages(filename: string): AsyncGenerator<any, void, unknown> {
+    const filePath = path.join(this.inputDir, filename);
+    try {
+      if (filename.endsWith('.jsonl')) {
+        const fileStream = fsSync.createReadStream(filePath, { encoding: 'utf-8' });
+        const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+
+        for await (const line of rl) {
+          if (line && line.trim().length > 0) {
+            try {
+              yield JSON.parse(line);
+            } catch {
+              // Ignore incomplete lines from interrupted writes
+            }
+          }
+        }
+        return;
+      }
+
+      const content = await fs.readFile(filePath, 'utf-8');
+      const data = JSON.parse(content);
+      const repos = Array.isArray(data) ? data : [data];
+      for (const r of repos) {
+        yield r;
+      }
+    } catch (err: any) {
+      console.warn(`[Storage Warning] Error reading raw dataset file "${filename}":`, err?.message || String(err));
     }
   }
 
@@ -40,11 +78,43 @@ export class GitHubExtractorStorage {
   public async readRawDataset(filename: string): Promise<any | null> {
     const filePath = path.join(this.inputDir, filename);
     try {
+      if (filename.endsWith('.jsonl')) {
+        const fileStream = fsSync.createReadStream(filePath, { encoding: 'utf-8' });
+        const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+        const repos: any[] = [];
+
+        for await (const line of rl) {
+          if (line && line.trim().length > 0) {
+            try {
+              repos.push(JSON.parse(line));
+            } catch {}
+          }
+        }
+        return repos;
+      }
+
       const content = await fs.readFile(filePath, 'utf-8');
       return JSON.parse(content);
-    } catch {
+    } catch (err: any) {
+      console.warn(`[Storage Warning] Error reading raw dataset file "${filename}":`, err?.message || String(err));
       return null;
     }
+  }
+
+  /**
+   * Reads previously extracted repository slugs (owner/repo) from disk for GitHub resume support.
+   */
+  public async loadExtractedRepos(): Promise<Set<string>> {
+    const extracted = new Set<string>();
+    try {
+      const files = await fs.readdir(this.outputDir);
+      for (const f of files) {
+        if (f.endsWith('.json')) {
+          extracted.add(f.replace('.json', '').toLowerCase());
+        }
+      }
+    } catch {}
+    return extracted;
   }
 
   /**
