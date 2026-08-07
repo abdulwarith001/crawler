@@ -73,8 +73,13 @@ export class DocExtractor {
 
       const domainSlug = filename.replace(/\.(json|jsonl)$/i, '');
       const existingExtracted = await storage.loadExtractedUrls(domainSlug);
+      if (existingExtracted.size > 0) {
+        log(`  ℹ️ Found ${existingExtracted.size.toLocaleString()} cached pages on disk. Resuming extraction...`);
+      }
+
       const pageLimit = pLimit(16);
       let fileExtractedCount = 0;
+      let skippedCount = 0;
       const pageTasks: Promise<void>[] = [];
 
       for await (const item of storage.streamPages(filename)) {
@@ -82,7 +87,10 @@ export class DocExtractor {
           pageLimit(async () => {
             try {
               const url: string = item.url || item.link || 'https://example.com/docs';
-              if (existingExtracted.has(url.toLowerCase())) return;
+              if (existingExtracted.has(url.toLowerCase())) {
+                skippedCount++;
+                return;
+              }
 
               const rawHtml: string = item.html || item.content || item.body || '';
               const title: string = item.title || item.heading || 'Documentation Page';
@@ -153,7 +161,7 @@ export class DocExtractor {
         await Promise.all(pageTasks);
       }
 
-      log(`  ✅ Extracted ${fileExtractedCount.toLocaleString()} pages from "${filename}".\n`);
+      log(`  ✅ Extracted ${fileExtractedCount.toLocaleString()} new pages (${skippedCount.toLocaleString()} skipped from cache) from "${filename}".\n`);
     }
 
     log(`\n========================================`);
