@@ -10,6 +10,8 @@ import { IGitHubClient } from './client/githubClientInterface.js';
 import { FsCommitCache } from './cache/fsCommitCache.js';
 import { ICommitCache } from './cache/cacheInterface.js';
 import { RepositoryDownloader } from './downloader/repositoryDownloader.js';
+import { GitRepositoryDownloader } from './downloader/gitRepositoryDownloader.js';
+import { CollectionLogger } from './utils/logger.js';
 import { RawRepositoryDataset } from './types/index.js';
 
 export type ProgressCallback = (message: string) => void;
@@ -25,7 +27,7 @@ export class GitHubCollector {
   private readonly filter: CompositeFileFilter;
   private readonly client: IGitHubClient;
   private readonly cache: ICommitCache;
-  private readonly downloader: RepositoryDownloader;
+  private readonly downloader: RepositoryDownloader | GitRepositoryDownloader;
 
   constructor(
     configOverrides: CollectorConfigInput = {},
@@ -39,12 +41,21 @@ export class GitHubCollector {
     this.client = customClient || new GitHubClient(this.config);
     this.cache = customCache || new FsCommitCache(this.config);
 
-    this.downloader = new RepositoryDownloader(
-      this.client,
-      this.filter,
-      this.cache,
-      this.config
-    );
+    if (this.config.downloadStrategy === 'git') {
+      this.downloader = new GitRepositoryDownloader(
+        this.client,
+        this.filter,
+        this.cache,
+        this.config
+      );
+    } else {
+      this.downloader = new RepositoryDownloader(
+        this.client,
+        this.filter,
+        this.cache,
+        this.config
+      );
+    }
   }
 
   /**
@@ -68,9 +79,14 @@ export class GitHubCollector {
     const total = repos.length;
     log(`Found ${total} ${total === 1 ? 'repository' : 'repositories'}.`);
 
+    const startTime = Date.now();
     const datasets: RawRepositoryDataset[] = [];
-    const repoLimit = pLimit(3); // Process up to 3 repositories concurrently
+    const repoLimit = pLimit(this.config.parallelDownloads);
     let completedRepoCount = 0;
+    let skippedRepoCount = 0;
+    let failedRepoCount = 0;
+    let totalFilesProcessed = 0;
+    let totalFilesSkipped = 0;
 
     const repoTasks = repos.map((ref) =>
       repoLimit(async () => {
@@ -86,16 +102,20 @@ export class GitHubCollector {
           const repoProgress = `${completedRepoCount} / ${total}`;
 
           if (result.skippedUnchanged) {
+            skippedRepoCount++;
             log(`Skipped repository ${repoName} (Commit SHA unchanged). [${repoProgress}]`);
             return;
           }
 
           if (result.dataset) {
             datasets.push(result.dataset);
+            totalFilesProcessed += result.downloadedFileCount;
+            totalFilesSkipped += result.skippedFileCount;
             log(`Finished repository: ${repoName} (Downloaded ${result.downloadedFileCount} files, Skipped ${result.skippedFileCount} files). [${repoProgress}]`);
           }
         } catch (err) {
           completedRepoCount++;
+          failedRepoCount++;
           log(`[GitHubCollector Error] Failed to collect repository "${repoName}": ${err instanceof Error ? err.message : String(err)}`);
         }
       })
@@ -106,6 +126,19 @@ export class GitHubCollector {
     if (datasets.length > 0) {
       await this.saveDatasets(datasets, log);
     }
+
+    // Summary logging
+    const collectionLogger = new CollectionLogger(log);
+    collectionLogger.collectionSummary({
+      totalRepositories: total,
+      processedRepositories: datasets.length,
+      skippedRepositories: skippedRepoCount,
+      failedRepositories: failedRepoCount,
+      totalFiles: totalFilesProcessed,
+      skippedFiles: totalFilesSkipped,
+      outputEntries: datasets.length,
+      elapsedMs: Date.now() - startTime,
+    });
 
     return datasets;
   }

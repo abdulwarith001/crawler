@@ -36,6 +36,10 @@ export const RawRepositoryMetadataSchema = z.object({
   primaryLanguage: z.string().nullable().optional(),
   topics: z.array(z.string()).default([]),
   description: z.string().nullable().optional(),
+  // --- New optional metadata fields ---
+  repositorySize: z.number().int().nonnegative().optional(),
+  lastUpdated: z.string().optional(),
+  openIssues: z.number().int().nonnegative().optional(),
 });
 
 export type RawRepositoryMetadata = z.infer<typeof RawRepositoryMetadataSchema>;

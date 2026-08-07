@@ -93,6 +93,28 @@ export const CollectorConfigSchema = z.object({
   requestTimeoutMs: z.number().int().positive().default(10000),
   retryCount: z.number().int().nonnegative().default(3),
   concurrency: z.number().int().positive().default(5),
+
+  // --- New: Download strategy ---
+  downloadStrategy: z.enum(['api', 'git']).default('api'),
+  cloneDepth: z.number().int().positive().default(1),
+  updateRepositories: z.boolean().default(true),
+
+  // --- New: Concurrency knobs ---
+  parallelDownloads: z.number().int().positive().default(3),
+  parallelReaders: z.number().int().positive().default(10),
+  parallelScanners: z.number().int().positive().default(5),
+
+  // --- New: Extended filtering ---
+  includedDirectories: z.array(z.string()).default([]),
+  includedExtensions: z.array(z.string()).default([]),
+  excludedGlobs: z.array(z.string()).default([]),
+  excludedRegex: z.array(z.string()).default([]),
+  skipBinaryFiles: z.boolean().default(true),
+  respectGitIgnore: z.boolean().default(false),
+
+  // --- New: Repository limits ---
+  maxRepositorySizeMB: z.number().positive().optional(),
+  cacheDirectory: z.string().default('.cache/github/repos'),
 });
 
 export type CollectorConfigInput = z.input<typeof CollectorConfigSchema>;

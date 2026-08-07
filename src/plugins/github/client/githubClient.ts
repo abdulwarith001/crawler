@@ -23,7 +23,11 @@ export class GitHubClient implements IGitHubClient {
     };
 
     if (config.githubToken) {
-      headers.Authorization = `token ${config.githubToken}`;
+      const rawToken = config.githubToken.trim();
+      const authHeader = rawToken.startsWith('Bearer ') || rawToken.startsWith('token ')
+        ? rawToken
+        : `Bearer ${rawToken}`;
+      headers.Authorization = authHeader;
     }
 
     this.client = axios.create({
@@ -52,6 +56,9 @@ export class GitHubClient implements IGitHubClient {
         primaryLanguage: repoRes.data.language || 'Unknown',
         topics: repoRes.data.topics || [],
         description: repoRes.data.description || null,
+        repositorySize: repoRes.data.size ?? undefined,
+        lastUpdated: repoRes.data.updated_at ?? undefined,
+        openIssues: repoRes.data.open_issues_count ?? undefined,
       };
     });
   }
@@ -100,6 +107,13 @@ export class GitHubClient implements IGitHubClient {
         if ((status === 403 || status === 429) && rateResetHeader && remainingHeader === '0') {
           const resetTimeMs = parseInt(String(rateResetHeader), 10) * 1000;
           const waitTimeMs = Math.max(1000, resetTimeMs - Date.now() + 1000);
+          if (waitTimeMs > 10000) {
+            const resetInSec = Math.round(waitTimeMs / 1000);
+            throw new GitHubApiError(
+              `Rate limit exhausted (0 remaining). Reset in ${resetInSec}s.`,
+              status
+            );
+          }
           backoffMs = Math.min(waitTimeMs, 30000);
           console.warn(`[GitHub Rate Limit] Waiting ${Math.round(backoffMs / 1000)}s for rate limit reset...`);
         }

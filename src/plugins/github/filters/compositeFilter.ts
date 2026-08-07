@@ -2,6 +2,9 @@ import { FileFilter, FileFilterItem, FilterResult } from './interfaces.js';
 import { DirectoryFilter } from './directoryFilter.js';
 import { ExtensionFilter } from './extensionFilter.js';
 import { SizeFilter } from './sizeFilter.js';
+import { GlobFilter } from './globFilter.js';
+import { RegexFilter } from './regexFilter.js';
+import { BinaryFilter } from './binaryFilter.js';
 import { LanguageDetector } from './languageDetector.js';
 import { CollectorConfig } from '../config/collectorConfig.js';
 
@@ -28,11 +31,25 @@ export class CompositeFileFilter implements FileFilter {
   };
 
   constructor(config: CollectorConfig) {
-    this.filters = [
+    // Core filters (existing, unchanged order)
+    const filters: FileFilter[] = [
       new DirectoryFilter(config.ignoredDirectories),
       new ExtensionFilter(config.ignoredExtensions),
       new SizeFilter(config.maxFileSizeBytes),
     ];
+
+    // Extended filters (appended when configured)
+    if (config.excludedGlobs && config.excludedGlobs.length > 0) {
+      filters.push(new GlobFilter(config.excludedGlobs));
+    }
+    if (config.excludedRegex && config.excludedRegex.length > 0) {
+      filters.push(new RegexFilter(config.excludedRegex));
+    }
+    if (config.skipBinaryFiles) {
+      filters.push(new BinaryFilter());
+    }
+
+    this.filters = filters;
     this.languageDetector = new LanguageDetector();
     if (config.allowedLanguages && config.allowedLanguages.length > 0) {
       this.allowedLanguagesSet = new Set(config.allowedLanguages.map((l) => l.toLowerCase()));
