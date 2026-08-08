@@ -40,7 +40,16 @@ export class WikiExtractorWorkerPool {
       const workerExt = isTs ? '.ts' : '.js';
       const workerPath = path.resolve(__dirname, `../wikiExtractorWorker${workerExt}`);
 
-      const execArgv = isTs ? (process.execArgv.length > 0 ? process.execArgv : ['--no-warnings', '--import', 'tsx']) : undefined;
+      let tsxPath = 'tsx';
+      try {
+        tsxPath = import.meta.resolve('tsx');
+      } catch {
+        tsxPath = 'tsx';
+      }
+
+      const execArgv = isTs
+        ? (process.execArgv.length > 0 ? process.execArgv : ['--no-warnings', '--import', tsxPath])
+        : undefined;
 
       for (let i = 0; i < this.maxWorkers; i++) {
         const worker = new Worker(workerPath, {
