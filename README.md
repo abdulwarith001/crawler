@@ -1,0 +1,208 @@
+# Generic Web Crawler & Custom GPT Training Engine
+
+A production-grade, generic web crawler, text extractor, transformer, corpus builder, and custom **Decoder-Only GPT Language Model** training framework built from scratch in TypeScript and PyTorch.
+
+---
+
+## Features
+
+- **Multi-Source Data Crawling**: Dedicated collectors for GitHub, StackOverflow, Documentation sites, and Wikipedia.
+- **Text Processing & Deduplication**: High-speed SimHash/MinHash deduplication, section classifiers, QA classifiers, and corpus builders.
+- **Custom BPE Tokenizer**: Built-in Byte-Pair Encoding tokenizer with vocabulary generation and binary stream serialization (`train.bin`, `validation.bin`, `test.bin`).
+- **Decoder-Only GPT Model**: PyTorch GPT-2/GPT-3 style Transformer supporting Rotary Position Embeddings (RoPE), LayerNorm, FlashAttention, and Weight Tying.
+- **Versioned Checkpoints**: Every training run produces an isolated output directory (`checkpoints/v1/`, `checkpoints/v2/`, etc.) containing state checkpoints and a self-contained `model_manifest.json`.
+- **Model Inspector CLI**: Auto-discovers and inspects checkpoints, printing detailed parameter counts and architecture reports.
+- **Remote Hugging Face Backup**: Atomic, chunked HF dataset uploader for syncing datasets and model checkpoints without timeouts.
+
+---
+
+## 🚀 Quick Start Guide
+
+### Step 1: Clone Repository & Install Node.js Dependencies
+
+Prerequisites: **Node.js 20+** and **Python 3.10+**.
+
+```bash
+# Clone the repository
+git clone <your-repo-url>
+cd crawler
+
+# Install TypeScript/Node.js dependencies
+npm install
+```
+
+### Step 2: Python Virtual Environment & Dependencies
+
+```bash
+# 1. Create virtual environment
+python3 -m venv .venv
+
+# 2. Activate virtual environment
+source .venv/bin/activate
+
+# 3. Upgrade pip
+pip install --upgrade pip
+
+# 4. Install PyTorch:
+# For GPU (CUDA 12.1 Server - Recommended for training):
+pip install torch --index-url https://download.pytorch.org/whl/cu121
+
+# For CPU / Mac:
+pip install torch
+
+# 5. Install remaining Python packages
+pip install -r requirements.txt
+```
+
+### Step 3: Authenticate Hugging Face CLI (Optional)
+
+If you plan to sync datasets/checkpoints to Hugging Face:
+
+```bash
+# Login via HF CLI token
+hf auth login
+
+# Or set environment variable
+export HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxx
+```
+
+---
+
+## 🛠️ Complete Pipeline Workflow
+
+> **Note on Heap Memory**: For large datasets, prefix Node.js commands with `NODE_OPTIONS="--max-old-space-size=40960"` (40GB heap) to prevent JavaScript out-of-memory errors.
+
+### 1. Data Crawling & Extraction (TypeScript)
+
+```bash
+# Documentation collector
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc
+
+# Stack Overflow collector
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:stack
+
+# GitHub collector
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:github
+
+# Wikipedia collector
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki
+```
+
+### 2. Extract & Transform Data
+
+```bash
+# Extract structured content from raw HTML/JSON
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:doc
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:stack
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:github
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:wiki
+
+# Transform into standardized JSONL formats
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:doc
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:stack
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:github
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:wiki
+```
+
+### 3. Deduplication, Corpus Build & Binary Encoding
+
+```bash
+# Run deduplication
+NODE_OPTIONS="--max-old-space-size=40960" npm run dedup
+
+# Build merged text corpus
+NODE_OPTIONS="--max-old-space-size=40960" npm run build:corpus
+
+# Train subword BPE tokenizer
+python3 train_tokenizer.py --input output/datasets/txt/train.txt --vocab-size 32000 --output models/tokenizer
+
+# Encode corpus into binary datasets (train.bin, validation.bin, test.bin)
+python3 encode_corpus.py --tokenizer models/tokenizer --output data
+```
+
+---
+
+## 🤖 Model Training & Inspection
+
+### Train GPT Model
+
+```bash
+# Local fast test (Tiny preset, 15M params)
+PYTHONPATH=. python3 cli/train.py --preset tiny --epochs 3 --batch-size 4 --context-length 512
+
+# GPU Training (Small preset ~124M params, saved to checkpoints/v1/)
+PYTHONPATH=. python3 cli/train.py --preset small --epochs 5 --batch-size 16 --context-length 1024 --learning-rate 3e-4
+
+# Train with explicit version tag (saved to checkpoints/v1_experiment/)
+PYTHONPATH=. python3 cli/train.py --preset small --version v1_experiment --epochs 5
+```
+
+### Inspect Model & Checkpoints
+
+```bash
+# Auto-discover highest version checkpoint (checkpoints/v2/ > checkpoints/v1/)
+python inspect_model.py
+
+# Inspect specific checkpoint
+python inspect_model.py --checkpoint checkpoints/v1/best_checkpoint_small.pt
+
+# Output raw JSON manifest
+python inspect_model.py --json
+```
+
+### Evaluate Test Set & Text Generation
+
+```bash
+# Evaluate test set (auto-updates model_manifest.json)
+PYTHONPATH=. python3 cli/evaluate.py --checkpoint checkpoints/v1/best_checkpoint_small.pt --tokenizer models/tokenizer --split test
+
+# Interactive terminal chat / generation REPL
+PYTHONPATH=. python3 cli/generate.py --checkpoint checkpoints/v1/best_checkpoint_small.pt --tokenizer models/tokenizer
+```
+
+---
+
+## 📦 Remote Backup & Restore
+
+```bash
+# Remote backup to Hugging Face
+python3 backup/backup.py --repo your-username/crawler-backup --private
+
+# Backup specific stages (e.g. checkpoints and models only)
+python3 backup/backup.py --repo your-username/crawler-backup --only checkpoints models --private
+```
+
+---
+
+## 📁 Directory Structure
+
+```
+.
+├── backup/           # Hugging Face remote backup & restore tools
+├── checkpoints/      # Versioned training checkpoints (checkpoints/v1/, checkpoints/v2/)
+│   └── v1/
+│       ├── best_checkpoint_small.pt
+│       ├── checkpoint_small_final.pt
+│       └── model_manifest.json
+├── cli/              # Python CLI entrypoints (train, evaluate, generate, inspect)
+├── config/           # Crawler source configurations (github, stackoverflow, docs, wiki)
+├── data/             # Binary dataset files (train.bin, validation.bin, test.bin)
+├── docs/             # Complete documentation & guides
+├── llm/              # Core PyTorch GPT engine (model, loss, optimizer, scheduler, trainer)
+├── models/           # Tokenizer vocabulary models
+├── src/              # TypeScript crawler, extractor, transformer, and deduplication logic
+├── requirements.txt  # Python package dependencies
+└── package.json      # Node.js TypeScript dependencies
+```
+
+---
+
+## 🧪 Testing
+
+```bash
+# Run TypeScript test suite
+npm test
+
+# Run Python test suite
+pytest
+```

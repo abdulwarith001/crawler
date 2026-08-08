@@ -1,0 +1,10 @@
+# Core PyTorch ML & Tensor Dependencies
+torch>=2.0.0
+numpy>=1.24.0
+
+# HuggingFace Backup & Dataset Sync
+huggingface_hub[cli]>=0.20.0
+click>=8.0.0
+
+# Testing & Utilities
+pytest>=7.0.0
