@@ -11,6 +11,7 @@
     "Data structure",
     "Compiler",
     "Interpreter (computing)",
+
     "Operating system",
     "Linux",
     "Unix",
@@ -21,8 +22,10 @@
     "Memory management",
     "Computer architecture",
     "Central processing unit",
+
     "Git",
     "Version control",
+
     "Computer network",
     "Internet",
     "HTTP",
@@ -30,15 +33,18 @@
     "Transmission Control Protocol",
     "Domain Name System",
     "Representational state transfer",
+
     "GraphQL",
     "JSON",
     "XML",
     "Application programming interface",
     "Web application",
+
     "Database",
     "Relational database",
     "NoSQL",
     "SQL",
+
     "Distributed computing",
     "Distributed system",
     "Cloud computing",
@@ -46,16 +52,9 @@
     "Virtualization",
     "Docker",
     "Kubernetes",
+
     "Software architecture",
-    "Machine learning",
-    "Artificial intelligence",
-    "Neural network",
-    "Deep learning",
-    "Reinforcement learning",
-    "Natural language processing",
-    "Large language model",
-    "Transformer (deep learning architecture)",
-    "Data mining",
+
     "Cryptography",
     "Hash function",
     "Public-key cryptography",
@@ -64,7 +63,7 @@
     "Information security"
   ],
   "maxDepth": 2,
-  "maxPages": 500,
+  "maxPages": 700,
   "concurrency": 10,
   "requestDelayMs": 50,
   "sameDomainOnly": true,
