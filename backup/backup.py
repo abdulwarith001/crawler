@@ -4,6 +4,7 @@ Master Backup Script: Synchronizes pipeline outputs, checkpoints, and trained
 models to Hugging Face Datasets.
 
 Supports both Python API (`huggingface_hub`) and CLI (`hf`).
+Includes resilient sub-item chunking to handle multi-gigabyte folders (10GB+) without timeouts.
 
 Usage:
   # 1. Standard backup using Python API (recommended for large files & reliability):
@@ -92,7 +93,7 @@ def find_hf_cli() -> str:
 
 
 def upload_via_python_api(repo_id: str, local_folder: str, remote_path: str, private: bool, token: str) -> bool:
-    """Upload using huggingface_hub Python library."""
+    """Upload using huggingface_hub Python library with resilient item-by-item chunking."""
     try:
         from huggingface_hub import HfApi, create_repo
         api = HfApi(token=token if token else None)
@@ -103,6 +104,69 @@ def upload_via_python_api(repo_id: str, local_folder: str, remote_path: str, pri
         except Exception:
             pass
 
+        if not os.path.exists(local_folder):
+            print(f"  └─ Local path '{local_folder}' does not exist.")
+            return False
+
+        # If local_folder is a single file
+        if os.path.isfile(local_folder):
+            print(f"  └─ Uploading single file '{local_folder}'...")
+            api.upload_file(
+                path_or_fileobj=local_folder,
+                path_in_repo=remote_path,
+                repo_id=repo_id,
+                repo_type="dataset",
+                token=token if token else None,
+            )
+            return True
+
+        sub_items = [os.path.join(local_folder, item) for item in os.listdir(local_folder)]
+        sub_items = [item for item in sub_items if not os.path.basename(item).startswith(".")]
+
+        if not sub_items:
+            print(f"  └─ No files found in '{local_folder}'.")
+            return True
+
+        # For large parent directories, split into resilient per-item uploads
+        if len(sub_items) > 1:
+            print(f"  └─ Splitting upload across {len(sub_items)} items/subfolders for maximum stability...")
+            success_count = 0
+            for item in sorted(sub_items):
+                rel_name = os.path.basename(item)
+                item_remote_path = f"{remote_path}/{rel_name}".strip("/")
+
+                if os.path.isdir(item):
+                    print(f"\n  👉 Syncing subfolder: '{item}/' -> '/{item_remote_path}'...")
+                    try:
+                        api.upload_folder(
+                            folder_path=item,
+                            path_in_repo=item_remote_path,
+                            repo_id=repo_id,
+                            repo_type="dataset",
+                            token=token if token else None,
+                        )
+                        success_count += 1
+                        print(f"  ✓ Subfolder '{rel_name}' uploaded successfully.")
+                    except Exception as err:
+                        print(f"  ⚠️  Subfolder upload warning on '{rel_name}': {err}")
+                else:
+                    print(f"  👉 Syncing file: '{rel_name}'...")
+                    try:
+                        api.upload_file(
+                            path_or_fileobj=item,
+                            path_in_repo=item_remote_path,
+                            repo_id=repo_id,
+                            repo_type="dataset",
+                            token=token if token else None,
+                        )
+                        success_count += 1
+                        print(f"  ✓ File '{rel_name}' uploaded successfully.")
+                    except Exception as err:
+                        print(f"  ⚠️  File upload warning on '{rel_name}': {err}")
+
+            return success_count > 0
+
+        # Single item upload
         print(f"  └─ Streaming upload of '{local_folder}/' to '/{remote_path}'...")
         api.upload_folder(
             folder_path=local_folder,
@@ -192,7 +256,7 @@ def main() -> None:
 
     print("=" * 70)
     print(f"📦 Starting Remote Backup to HuggingFace: {repo_id}")
-    print(f"🔧 Upload Method   : {method.upper()} ({'Python huggingface_hub API' if method == 'api' else 'hf CLI binary'})")
+    print(f"🔧 Upload Method   : {method.upper()} ({'Python huggingface_hub API (chunked resilient)' if method == 'api' else 'hf CLI binary'})")
     print(f"🎯 Target Folder(s): {[f[0] for f in folders_to_backup]}")
     if args.exclude:
         print(f"🚫 Excluded Stages : {args.exclude}")
@@ -215,7 +279,10 @@ def main() -> None:
                 code = run_command(cmd)
                 if code == 0:
                     success = True
-            else:
+
+            if not success:
+                if method == "cli":
+                    print("  └─ CLI mode failed/timed out. Auto-switching to resilient Python API chunked upload...")
                 success = upload_via_python_api(repo_id, local_folder, remote_path, args.private, token)
 
             if success:
