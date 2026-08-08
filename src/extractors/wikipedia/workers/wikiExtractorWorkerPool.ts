@@ -13,7 +13,7 @@ import { BlockClassifier } from '../classification/blockClassifier.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export interface WikiWorkerTask {
+export interface WikiExtractionWorkerTask {
   id: number;
   rawItem: any;
 }
@@ -40,15 +40,15 @@ export class WikiExtractorWorkerPool {
       const workerExt = isTs ? '.ts' : '.js';
       const workerPath = path.resolve(__dirname, `../wikiExtractorWorker${workerExt}`);
 
-      let tsxPath = 'tsx';
+      let tsxRegisterUrl = 'tsx';
       try {
-        tsxPath = import.meta.resolve('tsx');
+        tsxRegisterUrl = import.meta.resolve('tsx');
       } catch {
-        tsxPath = 'tsx';
+        tsxRegisterUrl = 'tsx';
       }
 
       const execArgv = isTs
-        ? (process.execArgv.length > 0 ? process.execArgv : ['--no-warnings', '--import', tsxPath])
+        ? ['--no-warnings', '--import', tsxRegisterUrl]
         : undefined;
 
       for (let i = 0; i < this.maxWorkers; i++) {
@@ -81,7 +81,7 @@ export class WikiExtractorWorkerPool {
     }
   }
 
-  private pendingQueue: Array<{ task: WikiWorkerTask; resolve: (res: any) => void }> = [];
+  private pendingQueue: Array<{ task: WikiExtractionWorkerTask; resolve: (res: any) => void }> = [];
 
   private drainQueue() {
     while (this.pendingQueue.length > 0 && this.freeWorkers.length > 0) {
@@ -92,7 +92,7 @@ export class WikiExtractorWorkerPool {
     }
   }
 
-  public extractArticle(task: WikiWorkerTask): Promise<ExtractedWikiDataset | null> {
+  public extractArticle(task: WikiExtractionWorkerTask): Promise<ExtractedWikiDataset | null> {
     if (this.isTestEnv) {
       return Promise.resolve(this.extractArticleInline(task));
     }
@@ -111,7 +111,7 @@ export class WikiExtractorWorkerPool {
     });
   }
 
-  private extractArticleInline(task: WikiWorkerTask): ExtractedWikiDataset | null {
+  private extractArticleInline(task: WikiExtractionWorkerTask): ExtractedWikiDataset | null {
     try {
       const { rawItem } = task;
       const title: string = rawItem.title || rawItem.pageTitle || 'Wikipedia Article';
@@ -132,17 +132,17 @@ export class WikiExtractorWorkerPool {
 
       return {
         article: {
-          pageId,
           title,
           url,
+          pageId,
           language,
         },
         summary,
         sections,
-        infobox,
+        infobox: infobox || undefined,
         tables,
-        references,
         categories,
+        references,
         metadata: {
           extractedAt: new Date().toISOString(),
           totalSections: sections.length,

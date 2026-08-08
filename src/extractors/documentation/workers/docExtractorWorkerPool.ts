@@ -51,15 +51,15 @@ export class DocExtractorWorkerPool {
       const workerExt = isTs ? '.ts' : '.js';
       const workerPath = path.resolve(__dirname, `../docExtractorWorker${workerExt}`);
 
-      let tsxPath = 'tsx';
+      let tsxRegisterUrl = 'tsx';
       try {
-        tsxPath = import.meta.resolve('tsx');
+        tsxRegisterUrl = import.meta.resolve('tsx');
       } catch {
-        tsxPath = 'tsx';
+        tsxRegisterUrl = 'tsx';
       }
 
       const execArgv = isTs
-        ? (process.execArgv.length > 0 ? process.execArgv : ['--no-warnings', '--import', tsxPath])
+        ? ['--no-warnings', '--import', tsxRegisterUrl]
         : undefined;
 
       for (let i = 0; i < this.maxWorkers; i++) {

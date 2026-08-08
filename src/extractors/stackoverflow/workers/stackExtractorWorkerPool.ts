@@ -2,19 +2,15 @@ import os from 'node:os';
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { StackQuestion, StackCodeBlock, ExtractedStackDataset } from '../types/index.js';
 import { CodeExtractor } from '../classification/codeExtractor.js';
 import { QAClassifier } from '../classification/qaClassifier.js';
 import { TopicDetector } from '../classification/topicDetector.js';
-import {
-  ExtractedStackDataset,
-  StackQuestion,
-  StackCodeBlock,
-} from '../types/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export interface StackWorkerTask {
+export interface StackExtractionWorkerTask {
   id: number;
   rawItem: any;
 }
@@ -39,15 +35,15 @@ export class StackExtractorWorkerPool {
       const workerExt = isTs ? '.ts' : '.js';
       const workerPath = path.resolve(__dirname, `../stackExtractorWorker${workerExt}`);
 
-      let tsxPath = 'tsx';
+      let tsxRegisterUrl = 'tsx';
       try {
-        tsxPath = import.meta.resolve('tsx');
+        tsxRegisterUrl = import.meta.resolve('tsx');
       } catch {
-        tsxPath = 'tsx';
+        tsxRegisterUrl = 'tsx';
       }
 
       const execArgv = isTs
-        ? (process.execArgv.length > 0 ? process.execArgv : ['--no-warnings', '--import', tsxPath])
+        ? ['--no-warnings', '--import', tsxRegisterUrl]
         : undefined;
 
       for (let i = 0; i < this.maxWorkers; i++) {
@@ -80,7 +76,7 @@ export class StackExtractorWorkerPool {
     }
   }
 
-  private pendingQueue: Array<{ task: StackWorkerTask; resolve: (res: any) => void }> = [];
+  private pendingQueue: Array<{ task: StackExtractionWorkerTask; resolve: (res: any) => void }> = [];
 
   private drainQueue() {
     while (this.pendingQueue.length > 0 && this.freeWorkers.length > 0) {
@@ -91,7 +87,7 @@ export class StackExtractorWorkerPool {
     }
   }
 
-  public extractQuestion(task: StackWorkerTask): Promise<ExtractedStackDataset | null> {
+  public extractQuestion(task: StackExtractionWorkerTask): Promise<ExtractedStackDataset | null> {
     if (this.isTestEnv) {
       return Promise.resolve(this.extractQuestionInline(task));
     }
@@ -110,14 +106,14 @@ export class StackExtractorWorkerPool {
     });
   }
 
-  private extractQuestionInline(task: StackWorkerTask): ExtractedStackDataset | null {
+  private extractQuestionInline(task: StackExtractionWorkerTask): ExtractedStackDataset | null {
     try {
       const { rawItem } = task;
       const questionId: number = rawItem.question_id || rawItem.id || 0;
       if (!questionId) return null;
 
       const title: string = rawItem.title || 'Stack Overflow Question';
-      const body: string = rawItem.body || '';
+      const body: string = rawItem.body || rawItem.html || rawItem.content || '';
       const score: number = rawItem.score || 0;
       const views: number = rawItem.view_count || rawItem.views || 0;
       const tags: string[] = Array.isArray(rawItem.tags) ? rawItem.tags : [];
@@ -154,12 +150,13 @@ export class StackExtractorWorkerPool {
       }
 
       for (const ans of answers) {
-        const blocks = this.codeExtractor.extractCodeBlocks(ans.body);
-        answerCodeBlocks = answerCodeBlocks.concat(blocks);
+        if (!acceptedAnswer || ans.id !== acceptedAnswer.id) {
+          const blocks = this.codeExtractor.extractCodeBlocks(ans.body);
+          answerCodeBlocks = answerCodeBlocks.concat(blocks);
+        }
       }
 
-      const allCodeBlocks = questionCodeBlocks.concat(answerCodeBlocks);
-      const totalAnswersCount = (acceptedAnswer ? 1 : 0) + answers.length;
+      const allCodeBlocks = [...questionCodeBlocks, ...answerCodeBlocks];
 
       return {
         question,
@@ -169,7 +166,7 @@ export class StackExtractorWorkerPool {
         codeBlocks: allCodeBlocks,
         metadata: {
           extractedAt: new Date().toISOString(),
-          totalAnswers: totalAnswersCount,
+          totalAnswers: answers.length,
           totalComments: allComments.length,
           totalCodeBlocks: allCodeBlocks.length,
         },
