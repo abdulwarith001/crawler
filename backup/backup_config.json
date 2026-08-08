@@ -45,6 +45,20 @@
         "output/corpus"
       ]
     },
+    "datasets": {
+      "enabled": true,
+      "description": "Split JSONL and TXT datasets (train, validation, test)",
+      "paths": [
+        "output/datasets"
+      ]
+    },
+    "binary_data": {
+      "enabled": true,
+      "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin, test.bin)",
+      "paths": [
+        "data"
+      ]
+    },
     "checkpoints": {
       "enabled": true,
       "description": "PyTorch training checkpoints and optimizer states",
