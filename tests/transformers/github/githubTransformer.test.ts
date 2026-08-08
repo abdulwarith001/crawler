@@ -31,10 +31,8 @@ describe('GitHubTransformer Master Orchestrator', () => {
   it('should transform extracted GitHub JSON records into valid TransformedDocument JSONL datasets', async () => {
     const rawData = {
       repository: 'vitejs/vite',
-      description: 'Next Generation Frontend Tooling',
-      language: 'TypeScript',
-      license: 'MIT',
-      readme: '# Vite\nFrontend tool.',
+      repoName: 'vitejs/vite',
+      source: 'github',
       files: [
         {
           path: 'src/node/index.ts',
@@ -65,7 +63,7 @@ describe('GitHubTransformer Master Orchestrator', () => {
     expect(docs[0].repository).toBe('vitejs/vite');
     expect(docs[0].source).toBe('github');
 
-    const writtenPath = path.join(testOutputDir, 'vitejs_vite.jsonl');
+    const writtenPath = path.join(testOutputDir, 'github', 'vitejs_vite.jsonl');
     const content = await fs.readFile(writtenPath, 'utf-8');
     const firstLine = content.trim().split('\n')[0];
     const parsed = JSON.parse(firstLine);

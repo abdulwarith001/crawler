@@ -6,10 +6,31 @@ import { CorpusDocument, CorpusDocumentSchema } from '../../corpus/types/index.j
 
 /**
  * DedupReader Subsystem:
- * Streams CorpusDocument payloads from validated dataset files (e.g. output/validated/*.jsonl or single JSONL file) line-by-line using Node streams.
+ * Streams CorpusDocument payloads from validated dataset files (e.g. output/validated/documentation/...) line-by-line using Node streams.
  * Maintains O(1) constant memory footprint regardless of total dataset size.
  */
 export class DedupReader {
+  /**
+   * Recursively discovers all .jsonl file paths within a directory.
+   */
+  private async getAllJsonlFiles(dirPath: string): Promise<string[]> {
+    const jsonlFiles: string[] = [];
+    try {
+      const entries = await fs.readdir(dirPath, { withFileTypes: true });
+      for (const entry of entries) {
+        const fullPath = path.join(dirPath, entry.name);
+        if (entry.isDirectory()) {
+          jsonlFiles.push(...(await this.getAllJsonlFiles(fullPath)));
+        } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
+          jsonlFiles.push(fullPath);
+        }
+      }
+    } catch {
+      // Return accumulated files on read errors
+    }
+    return jsonlFiles.sort();
+  }
+
   /**
    * Streams CorpusDocument objects asynchronously from a file or directory of JSONL files.
    *
@@ -21,11 +42,8 @@ export class DedupReader {
       const stat = await fs.stat(inputPath);
 
       if (stat.isDirectory()) {
-        const files = await fs.readdir(inputPath);
-        const jsonlFiles = files.filter((f) => f.endsWith('.jsonl')).sort();
-
-        for (const filename of jsonlFiles) {
-          const filePath = path.join(inputPath, filename);
+        const jsonlFiles = await this.getAllJsonlFiles(inputPath);
+        for (const filePath of jsonlFiles) {
           yield* this.streamFile(filePath);
         }
       } else {

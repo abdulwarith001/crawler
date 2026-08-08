@@ -71,7 +71,7 @@ describe('StackTransformer Master Orchestrator', () => {
     expect(docs[0].source).toBe('stackoverflow');
     expect(docs[0].metadata.totalAnswersIncluded).toBe(1);
 
-    const writtenPath = path.join(testOutputDir, '1049800.jsonl');
+    const writtenPath = path.join(testOutputDir, 'stackoverflow', '1049800.jsonl');
     const content = await fs.readFile(writtenPath, 'utf-8');
     const parsed = JSON.parse(content.trim());
     expect(parsed.questionId).toBe(1049800);

@@ -4,7 +4,7 @@
  * footer, edit buttons, breadcrumbs, CSS styling noise, analytics, and social links.
  */
 export class SectionFilter {
-  private readonly excludedTypes = new Set(['navigation', 'sidebar', 'footer']);
+  private readonly excludedTypes = new Set(["navigation", "sidebar", "footer"]);
 
   private readonly noiseTextPatterns = [
     // Editing / feedback
@@ -79,8 +79,7 @@ export class SectionFilter {
     /(?:^|\s)(?:home|docs?|documentation|guides?|reference|api|blog|about|contact)(?:\s*[|>\/»]\s*){2,}/i;
 
   // Navigation-only URL dumps
-  private readonly navigationOnlyPattern =
-    /^(?:https?:\/\/\S+\s*){1,20}$/i;
+  private readonly navigationOnlyPattern = /^(?:https?:\/\/\S+\s*){1,20}$/i;
 
   // CSS Block and Property Declaration patterns
   private readonly CSS_BLOCK_PATTERN =
@@ -96,12 +95,12 @@ export class SectionFilter {
    * @returns Cleaned text
    */
   public cleanSectionText(text: string): string {
-    if (!text) return '';
+    if (!text) return "";
     let cleaned = text
-      .replace(this.CSS_BLOCK_PATTERN, ' ')
-      .replace(this.CSS_DECLARATION_PATTERN, ' ')
-      .replace(/Skip to (main content|content|search|navigation)/gi, ' ')
-      .replace(/\s+/g, ' ');
+      .replace(this.CSS_BLOCK_PATTERN, " ")
+      .replace(this.CSS_DECLARATION_PATTERN, " ")
+      .replace(/Skip to (main content|content|search|navigation)/gi, " ")
+      .replace(/\s+/g, " ");
 
     return cleaned.trim();
   }
@@ -111,7 +110,7 @@ export class SectionFilter {
    * Rejects sections with < 5 words or where non-code text is dominated by UI symbols.
    */
   private isLowInformationText(text: string, type: string): boolean {
-    if (type === 'example' || type === 'tutorial' || type === 'api-reference') {
+    if (type === "example" || type === "tutorial" || type === "api-reference") {
       return false;
     }
 
@@ -136,11 +135,11 @@ export class SectionFilter {
   public shouldIncludeSection(section: any): boolean {
     if (!section) return false;
 
-    const type = (section.type || '').toLowerCase();
+    const type = (section.type || "").toLowerCase();
     if (this.excludedTypes.has(type)) return false;
 
-    const rawText = (section.text || '').trim();
-    if (!rawText && type !== 'example' && type !== 'tutorial') return false;
+    const rawText = (section.text || "").trim();
+    if (!rawText && type !== "example" && type !== "tutorial") return false;
 
     // Structural Breadcrumbs & Link Dumps
     if (this.breadcrumbPattern.test(rawText)) return false;

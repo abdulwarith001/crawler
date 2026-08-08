@@ -71,7 +71,7 @@ describe('DocTransformer Master Orchestrator', () => {
     expect(docs[0].source).toBe('documentation');
     expect(docs[0].metadata.totalSectionsIncluded).toBe(3);
 
-    const writtenPath = path.join(testOutputDir, 'express_app_use.jsonl');
+    const writtenPath = path.join(testOutputDir, 'documentation', 'express_app_use.jsonl');
     const content = await fs.readFile(writtenPath, 'utf-8');
     const parsed = JSON.parse(content.trim());
     expect(parsed.title).toBe('app.use()');

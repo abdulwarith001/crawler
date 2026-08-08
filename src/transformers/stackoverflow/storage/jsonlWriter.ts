@@ -1,20 +1,13 @@
 import fs from 'node:fs/promises';
-import { createReadStream, existsSync } from 'node:fs';
-import readline from 'node:readline';
+import { createReadStream, createWriteStream, WriteStream } from 'node:fs';
 import path from 'node:path';
 import { TransformerConfig } from '../config/transformerConfig.js';
 import { TransformedStackDoc, TransformedStackDocSchema } from '../types/index.js';
 
-/**
- * JSONLWriter Subsystem:
- * Reads extracted Stack Overflow JSON datasets from output/extracted/stackoverflow/
- * and writes validated TransformedStackDoc JSONL lines to output/transformed/stackoverflow/{dataset}.jsonl
- * and output/transformed/stackoverflow.jsonl.
- */
 export class JSONLWriter {
   private readonly inputDir: string;
   private readonly outputDir: string;
-  private readonly seenFiles = new Set<string>();
+  private readonly streamsMap = new Map<string, WriteStream>();
 
   constructor(config: TransformerConfig) {
     this.inputDir = config.inputDir;
@@ -24,21 +17,9 @@ export class JSONLWriter {
   public async listExtractedDatasets(): Promise<string[]> {
     try {
       const files = await fs.readdir(this.inputDir);
-      return files.filter((f) => f.endsWith('.json') || f.endsWith('.jsonl'));
+      return files.filter((f) => f.endsWith('.json') || f.endsWith('.jsonl')).sort();
     } catch {
       return [];
-    }
-  }
-
-  public async isDatasetTransformed(filename: string): Promise<boolean> {
-    const cleanSlug = filename.replace(/\.(json|jsonl)$/i, '').replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
-    const targetPath = path.join(this.outputDir, `${cleanSlug}.jsonl`);
-    try {
-      if (!existsSync(targetPath)) return false;
-      const stat = await fs.stat(targetPath);
-      return stat.size > 0;
-    } catch {
-      return false;
     }
   }
 
@@ -56,6 +37,19 @@ export class JSONLWriter {
     }
   }
 
+  public async isDatasetTransformed(filename: string): Promise<boolean> {
+    const cleanSlug = filename.replace(/\.(json|jsonl)$/i, '').replace(/^stack[-_]?/i, '').replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+    const subDir = path.join(this.outputDir, 'stackoverflow');
+    const targetPath = path.join(subDir, `${cleanSlug}.jsonl`);
+
+    try {
+      const stat = await fs.stat(targetPath);
+      return stat.size > 0;
+    } catch {
+      return false;
+    }
+  }
+
   public async streamExtractedDataset(
     filename: string,
     batchSize = 2000,
@@ -65,37 +59,66 @@ export class JSONLWriter {
     let totalItems = 0;
 
     if (filename.endsWith('.jsonl')) {
-      const fileStream = createReadStream(filePath, { encoding: 'utf-8' });
-      const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+      try {
+        const fileStream = createReadStream(filePath, { encoding: 'utf-8', highWaterMark: 64 * 1024 });
+        let buffer = '';
+        let currentBatch: any[] = [];
 
-      let currentBatch: any[] = [];
-      for await (const line of rl) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        try {
-          const parsed = JSON.parse(trimmed);
-          currentBatch.push(parsed);
-          totalItems++;
+        for await (const chunk of fileStream) {
+          buffer += chunk;
 
-          if (currentBatch.length >= batchSize) {
-            await onBatch(currentBatch);
-            currentBatch = [];
+          let newLineIdx: number;
+          while ((newLineIdx = buffer.indexOf('\n')) !== -1) {
+            const line = buffer.slice(0, newLineIdx);
+            buffer = buffer.slice(newLineIdx + 1);
+
+            const trimmed = line.trim();
+            if (!trimmed || !trimmed.startsWith('{') || !trimmed.endsWith('}')) continue;
+
+            try {
+              const parsed = JSON.parse(trimmed);
+              currentBatch.push(parsed);
+              totalItems++;
+
+              if (currentBatch.length >= batchSize) {
+                await onBatch(currentBatch);
+                currentBatch = [];
+              }
+            } catch {}
           }
-        } catch {
-          // ignore corrupted lines
-        }
-      }
 
-      if (currentBatch.length > 0) {
-        await onBatch(currentBatch);
+          if (buffer.length > 10 * 1024 * 1024) {
+            buffer = '';
+          }
+        }
+
+        if (buffer.trim() && buffer.trim().startsWith('{') && buffer.trim().endsWith('}')) {
+          try {
+            const parsed = JSON.parse(buffer.trim());
+            currentBatch.push(parsed);
+            totalItems++;
+          } catch {}
+        }
+
+        if (currentBatch.length > 0) {
+          await onBatch(currentBatch);
+        }
+        return totalItems;
+      } catch {
+        return totalItems;
       }
-      return totalItems;
     }
 
+    // For standard .json files
     const rawData = await this.readExtractedDataset(filename);
     if (!rawData) return 0;
 
-    const items = Array.isArray(rawData) ? rawData : [rawData];
+    const items = Array.isArray(rawData)
+      ? rawData
+      : Array.isArray(rawData.questions)
+      ? rawData.questions
+      : [rawData];
+
     for (let i = 0; i < items.length; i += batchSize) {
       const chunk = items.slice(i, i + batchSize);
       await onBatch(chunk);
@@ -106,59 +129,56 @@ export class JSONLWriter {
   }
 
   public async writeDocumentJSONL(document: TransformedStackDoc): Promise<string> {
-    return (await this.writeBatchJSONL([document]))[0] || '';
+    const topicSlug = (document.id || '1049800').replace(/^stack[-_]?/i, '').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const writtenPath = path.join(this.outputDir, `${topicSlug}.jsonl`);
+    await fs.mkdir(path.dirname(writtenPath), { recursive: true });
+    const validated = TransformedStackDocSchema.parse(document);
+    await fs.writeFile(writtenPath, JSON.stringify(validated) + '\n', 'utf-8');
+    return writtenPath;
   }
 
-  public async writeBatchJSONL(documents: TransformedStackDoc[], datasetFilename?: string): Promise<string[]> {
-    if (documents.length === 0) return [];
-    await fs.mkdir(this.outputDir, { recursive: true });
+  public async writeBatchJSONL(documents: TransformedStackDoc[], filenameSlug?: string): Promise<string[]> {
+    if (!documents || documents.length === 0) return [];
 
-    const parentTransformedDir = path.dirname(this.outputDir);
-    const consolidatedFilePath = path.join(parentTransformedDir, 'stackoverflow.jsonl');
+    const cleanSlug = (filenameSlug || 'stackoverflow')
+      .replace(/\.(json|jsonl)$/i, '')
+      .replace(/^stack[-_]?/i, '')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .toLowerCase();
 
-    const fileChunksMap = new Map<string, string[]>();
-    const consolidatedLines: string[] = [];
-    const writtenPaths: string[] = [];
+    const subDir = path.join(this.outputDir, 'stackoverflow');
+    await fs.mkdir(subDir, { recursive: true });
+    const domainFilePath = path.join(subDir, `${cleanSlug}.jsonl`);
 
-    const defaultSlug = datasetFilename
-      ? datasetFilename.replace(/\.(json|jsonl)$/i, '').replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase()
-      : '';
+    let domainStream = this.streamsMap.get(cleanSlug);
+    if (!domainStream) {
+      domainStream = createWriteStream(domainFilePath, { flags: 'a', encoding: 'utf-8' });
+      this.streamsMap.set(cleanSlug, domainStream);
+    }
 
+    const validatedLines: string[] = [];
     for (const doc of documents) {
       const validated = TransformedStackDocSchema.parse(doc);
-      const rawSlugStr = validated.id ? validated.id.replace(/^stack-/i, '') : validated.title || 'qa';
-      const titleSlug = rawSlugStr.toLowerCase().replace(/[^a-zA-Z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
-      const fileSlug = defaultSlug || titleSlug || 'qa';
-      const targetFilePath = path.join(this.outputDir, `${fileSlug}.jsonl`);
-
-      const jsonLine = JSON.stringify(validated);
-      consolidatedLines.push(jsonLine);
-      writtenPaths.push(targetFilePath);
-
-      if (!fileChunksMap.has(targetFilePath)) {
-        fileChunksMap.set(targetFilePath, []);
-      }
-      fileChunksMap.get(targetFilePath)!.push(jsonLine);
+      validatedLines.push(JSON.stringify(validated));
     }
 
-    for (const [filePath, lines] of fileChunksMap.entries()) {
-      const chunkContent = lines.join('\n') + '\n';
-      if (!this.seenFiles.has(filePath)) {
-        await fs.writeFile(filePath, chunkContent, 'utf-8');
-        this.seenFiles.add(filePath);
-      } else {
-        await fs.appendFile(filePath, chunkContent, 'utf-8');
-      }
-    }
+    const payload = validatedLines.join('\n') + '\n';
+    await new Promise<void>((resolve, reject) => {
+      domainStream!.write(payload, (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
 
-    const consolidatedChunk = consolidatedLines.join('\n') + '\n';
-    if (!this.seenFiles.has(consolidatedFilePath)) {
-      await fs.writeFile(consolidatedFilePath, consolidatedChunk, 'utf-8');
-      this.seenFiles.add(consolidatedFilePath);
-    } else {
-      await fs.appendFile(consolidatedFilePath, consolidatedChunk, 'utf-8');
-    }
+    return [domainFilePath];
+  }
 
-    return writtenPaths;
+  public async closeStreams(): Promise<void> {
+    for (const [_, stream] of this.streamsMap.entries()) {
+      await new Promise<void>((resolve) => {
+        stream.end(() => resolve());
+      });
+    }
+    this.streamsMap.clear();
   }
 }
