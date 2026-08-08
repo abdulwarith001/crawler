@@ -14,6 +14,12 @@ export class JSONLWriter {
     this.outputDir = config.outputDir;
   }
 
+  private getTargetSubDir(): string {
+    return this.outputDir.endsWith('stackoverflow')
+      ? this.outputDir
+      : path.join(this.outputDir, 'stackoverflow');
+  }
+
   public async listExtractedDatasets(): Promise<string[]> {
     try {
       const files = await fs.readdir(this.inputDir);
@@ -39,7 +45,7 @@ export class JSONLWriter {
 
   public async isDatasetTransformed(filename: string): Promise<boolean> {
     const cleanSlug = filename.replace(/\.(json|jsonl)$/i, '').replace(/^stack[-_]?/i, '').replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
-    const subDir = path.join(this.outputDir, 'stackoverflow');
+    const subDir = this.getTargetSubDir();
     const targetPath = path.join(subDir, `${cleanSlug}.jsonl`);
 
     try {
@@ -146,7 +152,7 @@ export class JSONLWriter {
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .toLowerCase();
 
-    const subDir = path.join(this.outputDir, 'stackoverflow');
+    const subDir = this.getTargetSubDir();
     await fs.mkdir(subDir, { recursive: true });
     const domainFilePath = path.join(subDir, `${cleanSlug}.jsonl`);
 
