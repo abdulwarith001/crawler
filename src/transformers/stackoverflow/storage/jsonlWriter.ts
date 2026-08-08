@@ -23,7 +23,11 @@ export class JSONLWriter {
   public async listExtractedDatasets(): Promise<string[]> {
     try {
       const files = await fs.readdir(this.inputDir);
-      return files.filter((f) => f.endsWith('.json') || f.endsWith('.jsonl')).sort();
+      const jsonlFiles = files.filter((f) => f.endsWith('.jsonl'));
+      if (jsonlFiles.length > 0) {
+        return jsonlFiles.sort();
+      }
+      return files.filter((f) => f.endsWith('.json')).sort();
     } catch {
       return [];
     }
