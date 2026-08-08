@@ -91,9 +91,16 @@ export class DocumentationCollector {
 
     const collectedPages: RawDocPage[] = [];
     const workerLimit = pLimit(config.concurrency);
+    let consecutiveErrors = 0;
 
     try {
       while (queue.size() > 0 && collectedPages.length < config.maxPages) {
+        // Bail out if too many consecutive fetch errors for this domain
+        if (consecutiveErrors >= config.maxErrorsPerDomain) {
+          log(`\n⛔ [Max Errors Reached] ${consecutiveErrors} consecutive fetch failures for "${domainSlug}". Skipping remaining pages and moving on.\n`);
+          break;
+        }
+
         // Dequeue a batch of items up to concurrency limit
         const batchItems: QueueItem[] = [];
         while (
@@ -111,6 +118,7 @@ export class DocumentationCollector {
         if (batchItems.length === 0) break;
 
         const batchPages: RawDocPage[] = [];
+        let batchErrors = 0;
 
         const batchPromises = batchItems.map((item) =>
           workerLimit(async () => {
@@ -133,11 +141,20 @@ export class DocumentationCollector {
                   });
                 }
               }
+            } else {
+              batchErrors++;
             }
           })
         );
 
         await Promise.all(batchPromises);
+
+        // Track consecutive errors: reset on any success, accumulate on all-fail batches
+        if (batchPages.length > 0) {
+          consecutiveErrors = 0;
+        } else {
+          consecutiveErrors += batchErrors;
+        }
 
         // Stream batch pages to disk immediately
         if (batchPages.length > 0) {

@@ -97,5 +97,6 @@
   "fresh": false,
   "retryCount": 3,
   "requestTimeoutMs": 15000,
+  "maxErrorsPerDomain": 20,
   "outputDir": "output/raw/documentation"
 }

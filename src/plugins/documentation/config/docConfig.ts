@@ -130,6 +130,7 @@ export const DocCrawlConfigSchema = z.object({
   scopedPathOnly: z.boolean().default(false),
   fresh: z.boolean().default(false),
   retryCount: z.number().int().nonnegative().default(3),
+  maxErrorsPerDomain: z.number().int().positive().default(15),
   requestTimeoutMs: z.number().int().positive().default(10000),
   outputDir: z.string().default('output/raw/documentation'),
   cacheDir: z.string().default('.cache/documentation'),
