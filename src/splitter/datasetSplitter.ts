@@ -226,6 +226,11 @@ export class DatasetSplitter {
     for await (const line of rl) {
       if (!line || !line.trim()) continue;
 
+      if (lineIndex > 0 && (lineIndex % 5000 === 0 || lineIndex === totalDocumentCount - 1)) {
+        const pct = ((lineIndex / Math.max(1, totalDocumentCount)) * 100).toFixed(1);
+        log(`  [Pass 2 Streaming] ${lineIndex.toLocaleString()} / ${totalDocumentCount.toLocaleString()} docs written (${pct}%)...`);
+      }
+
       const code = assignmentMap[lineIndex] || 0;
       let targetAssignment: SplitAssignment = 'train';
       if (code === 1) targetAssignment = 'validation';

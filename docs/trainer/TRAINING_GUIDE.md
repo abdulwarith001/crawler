@@ -218,18 +218,52 @@ PYTHONPATH=. python3 generate.py \
 
 ---
 
+## Step 5: Post-Training Benchmark Evaluation (`evaluate.py`)
+
+### Description
+Evaluates a trained PyTorch model checkpoint on the test set (`data/test.bin` or `output/datasets/txt/test.txt`), computing loss, perplexity, and throughput metrics without altering weights.
+
+### Command Syntax & Invocation Examples
+```bash
+# Evaluate Best Checkpoint on Test Set
+PYTHONPATH=. python3 evaluate.py \
+    --checkpoint checkpoints/best_checkpoint.pt \
+    --tokenizer models/tokenizer \
+    --split test \
+    --batch-size 8 \
+    --output-report output/test_evaluation_report.json
+```
+
+### Complete Argument Reference
+
+| Argument | Short | Type | Default | Description |
+|:---------|:------|:-----|:--------|:------------|
+| `--checkpoint` | `-c` | `str` | Auto-detected | Path to trained PyTorch model checkpoint file (`.pt`). |
+| `--tokenizer` | `-t` | `str` | `models/tokenizer` | Path to trained tokenizer directory. |
+| `--dataset-dir` | `-d` | `str` | `data` | Directory containing binary dataset files (`data/test.bin`, `data/validation.bin`). |
+| `--split` | - | `str` | `test` | Dataset split to evaluate (`test`, `validation`). |
+| `--preset` | `-p` | `str` | Auto-detected | Architecture preset (`tiny`, `small`, `medium`, `large`). Auto-detected if omitted. |
+| `--batch-size` | `-b` | `int` | `8` | Evaluation batch size. |
+| `--output-report` | `-r` | `str` | `output/test_evaluation_report.json` | Path to output JSON evaluation report. |
+
+---
+
 ## 🛠️ Summary CLI Sequence
 
 ```bash
 # 1. Train Tokenizer
 PYTHONPATH=. python3 train_tokenizer.py --input output/datasets/txt/train.txt --vocab-size 32000 --output models/tokenizer --stats
 
-# 2. Encode Corpus
-PYTHONPATH=. python3 encode_corpus.py --corpus output/datasets/txt/train.txt --tokenizer models/tokenizer --output data --stats
+# 2. Encode Corpus (encodes train.bin, validation.bin, and test.bin)
+PYTHONPATH=. python3 encode_corpus.py --tokenizer models/tokenizer --output data --stats
 
 # 3. Train GPT Model
 PYTHONPATH=. python3 train.py --preset small --epochs 5 --batch-size 8 --context-length 512 --dataset-dir data --checkpoint-dir checkpoints
 
-# 4. Interactive Generation
+# 4. Post-Training Test Set Benchmark Evaluation
+PYTHONPATH=. python3 evaluate.py --checkpoint checkpoints/best_checkpoint.pt --tokenizer models/tokenizer --split test
+
+# 5. Interactive Generation & REPL Chat
 PYTHONPATH=. python3 generate.py --checkpoint checkpoints/best_checkpoint.pt --tokenizer models/tokenizer
 ```
+

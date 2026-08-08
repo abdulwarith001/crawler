@@ -285,7 +285,20 @@ PYTHONPATH=. python3 train.py --preset small --dataset-dir data --checkpoint-dir
 
 **Output:** `checkpoints/best_checkpoint.pt`, `checkpoints/latest_checkpoint.pt`
 
-### Step 4: Text Generation & Interactive REPL
+### Step 4: Post-Training Test Set Benchmark Evaluation
+
+Evaluates trained checkpoint on `data/test.bin` and outputs `output/test_evaluation_report.json`:
+
+```bash
+PYTHONPATH=. python3 evaluate.py \
+    --checkpoint checkpoints/best_checkpoint.pt \
+    --tokenizer models/tokenizer \
+    --split test
+```
+
+**Output:** Loss, Perplexity, and `output/test_evaluation_report.json`
+
+### Step 5: Text Generation & Interactive REPL
 
 Runs interactive terminal chat REPL or single prompt inference:
 
@@ -296,6 +309,7 @@ PYTHONPATH=. python3 generate.py --checkpoint checkpoints/best_checkpoint.pt --t
 # Single prompt execution
 PYTHONPATH=. python3 generate.py --checkpoint checkpoints/best_checkpoint.pt --tokenizer models/tokenizer --prompt "Write a TypeScript function to stream JSONL:" --max-new-tokens 100
 ```
+
 
 
 ---

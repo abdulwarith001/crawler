@@ -2,18 +2,18 @@
 """
 CLI entrypoint for Corpus Encoding Pipeline.
 
-Converts raw text corpus files into binary token datasets (train.bin, validation.bin, metadata.json)
-ready for custom GPT language model pre-training.
+Converts raw text or split dataset files into binary token datasets:
+- data/train.bin
+- data/validation.bin
+- data/test.bin (if test set available)
+- data/metadata.json
 
-Usage example:
-    python encode_corpus.py \
-        --corpus output/datasets/txt/train.txt \
-        --tokenizer models/v2_multisource/tokenizer \
-        --output data/v2_multisource \
-        --train-split 0.95 \
-        --seed 42 \
-        --verbose \
-        --stats
+Usage examples:
+    # 1. Automatic pre-split dataset encoding (reads output/datasets/txt/):
+    python encode_corpus.py --tokenizer models/tokenizer --output data --stats
+
+    # 2. Single corpus file with random train/val split:
+    python encode_corpus.py --corpus output/corpus/corpus.jsonl --tokenizer models/tokenizer --output data --train-split 0.95 --stats
 """
 
 import argparse
@@ -22,10 +22,13 @@ import os
 import resource
 import sys
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
+from llm.encoder.binary_serializer import BinarySerializer
 from llm.encoder.config import EncoderConfig
 from llm.encoder.corpus_encoder import CorpusEncoder
+from llm.encoder.corpus_reader import CorpusReader
+from llm.encoder.document_encoder import DocumentEncoder
 from llm.encoder.exceptions import (
     CorpusEncoderError,
     CorpusNotFoundError,
@@ -46,13 +49,10 @@ def get_peak_memory_mb() -> float:
         return round(rusage.ru_maxrss / 1024, 2)
 
 
-def validate_inputs(corpus_path: str, tokenizer_path: str, output_dir: str, train_split: float) -> None:
+def validate_inputs(tokenizer_path: str, output_dir: str) -> None:
     """
     Validate input parameters before launching pipeline.
     """
-    if not os.path.exists(corpus_path):
-        raise CorpusNotFoundError(f"Input corpus file does not exist: '{corpus_path}'")
-
     if not os.path.exists(tokenizer_path):
         raise TokenizerNotFoundError(f"Tokenizer directory does not exist: '{tokenizer_path}'")
 
@@ -61,38 +61,76 @@ def validate_inputs(corpus_path: str, tokenizer_path: str, output_dir: str, trai
     if not os.path.exists(tokenizer_file) and not os.path.exists(vocab_file):
         raise TokenizerNotFoundError(f"Missing required tokenizer artifacts in '{tokenizer_path}'")
 
-    if not (0.0 < train_split < 1.0):
-        raise InvalidSplitError(f"train_split must be between 0.0 and 1.0, got {train_split}")
-
     try:
         os.makedirs(output_dir, exist_ok=True)
     except Exception as e:
         raise InvalidOutputDirectoryError(f"Cannot create or write to output directory '{output_dir}': {e}")
 
 
+def encode_single_split_file(
+    file_path: str,
+    output_bin_path: str,
+    tokenizer: Tokenizer,
+    buffer_size: int = 1_000_000,
+    verbose: bool = False,
+    split_name: str = "train",
+) -> Tuple[int, int, int]:
+    """
+    Directly encode a single text or JSONL file into a binary .bin file.
+    
+    Returns (doc_count, token_count, bytes_written).
+    """
+    reader = CorpusReader(file_path)
+    doc_encoder = DocumentEncoder(tokenizer, append_eos=True)
+    vocab_size = len(tokenizer.vocab)
+
+    serializer = BinarySerializer(
+        file_path=output_bin_path,
+        vocab_size=vocab_size,
+        buffer_size=buffer_size,
+    )
+
+    doc_count = 0
+    token_count = 0
+    start_time = time.time()
+
+    with serializer:
+        for doc in reader:
+            doc_count += 1
+            tokens = doc_encoder.encode_document(doc)
+            if tokens:
+                serializer.write_tokens(tokens)
+                token_count += len(tokens)
+
+            if verbose and doc_count % 10000 == 0:
+                elapsed = max(0.001, time.time() - start_time)
+                mem = get_peak_memory_mb()
+                print(
+                    f"  └─ [{split_name.upper()}] {doc_count:,} docs | {token_count:,} tokens "
+                    f"({round(token_count/elapsed):,} tok/s) | RAM: {mem} MB"
+                )
+                sys.stdout.flush()
+
+    return doc_count, token_count, serializer.total_bytes_written
+
+
 def print_report(stats: Dict[str, Any], metadata: Dict[str, Any], peak_mem_mb: float) -> None:
     """
-    Print Phase 12 Summary Report.
+    Print Corpus Encoder Report.
     """
-    corpus_size_mb = round(os.path.getsize(stats["corpus_path"]) / (1024 * 1024), 2)
-    total_bin_bytes = stats.get("train_binary_bytes", 0) + stats.get("val_binary_bytes", 0)
-    total_bin_mb = round(total_bin_bytes / (1024 * 1024), 2)
-
     print("\n==================================================")
     print("              CORPUS ENCODER REPORT               ")
     print("==================================================")
-    print(f"Corpus Size         : {corpus_size_mb:,} MB")
-    print(f"Documents           : {stats['total_documents']:,}")
-    print(f"Skipped Documents   : {stats['skipped_documents']:,}")
+    print(f"Total Documents     : {stats['total_documents']:,}")
     print(f"Vocabulary Size     : {stats['vocab_size']:,}")
     print(f"Datatype (dtype)    : {stats['dtype']}")
     print(f"Total Tokens        : {stats['total_tokens']:,}")
-    print(f"Train Tokens        : {stats['train_tokens']:,} ({(stats['train_tokens']/max(1, stats['total_tokens']))*100:.1f}%)")
-    print(f"Validation Tokens   : {stats['val_tokens']:,} ({(stats['val_tokens']/max(1, stats['total_tokens']))*100:.1f}%)")
+    print(f"Train Tokens        : {stats['train_tokens']:,}")
+    print(f"Validation Tokens   : {stats['val_tokens']:,}")
+    if stats.get("test_tokens", 0) > 0:
+        print(f"Test Tokens         : {stats['test_tokens']:,}")
     print(f"Average Tokens / Doc: {stats['average_tokens_per_document']}")
-    print(f"Binary Dataset Size : {total_bin_mb:,} MB")
     print(f"Encoding Time       : {stats['encoding_time_seconds']} sec")
-    print(f"Documents / Second  : {stats['docs_per_second']:,}")
     print(f"Tokens / Second     : {stats['tokens_per_second']:,}")
     print(f"Peak Memory Usage   : {peak_mem_mb} MB")
     print(f"Output Directory    : {stats['output_dir']}")
@@ -108,7 +146,7 @@ def main(args_list: List[str] = None) -> int:
         "-c",
         type=str,
         default=None,
-        help="Path to raw text corpus file (default: output/datasets/txt/train.txt or output/corpus/corpus.jsonl)",
+        help="Path to raw text corpus file (e.g. output/datasets/txt/train.txt or output/corpus/corpus.jsonl)",
     )
     parser.add_argument(
         "--tokenizer",
@@ -122,13 +160,13 @@ def main(args_list: List[str] = None) -> int:
         "-o",
         type=str,
         default="data",
-        help="Output directory path for binary dataset files (data/train.bin, data/validation.bin)",
+        help="Output directory path for binary dataset files (data/train.bin, data/validation.bin, data/test.bin)",
     )
     parser.add_argument(
         "--train-split",
         type=float,
         default=0.95,
-        help="Fraction of documents assigned to training split (default: 0.95)",
+        help="Fraction of documents assigned to training split if using single un-split corpus (default: 0.95)",
     )
     parser.add_argument(
         "--seed",
@@ -149,32 +187,57 @@ def main(args_list: List[str] = None) -> int:
 
     args = parser.parse_args(args_list)
 
-    corpus_path = args.corpus
-    if not corpus_path:
-        default_txt = os.path.join("output", "datasets", "txt", "train.txt")
-        default_jsonl = os.path.join("output", "corpus", "corpus.jsonl")
-        if os.path.exists(default_txt):
-            corpus_path = default_txt
-        elif os.path.exists(default_jsonl):
-            corpus_path = default_jsonl
-        else:
-            print("Error: No corpus file provided and default paths ('output/datasets/txt/train.txt', 'output/corpus/corpus.jsonl') do not exist.", file=sys.stderr)
-            return 1
-
     try:
-        validate_inputs(corpus_path, args.tokenizer, args.output, args.train_split)
+        validate_inputs(args.tokenizer, args.output)
     except CorpusEncoderError as e:
         print(f"Validation Error: {e}", file=sys.stderr)
+        return 1
+
+    # Check for pre-split dataset files from JS Dataset Splitter
+    txt_dir = os.path.join("output", "datasets", "txt")
+    jsonl_dir = os.path.join("output", "datasets", "jsonl")
+
+    train_file = None
+    val_file = None
+    test_file = None
+
+    if args.corpus:
+        train_file = args.corpus
+        # Check if corresponding val/test files exist alongside provided corpus file
+        parent_dir = os.path.dirname(args.corpus)
+        ext = ".txt" if args.corpus.endswith(".txt") else (".jsonl" if args.corpus.endswith(".jsonl") else "")
+        if ext:
+            v_cand = os.path.join(parent_dir, f"validation{ext}")
+            t_cand = os.path.join(parent_dir, f"test{ext}")
+            if os.path.exists(v_cand):
+                val_file = v_cand
+            if os.path.exists(t_cand):
+                test_file = t_cand
+    elif os.path.exists(os.path.join(txt_dir, "train.txt")):
+        train_file = os.path.join(txt_dir, "train.txt")
+        val_file = os.path.join(txt_dir, "validation.txt") if os.path.exists(os.path.join(txt_dir, "validation.txt")) else None
+        test_file = os.path.join(txt_dir, "test.txt") if os.path.exists(os.path.join(txt_dir, "test.txt")) else None
+    elif os.path.exists(os.path.join(jsonl_dir, "train.jsonl")):
+        train_file = os.path.join(jsonl_dir, "train.jsonl")
+        val_file = os.path.join(jsonl_dir, "validation.jsonl") if os.path.exists(os.path.join(jsonl_dir, "validation.jsonl")) else None
+        test_file = os.path.join(jsonl_dir, "test.jsonl") if os.path.exists(os.path.join(jsonl_dir, "test.jsonl")) else None
+    elif os.path.exists(os.path.join("output", "corpus", "corpus.jsonl")):
+        train_file = os.path.join("output", "corpus", "corpus.jsonl")
+
+    if not train_file:
+        print("Error: No corpus file found in output/datasets/ or output/corpus/.", file=sys.stderr)
         return 1
 
     print("=================================================================")
     print("       Production Streaming Corpus Encoder Engine (Python 3.12)  ")
     print("=================================================================")
-    print(f"Corpus Input Path  : {corpus_path}")
+    print(f"Train Corpus Path  : {train_file}")
+    if val_file:
+        print(f"Val Corpus Path    : {val_file}")
+    if test_file:
+        print(f"Test Corpus Path   : {test_file}")
     print(f"Tokenizer Path     : {args.tokenizer}")
     print(f"Dataset Output Path: {args.output}")
-    print(f"Train/Val Split    : {args.train_split * 100:.1f}% / {(1.0 - args.train_split) * 100:.1f}%")
-    print(f"Random Seed        : {args.seed}")
     print("-----------------------------------------------------------------")
 
     # Load Tokenizer
@@ -183,37 +246,93 @@ def main(args_list: List[str] = None) -> int:
         sys.stdout.flush()
 
     tokenizer = Tokenizer.load(args.tokenizer)
-    
+
     if args.verbose:
         print(f"✓ Tokenizer loaded! Vocab Size: {len(tokenizer.vocab):,} tokens.")
         print("\n[2/4] Reading Corpus & Streaming Encoded Tokens...")
         sys.stdout.flush()
 
-    # Create Configuration & Encoder
-    config = EncoderConfig(
-        corpus_path=corpus_path,
-        tokenizer_path=args.tokenizer,
-        output_dir=args.output,
-        train_split=args.train_split,
-        seed=args.seed,
-    )
-    encoder = CorpusEncoder(config=config, tokenizer=tokenizer)
+    start_time = time.time()
+    vocab_size = len(tokenizer.vocab)
+    dtype_str = "uint16" if vocab_size < 65536 else "uint32"
 
-    def progress_callback(metrics: Dict[str, Any]) -> None:
+    if val_file:
+        # Pre-split Mode: Encode train, validation, and test directly
+        train_bin = os.path.join(args.output, "train.bin")
+        val_bin = os.path.join(args.output, "validation.bin")
+        test_bin = os.path.join(args.output, "test.bin")
+
         if args.verbose:
-            mem = get_peak_memory_mb()
-            print(
-                f"  └─ [Streaming Encoder] {metrics['total_documents']:,} docs processed "
-                f"| {metrics['total_tokens']:,} tokens ({metrics['tokens_per_sec']:,} tok/s) "
-                f"| RAM: {mem} MB"
-            )
-            sys.stdout.flush()
+            print(f"Encoding pre-split dataset files...")
 
-    # Execute Encoding Pipeline
-    stats = encoder.encode(progress_callback=progress_callback)
+        tr_docs, tr_toks, tr_bytes = encode_single_split_file(
+            train_file, train_bin, tokenizer, verbose=args.verbose, split_name="train"
+        )
+        v_docs, v_toks, v_bytes = encode_single_split_file(
+            val_file, val_bin, tokenizer, verbose=args.verbose, split_name="val"
+        )
+        te_docs, te_toks, te_bytes = (0, 0, 0)
+        if test_file:
+            te_docs, te_toks, te_bytes = encode_single_split_file(
+                test_file, test_bin, tokenizer, verbose=args.verbose, split_name="test"
+            )
+
+        total_docs = tr_docs + v_docs + te_docs
+        total_toks = tr_toks + v_toks + te_toks
+        elapsed = max(0.001, round(time.time() - start_time, 4))
+
+        stats = {
+            "corpus_path": train_file,
+            "tokenizer_path": args.tokenizer,
+            "vocab_size": vocab_size,
+            "dtype": dtype_str,
+            "train_split": round(tr_toks / max(1, total_toks), 4),
+            "seed": args.seed,
+            "total_documents": total_docs,
+            "skipped_documents": 0,
+            "total_tokens": total_toks,
+            "train_tokens": tr_toks,
+            "val_tokens": v_toks,
+            "test_tokens": te_toks,
+            "train_docs": tr_docs,
+            "val_docs": v_docs,
+            "test_docs": te_docs,
+            "average_tokens_per_document": round(total_toks / max(1, total_docs), 2),
+            "encoding_time_seconds": elapsed,
+            "docs_per_second": round(total_docs / elapsed, 1),
+            "tokens_per_second": round(total_toks / elapsed, 1),
+            "train_binary_bytes": tr_bytes,
+            "val_binary_bytes": v_bytes,
+            "test_binary_bytes": te_bytes,
+            "output_dir": args.output,
+        }
+    else:
+        # Single File PRNG Split Mode
+        config = EncoderConfig(
+            corpus_path=train_file,
+            tokenizer_path=args.tokenizer,
+            output_dir=args.output,
+            train_split=args.train_split,
+            seed=args.seed,
+        )
+        encoder = CorpusEncoder(config=config, tokenizer=tokenizer)
+
+        def progress_callback(metrics: Dict[str, Any]) -> None:
+            if args.verbose:
+                mem = get_peak_memory_mb()
+                print(
+                    f"  └─ [Streaming Encoder] {metrics['total_documents']:,} docs processed "
+                    f"| {metrics['total_tokens']:,} tokens ({metrics['tokens_per_sec']:,} tok/s) "
+                    f"| RAM: {mem} MB"
+                )
+                sys.stdout.flush()
+
+        stats = encoder.encode(progress_callback=progress_callback)
 
     if args.verbose:
-        print(f"[3/4] Flushed binary streams: train.bin ({stats['train_tokens']:,} tokens), validation.bin ({stats['val_tokens']:,} tokens).")
+        print(f"\n[3/4] Flushed binary streams: train.bin ({stats['train_tokens']:,} tokens), validation.bin ({stats['val_tokens']:,} tokens).")
+        if stats.get("test_tokens", 0) > 0:
+            print(f"      test.bin ({stats['test_tokens']:,} tokens).")
         print("\n[4/4] Computing SHA-256 Checksums & Generating metadata.json...")
         sys.stdout.flush()
 
@@ -227,6 +346,8 @@ def main(args_list: List[str] = None) -> int:
     print(f"Generated Dataset Artifacts in '{args.output}':")
     print(f"  - {os.path.join(args.output, 'train.bin')}")
     print(f"  - {os.path.join(args.output, 'validation.bin')}")
+    if os.path.exists(os.path.join(args.output, 'test.bin')):
+        print(f"  - {os.path.join(args.output, 'test.bin')}")
     print(f"  - {os.path.join(args.output, 'metadata.json')}")
 
     if args.stats or args.verbose:
