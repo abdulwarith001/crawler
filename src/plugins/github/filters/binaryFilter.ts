@@ -35,15 +35,11 @@ export class BinaryFilter implements FileFilter {
   }
 
   /**
-   * Checks file content buffer for null bytes (binary indicator).
-   * Useful for post-read validation.
+   * Checks file content buffer for null bytes (binary indicator) using native C++ buffer search.
    */
   public static hasNullBytes(buffer: Buffer, checkBytes: number = 8192): boolean {
     const limit = Math.min(buffer.length, checkBytes);
-    for (let i = 0; i < limit; i++) {
-      if (buffer[i] === 0) return true;
-    }
-    return false;
+    return buffer.subarray(0, limit).includes(0);
   }
 
   private isBinaryByExtension(filePath: string): boolean {

@@ -113,13 +113,18 @@ export class GitHubCollector {
           }
 
           if (result.dataset) {
-            datasets.push(result.dataset);
             totalFilesProcessed += result.downloadedFileCount;
             totalFilesSkipped += result.skippedFileCount;
 
             await this.saveSingleDataset(result.dataset, log);
             collectionLogger.repositoryWriting(repoName, result.dataset.files.length);
             log(`Finished repository: ${repoName} (Downloaded ${result.downloadedFileCount} files, Skipped ${result.skippedFileCount} files). [${repoProgress}]`);
+
+            // Retain dataset metadata without keeping heavy file array in heap memory
+            datasets.push({
+              ...result.dataset,
+              files: [],
+            });
 
             if (this.config.cleanupRepositoryAfterProcessing && result.localPath) {
               collectionLogger.repositoryCleaning(repoName);

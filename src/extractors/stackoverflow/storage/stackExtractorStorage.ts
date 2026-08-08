@@ -8,7 +8,7 @@ import { ExtractedStackDataset, ExtractedStackDatasetSchema } from '../types/ind
 /**
  * StackExtractorStorage Subsystem:
  * Manages scanning raw Stack Overflow datasets from output/stackoverflow/ and saving validated extracted JSON
- * records to output/extracted/stackoverflow/{question_id}.json.
+ * records to output/extracted/stackoverflow/{cleanSlug}.jsonl.
  */
 export class StackExtractorStorage {
   private readonly inputDir: string;
@@ -134,12 +134,13 @@ export class StackExtractorStorage {
 
   /**
    * Reads previously extracted Question IDs from disk for StackOverflow resume support.
+   * Scans tag-isolated JSONL dataset file.
    */
   public async loadExtractedQuestionIds(tagSlug: string): Promise<Set<number>> {
     const extractedIds = new Set<number>();
     const cleanSlug = tagSlug.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
 
-    // 1. Read Question IDs from tag JSONL file if it exists
+    // Read Question IDs from tag-isolated JSONL file if it exists
     const jsonlPath = path.join(this.outputDir, `${cleanSlug}.jsonl`);
     try {
       const fileStream = fsSync.createReadStream(jsonlPath, { encoding: 'utf-8' });
@@ -153,19 +154,6 @@ export class StackExtractorStorage {
               extractedIds.add(Number(parsed.question.id));
             }
           } catch {}
-        }
-      }
-    } catch {}
-
-    // 2. Read Question IDs from individual .json files from previous runs
-    try {
-      const files = await fs.readdir(this.outputDir);
-      const jsonFiles = files.filter((f) => f.endsWith('.json'));
-
-      for (const f of jsonFiles) {
-        const id = parseInt(f.replace('.json', ''), 10);
-        if (!isNaN(id)) {
-          extractedIds.add(id);
         }
       }
     } catch {}

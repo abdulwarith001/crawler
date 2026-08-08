@@ -12,7 +12,7 @@ import { ScannedFile } from '../scanner/repositoryScanner.js';
  * expected by downstream pipeline stages (extractors, transformers).
  *
  * - Detects encoding (UTF-8 vs binary)
- * - Normalizes line endings (\r\n → \n)
+ * - Normalizes line endings (\r\n → \n) in a single-pass regex
  * - Attaches language metadata via LanguageDetector
  * - Concurrent reading with configurable parallelism
  */
@@ -77,7 +77,7 @@ export class DiskFileReader {
       return null;
     }
 
-    // Decode as UTF-8 and normalize line endings
+    // Decode as UTF-8 and normalize line endings in a single-pass regex
     let content = buffer.toString('utf-8');
     content = this.normalizeLineEndings(content);
 
@@ -92,9 +92,9 @@ export class DiskFileReader {
   }
 
   /**
-   * Normalizes line endings to Unix-style (\n).
+   * Normalizes line endings to Unix-style (\n) in a single regex pass.
    */
   private normalizeLineEndings(content: string): string {
-    return content.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    return content.replace(/\r\n?/g, '\n');
   }
 }
