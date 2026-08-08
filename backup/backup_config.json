@@ -8,63 +8,63 @@
       ]
     },
     "extracted": {
-      "enabled": true,
+      "enabled": false,
       "description": "Structured JSONL records from extraction workers",
       "paths": [
         "output/extracted"
       ]
     },
     "transformed": {
-      "enabled": true,
+      "enabled": false,
       "description": "LLM-ready instruction documents from transformers",
       "paths": [
         "output/transformed"
       ]
     },
     "validated": {
-      "enabled": true,
+      "enabled": false,
       "description": "Quality-gated validated records",
       "paths": [
         "output/validated"
       ]
     },
     "deduped": {
-      "enabled": true,
+      "enabled": false,
       "description": "Deduplicated records after SimHash/MinHash filtering",
       "paths": [
         "output/deduped"
       ]
     },
     "corpus": {
-      "enabled": true,
+      "enabled": false,
       "description": "Final merged corpus training file",
       "paths": [
         "output/corpus"
       ]
     },
     "datasets": {
-      "enabled": true,
+      "enabled": false,
       "description": "Split JSONL and TXT datasets (train, validation, test)",
       "paths": [
         "output/datasets"
       ]
     },
     "binary_data": {
-      "enabled": true,
+      "enabled": false,
       "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin, test.bin)",
       "paths": [
         "data"
       ]
     },
     "checkpoints": {
-      "enabled": true,
+      "enabled": false,
       "description": "PyTorch training checkpoints and optimizer states",
       "paths": [
         "checkpoints"
       ]
     },
     "models": {
-      "enabled": true,
+      "enabled": false,
       "description": "Trained model weights and tokenizer files",
       "paths": [
         "models"
@@ -78,7 +78,7 @@
       ]
     },
     "config": {
-      "enabled": true,
+      "enabled": false,
       "description": "Pipeline configuration files",
       "paths": [
         "config"
