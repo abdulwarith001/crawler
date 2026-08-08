@@ -14,10 +14,20 @@ export class JSONLWriter {
     this.outputDir = config.outputDir;
   }
 
+  private getTargetSubDir(): string {
+    return this.outputDir.endsWith('wikipedia')
+      ? this.outputDir
+      : path.join(this.outputDir, 'wikipedia');
+  }
+
   public async listExtractedDatasets(): Promise<string[]> {
     try {
       const files = await fs.readdir(this.inputDir);
-      return files.filter((f) => f.endsWith('.json') || f.endsWith('.jsonl')).sort();
+      const jsonlFiles = files.filter((f) => f.endsWith('.jsonl'));
+      if (jsonlFiles.length > 0) {
+        return jsonlFiles.sort();
+      }
+      return files.filter((f) => f.endsWith('.json')).sort();
     } catch {
       return [];
     }
@@ -29,7 +39,15 @@ export class JSONLWriter {
       const content = await fs.readFile(filePath, 'utf-8');
       if (filename.endsWith('.jsonl')) {
         const lines = content.split('\n').filter((l) => l.trim().length > 0);
-        return lines.map((l) => JSON.parse(l));
+        const parsedItems: any[] = [];
+        for (const line of lines) {
+          try {
+            parsedItems.push(JSON.parse(line));
+          } catch {
+            // Ignore incomplete lines
+          }
+        }
+        return parsedItems.length > 0 ? parsedItems : null;
       }
       return JSON.parse(content);
     } catch {
@@ -39,7 +57,7 @@ export class JSONLWriter {
 
   public async isDatasetTransformed(filename: string): Promise<boolean> {
     const cleanSlug = filename.replace(/\.(json|jsonl)$/i, '').replace(/^wiki[-_]?/i, '').replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
-    const subDir = path.join(this.outputDir, 'wikipedia');
+    const subDir = this.getTargetSubDir();
     const targetPath = path.join(subDir, `${cleanSlug}.jsonl`);
 
     try {
@@ -109,11 +127,10 @@ export class JSONLWriter {
       }
     }
 
-    // For standard .json files
     const rawData = await this.readExtractedDataset(filename);
     if (!rawData) return 0;
 
-    const items = Array.isArray(rawData) ? rawData : Array.isArray(rawData.pages) ? rawData.pages : [rawData];
+    const items = Array.isArray(rawData) ? rawData : [rawData];
     for (let i = 0; i < items.length; i += batchSize) {
       const chunk = items.slice(i, i + batchSize);
       await onBatch(chunk);
@@ -124,7 +141,7 @@ export class JSONLWriter {
   }
 
   public async writeDocumentJSONL(document: TransformedWikiDoc): Promise<string> {
-    const topicSlug = (document.title || document.id || 'operating_system').replace(/^wiki[-_]?/i, '').replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+    const topicSlug = (document.id || 'wiki').replace(/^wiki[-_]?/i, '').replace(/[^a-zA-Z0-9_-]/g, '_');
     const writtenPath = path.join(this.outputDir, `${topicSlug}.jsonl`);
     await fs.mkdir(path.dirname(writtenPath), { recursive: true });
     const validated = TransformedWikiDocSchema.parse(document);
@@ -141,7 +158,7 @@ export class JSONLWriter {
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .toLowerCase();
 
-    const subDir = path.join(this.outputDir, 'wikipedia');
+    const subDir = this.getTargetSubDir();
     await fs.mkdir(subDir, { recursive: true });
     const domainFilePath = path.join(subDir, `${cleanSlug}.jsonl`);
 
@@ -158,7 +175,12 @@ export class JSONLWriter {
     }
 
     const payload = validatedLines.join('\n') + '\n';
-    domainStream.write(payload);
+    await new Promise<void>((resolve, reject) => {
+      domainStream!.write(payload, (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
 
     return [domainFilePath];
   }
