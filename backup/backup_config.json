@@ -4,10 +4,7 @@
       "enabled": true,
       "description": "Raw collected data from all sources",
       "paths": [
-        "output/stackoverflow",
-        "output/wikipedia",
-        "output/documentation",
-        "output/github"
+        "output/raw"
       ]
     },
     "extracted": {
