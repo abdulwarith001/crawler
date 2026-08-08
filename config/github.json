@@ -39,24 +39,37 @@
     "eslint/eslint",
     "prettier/prettier"
   ],
+
   "githubToken": "",
+
   "concurrency": 10,
-  "maxFileSizeBytes": 5242880,
+
+  "maxFileSizeBytes": 2097152,
+
   "requestTimeoutMs": 60000,
+
   "retryCount": 3,
+
   "outputDir": "output/raw/github",
 
   "downloadStrategy": "git",
+
   "cloneDepth": 1,
+
   "updateRepositories": true,
+
   "forceRefresh": false,
+
   "cleanupRepositoryAfterProcessing": true,
 
   "parallelDownloads": 3,
+
   "parallelReaders": 10,
+
   "parallelScanners": 5,
 
   "respectGitIgnore": true,
+
   "skipBinaryFiles": true,
 
   "ignoredDirectories": [
@@ -66,6 +79,7 @@
     ".husky",
     ".vscode",
     ".idea",
+    ".devcontainer",
 
     "node_modules",
     "vendor",
@@ -103,6 +117,9 @@
     ".nyc_output",
     ".cache",
 
+    "docs",
+    "doc",
+
     "assets",
     "images",
     "icons",
@@ -113,20 +130,90 @@
   ],
 
   "ignoredExtensions": [
-    "png", "jpg", "jpeg", "gif", "svg", "ico", "webp", "bmp", "tiff", "tif",
-    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
-    "zip", "tar", "gz", "bz2", "xz", "rar", "7z", "lz4", "zst",
-    "exe", "dll", "so", "dylib", "a", "o", "obj", "lib",
-    "class", "jar", "war", "ear",
-    "pyc", "pyo", "pyd", "whl",
-    "ttf", "woff", "woff2", "eot", "otf",
-    "mp4", "mov", "avi", "mkv", "flv", "wmv", "webm",
-    "mp3", "wav", "flac", "aac", "ogg", "wma",
-    "db", "sqlite", "sqlite3",
-    "bin", "dat", "img", "iso", "dmg",
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "svg",
+    "ico",
+    "webp",
+    "bmp",
+    "tiff",
+    "tif",
+
+    "pdf",
+    "doc",
+    "docx",
+    "xls",
+    "xlsx",
+    "ppt",
+    "pptx",
+
+    "zip",
+    "tar",
+    "gz",
+    "bz2",
+    "xz",
+    "rar",
+    "7z",
+    "lz4",
+    "zst",
+
+    "exe",
+    "dll",
+    "so",
+    "dylib",
+    "a",
+    "o",
+    "obj",
+    "lib",
+
+    "class",
+    "jar",
+    "war",
+    "ear",
+
+    "pyc",
+    "pyo",
+    "pyd",
+    "whl",
+
+    "ttf",
+    "woff",
+    "woff2",
+    "eot",
+    "otf",
+
+    "mp4",
+    "mov",
+    "avi",
+    "mkv",
+    "flv",
+    "wmv",
+    "webm",
+
+    "mp3",
+    "wav",
+    "flac",
+    "aac",
+    "ogg",
+    "wma",
+
+    "db",
+    "sqlite",
+    "sqlite3",
+
+    "bin",
+    "dat",
+    "img",
+    "iso",
+    "dmg",
+
     "lock",
-    "min.js", "min.css",
+    "min.js",
+    "min.css",
     "map",
+
     "DS_Store",
     "pbxproj",
     "patch",
@@ -134,18 +221,19 @@
   ],
 
   "excludedGlobs": [
-    "**/test/**",
-    "**/tests/**",
-    "**/__tests__/**",
-    "**/spec/**",
-    "**/*.test.*",
-    "**/*.spec.*",
     "**/generated/**",
-    "**/Pods/**",
+    "**/testdata/**",
+    "**/fixtures/**",
+    "**/__fixtures__/**",
+    "**/__snapshots__/**",
+    "**/__mocks__/**",
+
+    "**/*.d.ts",
     "**/*.pb.go",
     "**/*.pb.cc",
     "**/*.generated.*",
     "**/*.min.*",
+
     "**/package-lock.json",
     "**/yarn.lock",
     "**/pnpm-lock.yaml",
@@ -155,15 +243,13 @@
     "**/Pipfile.lock",
     "**/Gemfile.lock",
     "**/composer.lock",
+
     "**/*.snap",
+
     "**/CHANGELOG*",
     "**/LICENSE*",
     "**/CONTRIBUTORS*"
   ],
 
-  "excludedRegex": [
-    "\\.(test|spec|e2e|integration)\\.(ts|js|tsx|jsx|py|go|rs|java)$",
-    "_test\\.go$",
-    "test_.*\\.py$"
-  ]
+  "excludedRegex": []
 }
