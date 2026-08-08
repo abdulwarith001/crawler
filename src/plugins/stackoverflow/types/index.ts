@@ -75,7 +75,8 @@ export type StackQuestion = z.infer<typeof StackQuestionSchema>;
 export const RawTagDatasetSchema = z.object({
   tag: z.string().min(1),
   totalQuestions: z.number().int().nonnegative(),
-  collectedAt: z.string(),
+  collectedAt: z.string().optional(),
+  fetchedAt: z.string().optional(),
   questions: z.array(StackQuestionSchema),
 });
 

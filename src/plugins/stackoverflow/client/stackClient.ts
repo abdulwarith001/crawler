@@ -4,6 +4,7 @@ import https from 'node:https';
 import { StackOverflowConfig } from '../config/stackConfig.js';
 import { StackQuestion } from '../types/index.js';
 import { FetchQuestionsResponse, IStackClient } from './stackClientInterface.js';
+import { QuestionFilter } from '../filters/questionFilter.js';
 
 export class StackClientError extends Error {
   constructor(message: string, public readonly statusCode?: number) {
@@ -66,10 +67,6 @@ export class StackClient implements IStackClient {
       filter: this.defaultFilter,
     };
 
-    if (minScore !== undefined && minScore > 0) {
-      params.min = minScore;
-    }
-
     if (acceptedAnswersOnly) {
       params.accepted = 'True';
     }
@@ -84,7 +81,7 @@ export class StackClient implements IStackClient {
         const response = await this.client.get('/questions', { params });
         const data = response.data;
 
-        const items: StackQuestion[] = (data.items || []).map((q: any) => ({
+        const rawItems: StackQuestion[] = (data.items || []).map((q: any) => ({
           question_id: q.question_id,
           title: q.title || '',
           body: q.body || '',
@@ -123,7 +120,10 @@ export class StackClient implements IStackClient {
           link: q.link || `https://stackoverflow.com/questions/${q.question_id}`,
         }));
 
-        // Handle Stack Exchange API backoff signal automatically
+        const items = rawItems.filter((q) =>
+          QuestionFilter.isValid(q, { minScore, acceptedAnswersOnly })
+        );
+
         if (data.backoff && typeof data.backoff === 'number') {
           await new Promise((res) => setTimeout(res, data.backoff * 1000));
         }
@@ -142,7 +142,6 @@ export class StackClient implements IStackClient {
           const msg = err.response?.data?.error_message || err.message || 'Unknown network error';
           throw new StackClientError(`Failed to fetch questions for tag "${tag}": ${msg}`, status);
         }
-        // Exponential backoff retry
         await new Promise((res) => setTimeout(res, Math.pow(2, attempt) * 200));
       }
     }

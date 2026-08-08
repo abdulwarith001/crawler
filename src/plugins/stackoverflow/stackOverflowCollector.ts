@@ -6,6 +6,7 @@ import { FsTagCache } from './cache/fsTagCache.js';
 import { ITagCache } from './cache/cacheInterface.js';
 import { StackStorage } from './storage/stackStorage.js';
 import { RawTagDataset, StackQuestion } from './types/index.js';
+import { QuestionFilter } from './filters/questionFilter.js';
 
 export type StackProgressCallback = (message: string) => void;
 
@@ -14,6 +15,7 @@ export type StackProgressCallback = (message: string) => void;
  * Executes tag collection across input Stack Overflow tags.
  * Responsibilities:
  * - Paginate questions, accepted answers, all answers, comments, and metadata.
+ * - Enforce strict minScore and acceptedAnswersOnly filters before persisting.
  * - Log API quota remaining and enforce rate limiting request delay.
  * - Persist tag pagination checkpoints for crash recovery.
  * - Save dataset output to output/stackoverflow/{tag}.json matching exact required log formatting.
@@ -66,7 +68,6 @@ export class StackOverflowCollector {
         await cache.clearCheckpoint(tag);
       }
 
-      // Check for existing tag checkpoint
       const checkpoint = !config.fresh && (await cache.getCheckpoint(tag));
       if (checkpoint) {
         page = checkpoint.currentPage;
@@ -95,24 +96,32 @@ export class StackOverflowCollector {
 
           const pageQuestions: StackQuestion[] = [];
           for (const question of response.items) {
-            if (collectedQuestions.length < config.maxQuestions) {
-              pageQuestions.push(question);
-              collectedQuestions.push(question);
+            if (
+              QuestionFilter.isValid(question, {
+                minScore: config.minScore,
+                acceptedAnswersOnly: config.acceptedAnswersOnly,
+              })
+            ) {
+              if (collectedQuestions.length < config.maxQuestions) {
+                pageQuestions.push(question);
+                collectedQuestions.push(question);
+              }
             }
           }
 
+          page++;
+          hasMore = response.has_more;
+
           if (pageQuestions.length > 0) {
-            await storage.appendQuestions(tag, pageQuestions);
+            log(
+              `  [${tag}] Page ${page - 1}: Collected ${pageQuestions.length} valid questions (Total: ${collectedQuestions.length}/${config.maxQuestions}, Quota: ${response.quota_remaining}/${response.quota_max})`
+            );
+          } else {
+            log(
+              `  [${tag}] Page ${page - 1}: 0 valid questions passed filter (Quota: ${response.quota_remaining}/${response.quota_max})`
+            );
           }
 
-          log(
-            `  [Tag: ${tag} | Page ${page} | Questions ${collectedQuestions.length}/${config.maxQuestions}] (Quota: ${response.quota_remaining}/${response.quota_max})`
-          );
-
-          hasMore = response.has_more;
-          page++;
-
-          // Save progress checkpoint
           await cache.saveCheckpoint({
             tag,
             currentPage: page,
@@ -121,33 +130,36 @@ export class StackOverflowCollector {
             updatedAt: new Date().toISOString(),
           });
 
-          // Respect rate-limiting delay between page requests
           if (config.requestDelayMs > 0 && hasMore && collectedQuestions.length < config.maxQuestions) {
             await new Promise((res) => setTimeout(res, config.requestDelayMs));
           }
         }
-      } catch (err: any) {
-        log(`⚠️ Notice: Tag "${tag}" collection stopped (${err.message || String(err)}).`);
-      }
 
-      // Finalize tag dataset output file from streamed questions
-      if (collectedQuestions.length > 0) {
-        const savedPath = await storage.saveStreamedDataset(tag, collectedQuestions);
-        await cache.clearCheckpoint(tag);
-
-        const dataset: RawTagDataset = {
+        const now = new Date().toISOString();
+        const rawDataset: RawTagDataset = {
           tag,
+          collectedAt: now,
+          fetchedAt: now,
           totalQuestions: collectedQuestions.length,
-          collectedAt: new Date().toISOString(),
           questions: collectedQuestions,
         };
 
-        datasets.push(dataset);
+        const targetFile = await storage.saveDataset(rawDataset);
+        datasets.push(rawDataset);
 
-        log(`Collected:\n${collectedQuestions.length.toLocaleString()} questions\n`);
-        log(`Saved:\n${savedPath}\n`);
+        log(`Collected:\n${collectedQuestions.length} questions\n`);
+        log(`Saved:\n${targetFile}\n`);
+      } catch (err: any) {
+        log(`❌ Error collecting tag "${tag}": ${err.message}`);
       }
     }
+
+    log(`========================================`);
+    log(`  Stack Overflow Collection Summary`);
+    log(`========================================`);
+    log(`  Tags Processed : ${config.tags.length}`);
+    log(`  Total Questions: ${datasets.reduce((acc, d) => acc + d.totalQuestions, 0)}`);
+    log(`========================================\n`);
 
     return datasets;
   }

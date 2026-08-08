@@ -38,27 +38,23 @@ export class GitHubExtractorWorkerPool {
 
     if (!this.isTestEnv) {
       const isTs = __filename.endsWith('.ts');
-      
-      let workerPath = path.resolve(__dirname, '../githubExtractorWorker.js');
-      let execArgv: string[] | undefined = undefined;
+
+      let workerPath: string;
+      let workerData: { workerPath: string } | undefined = undefined;
 
       const distWorkerPath = path.resolve(__dirname.replace(/\/src\//, '/dist/'), '../githubExtractorWorker.js');
-      if (fs.existsSync(distWorkerPath)) {
+
+      if (!isTs && fs.existsSync(distWorkerPath)) {
         workerPath = distWorkerPath;
-      } else if (isTs) {
-        workerPath = path.resolve(__dirname, '../githubExtractorWorker.ts');
-        let tsxUrl = 'tsx';
-        try {
-          tsxUrl = import.meta.resolve('tsx');
-        } catch {
-          tsxUrl = 'tsx';
-        }
-        execArgv = ['--no-warnings', '--import', tsxUrl];
+      } else {
+        const targetWorkerPath = path.resolve(__dirname, '../githubExtractorWorker.ts');
+        workerPath = path.resolve(__dirname, './githubWorkerBootstrap.js');
+        workerData = { workerPath: targetWorkerPath };
       }
 
       for (let i = 0; i < this.maxWorkers; i++) {
         const worker = new Worker(workerPath, {
-          execArgv,
+          workerData,
           resourceLimits: {
             maxOldGenerationSizeMb: 1024,
           },

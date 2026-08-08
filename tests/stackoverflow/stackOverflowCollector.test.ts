@@ -22,7 +22,17 @@ describe('StackOverflowCollector Master Orchestrator', () => {
               view_count: 100,
               is_answered: true,
               creation_date: 1600000000,
-              answers: [],
+              answers: [
+                {
+                  answer_id: 200,
+                  question_id: 100,
+                  is_accepted: true,
+                  score: 5,
+                  creation_date: 1600000100,
+                  body: '<p>Accepted Answer</p>',
+                  comments: [],
+                },
+              ],
               comments: [],
               link: `https://stackoverflow.com/questions/100`,
             },
