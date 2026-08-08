@@ -58,7 +58,7 @@
 
   "updateRepositories": true,
 
-  "forceRefresh": false,
+  "forceRefresh": true,
 
   "cleanupRepositoryAfterProcessing": true,
 
