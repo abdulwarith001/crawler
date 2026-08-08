@@ -1,4 +1,5 @@
 import os from 'node:os';
+import fs from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,14 +52,23 @@ export class DocExtractorWorkerPool {
 
     if (!this.isTestEnv) {
       const isTs = __filename.endsWith('.ts');
-      const workerExt = isTs ? '.ts' : '.js';
-      const workerPath = path.resolve(__dirname, `../docExtractorWorker${workerExt}`);
+      
+      let workerPath = path.resolve(__dirname, '../docExtractorWorker.js');
+      let execArgv: string[] | undefined = undefined;
 
-      const execArgv = isTs
-        ? process.execArgv.length > 0
-          ? process.execArgv
-          : ['--no-warnings', '--import', 'tsx']
-        : undefined;
+      const distWorkerPath = path.resolve(__dirname.replace(/\/src\//, '/dist/'), '../docExtractorWorker.js');
+      if (fs.existsSync(distWorkerPath)) {
+        workerPath = distWorkerPath;
+      } else if (isTs) {
+        workerPath = path.resolve(__dirname, '../docExtractorWorker.ts');
+        let tsxUrl = 'tsx';
+        try {
+          tsxUrl = import.meta.resolve('tsx');
+        } catch {
+          tsxUrl = 'tsx';
+        }
+        execArgv = ['--no-warnings', '--import', tsxUrl];
+      }
 
       for (let i = 0; i < this.maxWorkers; i++) {
         const worker = new Worker(workerPath, {

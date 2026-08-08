@@ -1,4 +1,5 @@
 import os from 'node:os';
+import fs from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,18 +38,23 @@ export class WikiExtractorWorkerPool {
 
     if (!this.isTestEnv) {
       const isTs = __filename.endsWith('.ts');
-      const workerExt = isTs ? '.ts' : '.js';
-      const workerPath = path.resolve(__dirname, `../wikiExtractorWorker${workerExt}`);
 
-      const execArgv = isTs
-        ? process.execArgv.length > 0
-          ? process.execArgv
-          : ['--no-warnings', '--import', 'tsx']
-        : undefined;
+      let workerPath: string;
+      let workerData: { workerPath: string } | undefined = undefined;
+
+      const distWorkerPath = path.resolve(__dirname.replace(/\/src\//, '/dist/'), '../wikiExtractorWorker.js');
+
+      if (!isTs && fs.existsSync(distWorkerPath)) {
+        workerPath = distWorkerPath;
+      } else {
+        const targetWorkerPath = path.resolve(__dirname, '../wikiExtractorWorker.ts');
+        workerPath = path.resolve(__dirname, './wikiWorkerBootstrap.js');
+        workerData = { workerPath: targetWorkerPath };
+      }
 
       for (let i = 0; i < this.maxWorkers; i++) {
         const worker = new Worker(workerPath, {
-          execArgv,
+          workerData,
           resourceLimits: {
             maxOldGenerationSizeMb: 1024,
           },
