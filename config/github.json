@@ -41,7 +41,7 @@
   ],
   "githubToken": "",
   "concurrency": 10,
-  "maxFileSizeBytes": 1048576,
+  "maxFileSizeBytes": 5242880,
   "requestTimeoutMs": 60000,
   "retryCount": 3,
   "outputDir": "output/raw/github",
@@ -49,10 +49,10 @@
   "downloadStrategy": "git",
   "cloneDepth": 1,
   "updateRepositories": true,
-  "forceRefresh": true,
+  "forceRefresh": false,
   "cleanupRepositoryAfterProcessing": true,
 
-  "parallelDownloads": 2,
+  "parallelDownloads": 3,
   "parallelReaders": 10,
   "parallelScanners": 5,
 
@@ -61,13 +61,11 @@
 
   "ignoredDirectories": [
     ".git",
-    ".github",
     ".gitlab",
     ".circleci",
     ".husky",
     ".vscode",
     ".idea",
-    ".devcontainer",
 
     "node_modules",
     "vendor",
@@ -104,23 +102,6 @@
     "coverage",
     ".nyc_output",
     ".cache",
-
-    "testdata",
-    "fixtures",
-    "__fixtures__",
-    "__snapshots__",
-    "__mocks__",
-
-    ".gradle",
-    ".mvn",
-    ".cargo",
-
-    "docs",
-    "doc",
-    "examples",
-    "samples",
-    "benchmarks",
-    "perf",
 
     "assets",
     "images",
@@ -159,9 +140,7 @@
     "**/spec/**",
     "**/*.test.*",
     "**/*.spec.*",
-    "**/*.d.ts",
     "**/generated/**",
-    "**/proto/**",
     "**/Pods/**",
     "**/*.pb.go",
     "**/*.pb.cc",
