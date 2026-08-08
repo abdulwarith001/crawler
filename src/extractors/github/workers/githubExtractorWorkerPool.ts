@@ -40,9 +40,11 @@ export class GitHubExtractorWorkerPool {
       const workerExt = isTs ? '.ts' : '.js';
       const workerPath = path.resolve(__dirname, `../githubExtractorWorker${workerExt}`);
 
+      const execArgv = isTs ? (process.execArgv.length > 0 ? process.execArgv : ['--no-warnings', '--import', 'tsx']) : undefined;
+
       for (let i = 0; i < this.maxWorkers; i++) {
         const worker = new Worker(workerPath, {
-          execArgv: isTs ? ['--no-warnings', '--import', 'tsx'] : undefined,
+          execArgv,
           resourceLimits: {
             maxOldGenerationSizeMb: 1024,
           },
