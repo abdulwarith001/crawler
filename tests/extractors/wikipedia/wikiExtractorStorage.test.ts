@@ -66,7 +66,7 @@ describe('WikiExtractorStorage Subsystem', () => {
       },
     };
 
-    const savedPath = await storage.saveExtractedDataset(datasetData);
-    expect(savedPath).toBe(path.join(testOutputDir, 'typescript_programming_language.json'));
+    const savedPath = await storage.saveExtractedDataset(datasetData, 'typescript_programming_language');
+    expect(savedPath).toBe(path.join(testOutputDir, 'typescript_programming_language.jsonl'));
   });
 });

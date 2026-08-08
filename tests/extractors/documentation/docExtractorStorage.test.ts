@@ -62,6 +62,6 @@ describe('DocExtractorStorage Subsystem', () => {
     };
 
     const savedPath = await storage.saveExtractedDataset(datasetData, 'nextjs_getting_started');
-    expect(savedPath).toBe(path.join(testOutputDir, 'nextjs_getting_started.json'));
+    expect(savedPath).toBe(path.join(testOutputDir, 'nextjs_getting_started.jsonl'));
   });
 });

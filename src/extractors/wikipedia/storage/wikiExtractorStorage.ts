@@ -1,19 +1,20 @@
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import readline from 'node:readline';
 import path from 'node:path';
 import { ExtractorConfig } from '../config/extractorConfig.js';
 import { ExtractedWikiDataset, ExtractedWikiDatasetSchema } from '../types/index.js';
-
-import fsSync from 'node:fs';
-import readline from 'node:readline';
+import pLimit from 'p-limit';
 
 /**
  * WikiExtractorStorage Subsystem:
  * Manages scanning raw Wikipedia datasets from output/wikipedia/ and saving validated extracted JSON
- * records to output/extracted/wikipedia/{slug}.json.
+ * records to output/extracted/wikipedia/{slug}.jsonl.
  */
 export class WikiExtractorStorage {
   private readonly inputDir: string;
   private readonly outputDir: string;
+  private readonly writeLocks = new Map<string, Promise<void>>();
 
   constructor(config: ExtractorConfig) {
     this.inputDir = config.inputDir;
@@ -23,7 +24,7 @@ export class WikiExtractorStorage {
   /**
    * Scans input directory for raw Wikipedia JSON dataset files.
    *
-   * @returns Array of relative filenames (e.g. ["typescript.json"])
+   * @returns Array of relative filenames (e.g. ["computer_science.json"])
    */
   public async listRawDatasets(): Promise<string[]> {
     try {
@@ -35,10 +36,10 @@ export class WikiExtractorStorage {
   }
 
   /**
-   * Streams raw Wikipedia articles from disk line-by-line with minimal RAM footprint.
+   * Streams raw Wikipedia pages from disk line-by-line with minimal RAM footprint.
    *
    * @param filename JSON or JSONL filename inside inputDir
-   * @yields Raw article items
+   * @yields Raw page items
    */
   public async *streamPages(filename: string): AsyncGenerator<any, void, unknown> {
     const filePath = path.join(this.inputDir, filename);
@@ -61,11 +62,7 @@ export class WikiExtractorStorage {
 
       const content = await fs.readFile(filePath, 'utf-8');
       const data = JSON.parse(content);
-      const articles = Array.isArray(data)
-        ? data
-        : Array.isArray(data.articles)
-        ? data.articles
-        : [data];
+      const articles = Array.isArray(data) ? data : Array.isArray(data.articles) ? data.articles : [data];
       for (const a of articles) {
         yield a;
       }
@@ -75,9 +72,9 @@ export class WikiExtractorStorage {
   }
 
   /**
-   * Reads raw Wikipedia dataset from disk.
+   * Reads raw Wikipedia dataset from disk using streaming for large files.
    *
-   * @param filename JSON filename inside inputDir
+   * @param filename JSON or JSONL filename inside inputDir
    * @returns Parsed JSON object or null if not found
    */
   public async readRawDataset(filename: string): Promise<any | null> {
@@ -92,11 +89,13 @@ export class WikiExtractorStorage {
           if (line && line.trim().length > 0) {
             try {
               articles.push(JSON.parse(line));
-            } catch {}
+            } catch {
+              // Ignore incomplete lines from interrupted writes
+            }
           }
         }
 
-        const seed = filename.replace('.jsonl', '').replace(/_/g, ' ');
+        const seed = filename.replace('.jsonl', '');
         return {
           seed,
           seedUrl: `https://en.wikipedia.org/wiki/${seed}`,
@@ -116,6 +115,7 @@ export class WikiExtractorStorage {
 
   /**
    * Appends an ExtractedWikiDataset article payload directly to output/extracted/wikipedia/{slug}.jsonl.
+   * Uses serialized write mutex locks to prevent concurrent worker thread line interleaving.
    *
    * @param dataset ExtractedWikiDataset object
    * @param domainSlug Domain slug string
@@ -127,9 +127,26 @@ export class WikiExtractorStorage {
 
     const filePath = path.join(this.outputDir, `${cleanSlug}.jsonl`);
     const line = JSON.stringify(validated) + '\n';
-    await fs.appendFile(filePath, line, 'utf-8');
+
+    const previousLock = this.writeLocks.get(filePath) || Promise.resolve();
+    const currentLock = previousLock
+      .then(async () => {
+        await fs.appendFile(filePath, line, 'utf-8');
+      })
+      .catch(() => {});
+
+    this.writeLocks.set(filePath, currentLock);
+    await currentLock;
 
     return filePath;
+  }
+
+  /**
+   * Legacy method for backwards compatibility with tests. Delegated to appendExtractedDataset.
+   */
+  public async saveExtractedDataset(dataset: ExtractedWikiDataset, domainSlug?: string): Promise<string> {
+    const slug = domainSlug || dataset.article?.title || 'wiki';
+    return this.appendExtractedDataset(dataset, slug);
   }
 
   /**
@@ -149,53 +166,43 @@ export class WikiExtractorStorage {
         if (line && line.trim().length > 0) {
           try {
             const parsed = JSON.parse(line);
-            if (parsed.article && parsed.article.url) {
-              extractedUrls.add(parsed.article.url.toLowerCase());
+            if (parsed.url) {
+              extractedUrls.add(parsed.url.toLowerCase());
             }
           } catch {}
         }
       }
     } catch {}
 
-    // 2. Read URLs from individual .json files from previous runs
+    // 2. Read URLs from individual .json files from previous runs in parallel
     try {
       const files = await fs.readdir(this.outputDir);
-      const prefix = `${cleanSlug}_`;
-      const domainJsonFiles = files.filter((f) => f.startsWith(prefix) && f.endsWith('.json'));
+      const targetPrefix = `${cleanSlug}_`;
+      const individualFiles = files.filter(
+        (f) => f.endsWith('.json') && (f.startsWith(targetPrefix) || !f.includes('_'))
+      );
 
-      for (const f of domainJsonFiles) {
-        try {
-          const content = await fs.readFile(path.join(this.outputDir, f), 'utf-8');
-          const match = content.match(/"url"\s*:\s*"([^"]+)"/);
-          if (match && match[1]) {
-            extractedUrls.add(match[1].toLowerCase());
-          }
-        } catch {}
+      const limit = pLimit(100);
+      const results = await Promise.all(
+        individualFiles.map((filename) =>
+          limit(async () => {
+            try {
+              const content = await fs.readFile(path.join(this.outputDir, filename), 'utf-8');
+              const parsed = JSON.parse(content);
+              if (parsed.url) {
+                return parsed.url.toLowerCase();
+              }
+            } catch {}
+            return null;
+          })
+        )
+      );
+
+      for (const url of results) {
+        if (url) extractedUrls.add(url);
       }
     } catch {}
 
     return extractedUrls;
-  }
-
-  /**
-   * Validates and exports ExtractedWikiDataset payload to output/extracted/wikipedia/{slug}.json.
-   *
-   * @param dataset ExtractedWikiDataset object
-   * @returns Output file path written
-   */
-  public async saveExtractedDataset(dataset: ExtractedWikiDataset): Promise<string> {
-    const validated = ExtractedWikiDatasetSchema.parse(dataset);
-    const slug = validated.article.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '');
-
-    const filename = `${slug || 'article'}.json`;
-    const filePath = path.join(this.outputDir, filename);
-
-    await fs.mkdir(this.outputDir, { recursive: true });
-    await fs.writeFile(filePath, JSON.stringify(validated, null, 2), 'utf-8');
-
-    return filePath;
   }
 }

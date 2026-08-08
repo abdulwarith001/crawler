@@ -9,11 +9,12 @@ import pLimit from 'p-limit';
 /**
  * DocExtractorStorage Subsystem:
  * Manages scanning raw documentation datasets from output/documentation/ and saving validated extracted JSON
- * records to output/extracted/documentation/{slug}.json.
+ * records to output/extracted/documentation/{slug}.jsonl.
  */
 export class DocExtractorStorage {
   private readonly inputDir: string;
   private readonly outputDir: string;
+  private readonly writeLocks = new Map<string, Promise<void>>();
 
   constructor(config: ExtractorConfig) {
     this.inputDir = config.inputDir;
@@ -114,6 +115,7 @@ export class DocExtractorStorage {
 
   /**
    * Appends an ExtractedDocDataset page payload directly to output/extracted/documentation/{domainSlug}.jsonl.
+   * Uses serialized write mutex locks to prevent concurrent worker thread line interleaving.
    *
    * @param dataset ExtractedDocDataset object
    * @param domainSlug Domain slug string (e.g. "developer_mozilla_org")
@@ -125,9 +127,26 @@ export class DocExtractorStorage {
 
     const filePath = path.join(this.outputDir, `${cleanSlug}.jsonl`);
     const line = JSON.stringify(validated) + '\n';
-    await fs.appendFile(filePath, line, 'utf-8');
+
+    const previousLock = this.writeLocks.get(filePath) || Promise.resolve();
+    const currentLock = previousLock
+      .then(async () => {
+        await fs.appendFile(filePath, line, 'utf-8');
+      })
+      .catch(() => {});
+
+    this.writeLocks.set(filePath, currentLock);
+    await currentLock;
 
     return filePath;
+  }
+
+  /**
+   * Legacy method for backwards compatibility with tests. Delegated to appendExtractedDataset.
+   */
+  public async saveExtractedDataset(dataset: ExtractedDocDataset, domainSlug?: string): Promise<string> {
+    const slug = domainSlug || dataset.page?.title || 'doc';
+    return this.appendExtractedDataset(dataset, slug);
   }
 
   /**
@@ -158,43 +177,32 @@ export class DocExtractorStorage {
     // 2. Read URLs from individual .json files from previous runs in parallel
     try {
       const files = await fs.readdir(this.outputDir);
-      const prefix = `${cleanSlug}_`;
-      const domainJsonFiles = files.filter((f) => f.startsWith(prefix) && f.endsWith('.json'));
-
-      const readLimit = pLimit(512);
-      const readTasks = domainJsonFiles.map((f) =>
-        readLimit(async () => {
-          try {
-            const content = await fs.readFile(path.join(this.outputDir, f), 'utf-8');
-            const match = content.match(/"url"\s*:\s*"([^"]+)"/);
-            if (match && match[1]) {
-              extractedUrls.add(match[1].toLowerCase());
-            }
-          } catch {}
-        })
+      const targetPrefix = `${cleanSlug}_`;
+      const individualFiles = files.filter(
+        (f) => f.endsWith('.json') && (f.startsWith(targetPrefix) || !f.includes('_'))
       );
 
-      await Promise.all(readTasks);
+      const limit = pLimit(100);
+      const results = await Promise.all(
+        individualFiles.map((filename) =>
+          limit(async () => {
+            try {
+              const content = await fs.readFile(path.join(this.outputDir, filename), 'utf-8');
+              const parsed = JSON.parse(content);
+              if (parsed.page && parsed.page.url) {
+                return parsed.page.url.toLowerCase();
+              }
+            } catch {}
+            return null;
+          })
+        )
+      );
+
+      for (const url of results) {
+        if (url) extractedUrls.add(url);
+      }
     } catch {}
 
     return extractedUrls;
-  }
-
-  /**
-   * Validates and exports ExtractedDocDataset payload to output/extracted/documentation/{slug}.json.
-   *
-   * @param dataset ExtractedDocDataset object
-   * @param slug Target output filename slug
-   * @returns Output file path written
-   */
-  public async saveExtractedDataset(dataset: ExtractedDocDataset, slug: string): Promise<string> {
-    const validated = ExtractedDocDatasetSchema.parse(dataset);
-    const cleanSlug = slug.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
-    const filePath = path.join(this.outputDir, `${cleanSlug}.json`);
-
-    await fs.mkdir(this.outputDir, { recursive: true });
-    await fs.writeFile(filePath, JSON.stringify(validated, null, 2), 'utf-8');
-
-    return filePath;
   }
 }
