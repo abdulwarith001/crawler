@@ -15,6 +15,7 @@ from .training_loop import TrainingLoop
 from .validator import validate_trainer_setup
 
 from .history_manager import TrainingHistoryManager
+from .manifest_generator import ManifestGenerator
 
 __all__ = [
     "GPTTrainer",
@@ -23,6 +24,7 @@ __all__ = [
     "Evaluator",
     "CheckpointManager",
     "TrainingHistoryManager",
+    "ManifestGenerator",
     "MetricsTracker",
     "TrainerLogger",
     "EarlyStopping",

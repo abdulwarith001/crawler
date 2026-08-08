@@ -283,20 +283,20 @@ PYTHONPATH=. python3 train.py --preset tiny --dataset-dir data --checkpoint-dir 
 PYTHONPATH=. python3 train.py --preset small --dataset-dir data --checkpoint-dir checkpoints --epochs 5 --batch-size 16 --context-length 1024 --gradient-accumulation-steps 4 --learning-rate 3e-4
 ```
 
-**Output:** `checkpoints/best_checkpoint.pt`, `checkpoints/latest_checkpoint.pt`
+**Output:** `checkpoints/v1/best_checkpoint_small.pt`, `checkpoints/v1/model_manifest.json`
 
 ### Step 4: Post-Training Test Set Benchmark Evaluation
 
-Evaluates trained checkpoint on `data/test.bin` and outputs `output/test_evaluation_report.json`:
+Evaluates trained checkpoint on `data/test.bin` and updates `checkpoints/v1/model_manifest.json`:
 
 ```bash
 PYTHONPATH=. python3 evaluate.py \
-    --checkpoint checkpoints/best_checkpoint.pt \
+    --checkpoint checkpoints/v1/best_checkpoint_small.pt \
     --tokenizer models/tokenizer \
     --split test
 ```
 
-**Output:** Loss, Perplexity, and `output/test_evaluation_report.json`
+**Output:** Loss, Perplexity, `output/test_evaluation_report.json`, and updated `checkpoints/v1/model_manifest.json`
 
 ### Step 5: Text Generation & Interactive REPL
 
@@ -304,10 +304,10 @@ Runs interactive terminal chat REPL or single prompt inference:
 
 ```bash
 # Interactive REPL mode
-PYTHONPATH=. python3 generate.py --checkpoint checkpoints/best_checkpoint.pt --tokenizer models/tokenizer
+PYTHONPATH=. python3 generate.py --checkpoint checkpoints/v1/best_checkpoint_small.pt --tokenizer models/tokenizer
 
 # Single prompt execution
-PYTHONPATH=. python3 generate.py --checkpoint checkpoints/best_checkpoint.pt --tokenizer models/tokenizer --prompt "Write a TypeScript function to stream JSONL:" --max-new-tokens 100
+PYTHONPATH=. python3 generate.py --checkpoint checkpoints/v1/best_checkpoint_small.pt --tokenizer models/tokenizer --prompt "Write a TypeScript function to stream JSONL:" --max-new-tokens 100
 ```
 
 

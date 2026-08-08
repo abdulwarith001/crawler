@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional, Tuple
 import torch
 import torch.nn as nn
 
+from llm.config.model_config import ModelConfig
 from llm.optimizer.adamw import GPTAdamW
 from llm.scheduler.base_scheduler import BaseScheduler
 from .config import TrainerConfig
@@ -45,6 +46,8 @@ class CheckpointManager:
         epoch: int,
         best_loss: float,
         is_periodic: bool = False,
+        model_config: Optional[ModelConfig] = None,
+        model_version: Optional[str] = None,
     ) -> str:
         """
         Save complete training checkpoint to disk atomically using temporary files.
@@ -84,6 +87,8 @@ class CheckpointManager:
             "scheduler_state_dict": scheduler.state_dict(),
             "rng_states": rng_states,
             "config": config,
+            "model_config": model_config.to_dict() if model_config else None,
+            "model_version": model_version,
         }
 
         # 1. Atomic Save: Save to temporary file then replace target file
@@ -190,4 +195,6 @@ class CheckpointManager:
             "epoch": checkpoint.get("epoch", 0),
             "best_loss": checkpoint.get("best_loss", float("inf")),
             "config": checkpoint.get("config"),
+            "model_config": checkpoint.get("model_config"),
+            "model_version": checkpoint.get("model_version"),
         }

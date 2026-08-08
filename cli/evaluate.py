@@ -256,6 +256,24 @@ def main(args_list: Optional[List[str]] = None) -> int:
     with open(args.output_report, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
 
+    # Update model manifest with test evaluation results if available
+    ckpt_dir = os.path.dirname(os.path.abspath(checkpoint_path))
+    manifest_path = os.path.join(ckpt_dir, "model_manifest.json")
+    if not os.path.exists(manifest_path):
+        manifest_path = os.path.join(ckpt_dir, "manifest", "model_manifest.json")
+    if os.path.exists(manifest_path) and split_name == "test":
+        try:
+            from llm.trainer.manifest_generator import ManifestGenerator
+            mg = ManifestGenerator(output_dir=ckpt_dir)
+            mg.update_test_evaluation(
+                test_loss=float(loss_val),
+                test_perplexity=float(ppl_val),
+                test_token_count=total_tokens,
+                evaluation_duration_seconds=elapsed,
+            )
+        except Exception as e:
+            print(f"[Evaluation] Note: Could not update manifest: {e}")
+
     print_evaluation_report(report)
     return 0
 

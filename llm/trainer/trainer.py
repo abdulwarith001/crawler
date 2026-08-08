@@ -2,6 +2,7 @@
 GPTTrainer orchestrator class conducting complete multi-epoch GPT training runs.
 """
 
+import math
 import os
 from typing import Any, Dict, Optional
 import torch
@@ -22,6 +23,7 @@ from .evaluator import Evaluator
 from .exceptions import InvalidTrainerConfigError
 from .history_manager import TrainingHistoryManager
 from .logger import TrainerLogger
+from .manifest_generator import ManifestGenerator
 from .metrics import MetricsTracker
 from .progress import EarlyStopping
 from .training_loop import TrainingLoop
@@ -44,6 +46,8 @@ class GPTTrainer:
         optimizer: Optional[GPTAdamW] = None,
         scheduler: Optional[BaseScheduler] = None,
         loss_fn: Optional[GPTCrossEntropyLoss] = None,
+        preset_name: Optional[str] = None,
+        dataset_dir: str = "data",
     ) -> None:
         """
         Initialize GPTTrainer.
@@ -57,9 +61,13 @@ class GPTTrainer:
             optimizer: Optional GPTAdamW instance.
             scheduler: Optional BaseScheduler instance.
             loss_fn: Optional GPTCrossEntropyLoss instance.
+            preset_name: Optional preset architecture name for manifest naming.
+            dataset_dir: Path to dataset directory containing metadata.json.
         """
         self.config = config or TrainerConfig()
         self.model_config = model_config or (model.model_config if hasattr(model, "model_config") else get_preset("tiny"))
+        self.preset_name = preset_name
+        self.dataset_dir = dataset_dir
 
         # 1. Set Seed & Target Device
         torch.manual_seed(self.config.seed)
@@ -108,22 +116,44 @@ class GPTTrainer:
             total_training_steps=max(1, total_steps),
         )
 
-        # 5. Instantiate Auxiliary Components
+        # 5. Resolve Version & Output Directory: checkpoints/<version>/
+        base_output_dir = self.config.output_directory
+        if self.config.version:
+            self.model_version = self.config.version if (self.config.version.startswith("v") or self.config.version.startswith("V")) else f"v{self.config.version}"
+        else:
+            next_ver_num = ManifestGenerator.get_next_version(base_output_dir)
+            self.model_version = f"v{next_ver_num}"
+
+        if os.path.basename(os.path.normpath(base_output_dir)).lower() == self.model_version.lower():
+            self.versioned_output_dir = base_output_dir
+        else:
+            self.versioned_output_dir = os.path.join(base_output_dir, self.model_version)
+
+        os.makedirs(self.versioned_output_dir, exist_ok=True)
+        inferred_preset = self.preset_name or ManifestGenerator._infer_preset_name(self.model_config)
+        self.model_name = ManifestGenerator().generate_model_name(inferred_preset, self.model_version)
+
+        # 6. Instantiate Auxiliary Components
         self.training_loop = TrainingLoop(self.config, self.device)
         self.checkpoint_manager = CheckpointManager(
-            self.config.output_directory,
+            self.versioned_output_dir,
             max_to_keep=self.config.max_checkpoints_to_keep,
         )
         self.history_manager = TrainingHistoryManager(output_dir="training")
         self.metrics_tracker = MetricsTracker(total_steps=max(1, total_steps))
         self.early_stopping = EarlyStopping(patience=self.config.patience, min_delta=self.config.min_delta)
 
+        # 7. Manifest Generator
+        self.manifest_generator = ManifestGenerator(output_dir=self.versioned_output_dir)
+
         # State tracking
         self.global_step = 0
         self.current_epoch = 0
         self.best_eval_loss = float("inf")
+        self._last_train_loss: Optional[float] = None
+        self._best_train_loss: Optional[float] = None
 
-        # 6. Resume from Checkpoint if requested
+        # 7. Resume from Checkpoint if requested
         if self.config.resume_checkpoint:
             meta = self.checkpoint_manager.load_checkpoint(
                 checkpoint_path=self.config.resume_checkpoint,
@@ -136,6 +166,46 @@ class GPTTrainer:
             self.best_eval_loss = meta["best_loss"]
             print(f"[Trainer] Successfully resumed training from step {self.global_step} (Epoch {self.current_epoch})")
 
+    def print_model_summary(self) -> None:
+        """
+        Print a comprehensive model architecture and parameter summary.
+        Parameter counts are computed directly from the instantiated model.
+        """
+        param_counts = ManifestGenerator.count_parameters(self.model)
+        mc = self.model_config
+        fmt = ManifestGenerator._format_param_count
+
+        print()
+        print("=" * 62)
+        print("              MODEL ARCHITECTURE SUMMARY")
+        print("=" * 62)
+        print(f"  Model Name            : {self.model_name}")
+        print(f"  Model Version         : {self.model_version}")
+        print(f"  Preset                : {self.preset_name or ManifestGenerator._infer_preset_name(mc)}")
+        print("-" * 62)
+        print(f"  Total Parameters      : {fmt(param_counts['total'])}")
+        print(f"  Trainable Parameters  : {fmt(param_counts['trainable'])}")
+        print(f"  Non-Trainable Params  : {fmt(param_counts['non_trainable'])}")
+        print(f"  Embedding Parameters  : {fmt(param_counts['embedding'])}")
+        print("-" * 62)
+        print(f"  Vocabulary Size       : {mc.vocab_size:,}")
+        print(f"  Embedding Dimension   : {mc.embedding_dim}")
+        print(f"  Transformer Layers    : {mc.num_layers}")
+        print(f"  Attention Heads       : {mc.num_heads}")
+        print(f"  Head Dimension        : {mc.head_dim}")
+        print(f"  MLP Dimension         : {mc.mlp_hidden_dim}")
+        print(f"  Context Length        : {mc.context_length}")
+        print(f"  Positional Encoding   : {'Rotary (RoPE)' if mc.rotary_embeddings else 'Learned'}")
+        print(f"  Normalization         : LayerNorm (eps={mc.layer_norm_eps})")
+        print(f"  Activation            : {mc.activation.upper()}")
+        print(f"  Attention Impl        : {'FlashAttention (SDPA)' if mc.flash_attention else 'Standard'}")
+        print(f"  Dropout               : {mc.dropout}")
+        print(f"  Weight Tying          : {'Yes' if mc.tie_embeddings else 'No'}")
+        print(f"  Gradient Checkpointing: {'Yes' if mc.gradient_checkpointing else 'No'}")
+        print(f"  Device Target         : {str(self.device)}")
+        print("=" * 62)
+        print()
+
     def train(self) -> Dict[str, Any]:
         """
         Execute full multi-epoch training loop.
@@ -144,7 +214,11 @@ class GPTTrainer:
             Dictionary containing final training metrics.
         """
         self.model.train()
+        self.print_model_summary()
         TrainerLogger.print_header()
+
+        # Record training start time for manifest
+        self.manifest_generator.start_training()
 
         total_batches = len(self.train_dataloader)
         seq_len = self.model_config.context_length
@@ -177,6 +251,11 @@ class GPTTrainer:
                 if did_step:
                     self.global_step += 1
                     current_lr = self.scheduler.get_last_lr()[0]
+
+                    # Track training loss
+                    self._last_train_loss = loss_val
+                    if self._best_train_loss is None or loss_val < self._best_train_loss:
+                        self._best_train_loss = loss_val
 
                     # 1. Print Log Output
                     if self.global_step % self.config.log_interval == 0:
@@ -223,7 +302,7 @@ class GPTTrainer:
                             eval_loss=eval_loss,
                             best_eval_loss=self.best_eval_loss if self.best_eval_loss != float("inf") else eval_loss,
                             perplexity=eval_ppl,
-                            checkpoint_path=os.path.join(self.config.output_directory, current_ckpt_name),
+                            checkpoint_path=os.path.join(self.versioned_output_dir, current_ckpt_name),
                         )
 
                         # Check Early Stopping & Save Best Checkpoint
@@ -239,6 +318,8 @@ class GPTTrainer:
                                 step=self.global_step,
                                 epoch=self.current_epoch,
                                 best_loss=self.best_eval_loss,
+                                model_config=self.model_config,
+                                model_version=self.model_version,
                             )
                         if should_stop:
                             print(f"\n[Trainer] Early stopping triggered after {self.config.patience} evaluations without improvement.")
@@ -257,6 +338,8 @@ class GPTTrainer:
                             epoch=self.current_epoch,
                             best_loss=self.best_eval_loss,
                             is_periodic=True,
+                            model_config=self.model_config,
+                            model_version=self.model_version,
                         )
 
                     # Check max_steps cutoff
@@ -285,7 +368,7 @@ class GPTTrainer:
         return f"{nl}L_{d}d"
 
     def _get_final_summary(self) -> Dict[str, Any]:
-        """Generate summary report dictionary and save final checkpoint."""
+        """Generate summary report dictionary, save final checkpoint, and generate model manifest."""
         tag = self._get_preset_tag()
         file_name = f"checkpoint_{tag}_final.pt"
         final_path = self.checkpoint_manager.save_checkpoint(
@@ -297,10 +380,12 @@ class GPTTrainer:
             step=self.global_step,
             epoch=self.current_epoch,
             best_loss=self.best_eval_loss,
+            model_config=self.model_config,
+            model_version=self.model_version,
         )
         print(f"[Trainer] Saved final model checkpoint to '{final_path}'")
 
-        best_ckpt_path = os.path.join(self.config.output_directory, f"best_checkpoint_{tag}.pt")
+        best_ckpt_path = os.path.join(self.versioned_output_dir, f"best_checkpoint_{tag}.pt")
         tokens_processed = self.global_step * self.config.effective_batch_size * self.model_config.context_length
         archive_path = self.history_manager.finish_run(
             final_step=self.global_step,
@@ -312,10 +397,43 @@ class GPTTrainer:
         )
         print(f"[HistoryManager] Archived completed run summary to '{archive_path}'")
 
+        # Compute tokens/sec
+        elapsed = max(1.0, (self.manifest_generator.training_start_time or 0.0))
+        if self.manifest_generator.training_start_time:
+            import time as _time
+            elapsed = max(1.0, _time.time() - self.manifest_generator.training_start_time)
+        tokens_per_sec = tokens_processed / elapsed if elapsed > 0 else 0.0
+
+        # Compute best eval perplexity
+        best_eval_ppl = math.exp(self.best_eval_loss) if self.best_eval_loss != float("inf") else None
+
+        # Generate and save model manifest
+        manifest_path = self.manifest_generator.finish_training(
+            model=self.model,
+            model_config=self.model_config,
+            trainer_config=self.config,
+            preset_name=self.preset_name,
+            dataset_dir=self.dataset_dir,
+            best_train_loss=self._best_train_loss,
+            final_train_loss=self._last_train_loss,
+            best_eval_loss=self.best_eval_loss if self.best_eval_loss != float("inf") else None,
+            final_eval_loss=self.best_eval_loss if self.best_eval_loss != float("inf") else None,
+            best_eval_ppl=best_eval_ppl,
+            final_eval_ppl=best_eval_ppl,
+            total_steps=self.global_step,
+            total_tokens_processed=tokens_processed,
+            tokens_per_sec=tokens_per_sec,
+            best_checkpoint_path=best_ckpt_path if os.path.exists(best_ckpt_path) else final_path,
+            final_checkpoint_path=final_path,
+        )
+
         return {
             "global_step": self.global_step,
             "total_epochs": self.current_epoch + 1,
             "best_eval_loss": round(self.best_eval_loss, 4) if self.best_eval_loss != float("inf") else None,
             "checkpoint_path": final_path,
+            "manifest_path": manifest_path,
+            "model_name": self.model_name,
+            "model_version": self.model_version,
             "device": str(self.device),
         }

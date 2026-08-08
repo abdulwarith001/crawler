@@ -31,6 +31,7 @@ def run_training(
     learning_rate: float = 3e-4,
     dataset_dir: str = "data",
     checkpoint_dir: str = "checkpoints",
+    version: str = None,
     resume_checkpoint: str = None,
     compile_model: bool = False,
     seed: int = 42,
@@ -43,6 +44,7 @@ def run_training(
         epochs=epochs,
         learning_rate=learning_rate,
         output_directory=checkpoint_dir,
+        version=version,
         resume_checkpoint=resume_checkpoint,
         compile_model=compile_model,
         seed=seed,
@@ -77,6 +79,8 @@ def run_training(
         val_dataloader=val_loader,
         config=trainer_config,
         model_config=model_config,
+        preset_name=preset_name,
+        dataset_dir=dataset_dir,
     )
 
     summary = trainer.train()
@@ -93,7 +97,8 @@ def main(args_list: List[str] = None) -> int:
     parser.add_argument("--gradient-accumulation-steps", "-ga", type=int, default=1, help="Gradient accumulation steps")
     parser.add_argument("--learning-rate", "-lr", type=float, default=3e-4, help="Learning rate (default: 3e-4)")
     parser.add_argument("--dataset-dir", "-d", type=str, default="data", help="Dataset directory containing train.bin")
-    parser.add_argument("--checkpoint-dir", type=str, default="checkpoints", help="Output checkpoint directory")
+    parser.add_argument("--checkpoint-dir", type=str, default="checkpoints", help="Output base checkpoint directory")
+    parser.add_argument("--version", "-v", type=str, default=None, help="Target model version directory name (e.g. v1, v2). Auto-incremented if omitted.")
     parser.add_argument("--resume", type=str, default=None, help="Checkpoint path to resume training")
     parser.add_argument("--compile", action="store_true", help="Compile model with torch.compile")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
@@ -110,6 +115,7 @@ def main(args_list: List[str] = None) -> int:
         learning_rate=args.learning_rate,
         dataset_dir=args.dataset_dir,
         checkpoint_dir=args.checkpoint_dir,
+        version=args.version,
         resume_checkpoint=args.resume,
         compile_model=args.compile,
         seed=args.seed,

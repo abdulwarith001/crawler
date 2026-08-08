@@ -118,10 +118,11 @@ PYTHONPATH=. python3 encode_corpus.py \
 Instantiates your custom PyTorch GPT model and trains it autoregressively (next-token prediction) on the binary dataset using cross-entropy loss, AdamW optimizer, cosine learning rate scheduling, and automatic periodic checkpointing.
 
 ### Output Artifacts
-Saved in `--checkpoint-dir` (default: `checkpoints/`):
-- `best_checkpoint.pt`: Checkpoint with lowest validation loss.
-- `latest_checkpoint.pt`: Latest training state for resuming.
-- `checkpoint_epoch_X_step_Y.pt`: Periodic state snapshots.
+Saved in versioned subdirectory under `--checkpoint-dir` (default: `checkpoints/v1/`, `checkpoints/v2/`, etc.):
+- `best_checkpoint_{preset}.pt`: Checkpoint with lowest validation loss.
+- `checkpoint_{preset}_step_{step}.pt`: Periodic state snapshots.
+- `checkpoint_{preset}_final.pt`: Final model checkpoint.
+- `model_manifest.json`: Complete model manifest containing architecture, parameter counts, dataset hashes, hardware, and training results.
 
 ### Command Syntax & Invocation Examples
 
@@ -158,10 +159,10 @@ PYTHONPATH=. python3 train.py \
 | `medium` / `base` | 24 | 16 | 1024 | 4096 | ~350M (GPT-2 Medium equivalent) |
 | `large` | 36 | 20 | 1280 | 5120 | ~774M (GPT-2 Large equivalent) |
 
-### Complete Argument Reference
+### Command Options Reference
 
-| Argument | Short | Type | Default | Description |
-|:---------|:------|:-----|:--------|:------------|
+| Option | Flag | Type | Default | Description |
+|:---|:---|:---|:---|:---|
 | `--preset` | `-p` | `str` | `tiny` | Preset model architecture (`tiny`, `small`, `medium`, `base`, `large`). |
 | `--epochs` | `-e` | `int` | `5` | Number of complete training epochs over the dataset. |
 | `--batch-size` | `-b` | `int` | `4` | Micro-batch size per GPU step. |
@@ -169,7 +170,8 @@ PYTHONPATH=. python3 train.py \
 | `--gradient-accumulation-steps` | `-ga` | `int` | `1` | Number of steps to accumulate gradients before updating weights. |
 | `--learning-rate` | `-lr` | `float` | `3e-4` | Peak learning rate for AdamW optimizer. |
 | `--dataset-dir` | `-d` | `str` | `data` | Directory containing `train.bin` and `validation.bin`. |
-| `--checkpoint-dir` | - | `str` | `checkpoints` | Directory to save model checkpoints `.pt`. |
+| `--checkpoint-dir` | - | `str` | `checkpoints` | Base directory to save versioned model checkpoints `.pt`. |
+| `--version` | `-v` | `str` | `None` | Version subdirectory name (e.g. `v1`, `v2`). Auto-incremented if omitted. |
 | `--resume` | - | `str` | `None` | Path to existing `.pt` checkpoint file to resume training from. |
 | `--compile` | - | `flag` | `False` | Enables PyTorch 2.0 `torch.compile(model)` for speedup on CUDA. |
 | `--seed` | - | `int` | `42` | Global RNG seed for weight initialization and shuffle reproducibility. |
@@ -187,14 +189,14 @@ Loads trained PyTorch model weights from a `.pt` checkpoint and launches interac
 #### 1. Interactive Terminal Chat Mode
 ```bash
 PYTHONPATH=. python3 generate.py \
-    --checkpoint checkpoints/best_checkpoint.pt \
+    --checkpoint checkpoints/v1/best_checkpoint_small.pt \
     --tokenizer models/tokenizer
 ```
 
 #### 2. Single Prompt Execution Mode
 ```bash
 PYTHONPATH=. python3 generate.py \
-    --checkpoint checkpoints/best_checkpoint.pt \
+    --checkpoint checkpoints/v1/best_checkpoint_small.pt \
     --tokenizer models/tokenizer \
     --prompt "Write a TypeScript function to parse JSONL streams:" \
     --max-new-tokens 150 \
@@ -206,7 +208,7 @@ PYTHONPATH=. python3 generate.py \
 
 | Argument | Short | Type | Default | Description |
 |:---------|:------|:-----|:--------|:------------|
-| `--checkpoint` | `-c` | `str` | `checkpoints/best_checkpoint_medium.pt` | Path to PyTorch model checkpoint file (`.pt`). |
+| `--checkpoint` | `-c` | `str` | `checkpoints/v1/best_checkpoint_small.pt` | Path to PyTorch model checkpoint file (`.pt`). |
 | `--tokenizer` | `-t` | `str` | `models/tokenizer` | Path to trained tokenizer directory. |
 | `--preset` | `-p` | `str` | Auto-detected | Architecture preset (`tiny`, `small`, `medium`, `large`). Auto-detected if omitted. |
 | `--prompt` | - | `str` | `None` | Prompt string. If omitted, launches interactive REPL mode. |
@@ -227,7 +229,7 @@ Evaluates a trained PyTorch model checkpoint on the test set (`data/test.bin` or
 ```bash
 # Evaluate Best Checkpoint on Test Set
 PYTHONPATH=. python3 evaluate.py \
-    --checkpoint checkpoints/best_checkpoint.pt \
+    --checkpoint checkpoints/v1/best_checkpoint_small.pt \
     --tokenizer models/tokenizer \
     --split test \
     --batch-size 8 \
@@ -257,13 +259,13 @@ PYTHONPATH=. python3 train_tokenizer.py --input output/datasets/txt/train.txt --
 # 2. Encode Corpus (encodes train.bin, validation.bin, and test.bin)
 PYTHONPATH=. python3 encode_corpus.py --tokenizer models/tokenizer --output data --stats
 
-# 3. Train GPT Model
+# 3. Train GPT Model (saves to checkpoints/v1/)
 PYTHONPATH=. python3 train.py --preset small --epochs 5 --batch-size 8 --context-length 512 --dataset-dir data --checkpoint-dir checkpoints
 
 # 4. Post-Training Test Set Benchmark Evaluation
-PYTHONPATH=. python3 evaluate.py --checkpoint checkpoints/best_checkpoint.pt --tokenizer models/tokenizer --split test
+PYTHONPATH=. python3 evaluate.py --checkpoint checkpoints/v1/best_checkpoint_small.pt --tokenizer models/tokenizer --split test
 
 # 5. Interactive Generation & REPL Chat
-PYTHONPATH=. python3 generate.py --checkpoint checkpoints/best_checkpoint.pt --tokenizer models/tokenizer
+PYTHONPATH=. python3 generate.py --checkpoint checkpoints/v1/best_checkpoint_small.pt --tokenizer models/tokenizer
 ```
 
