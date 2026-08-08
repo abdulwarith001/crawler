@@ -87,7 +87,7 @@
     "https://swagger.io/docs/",
     "https://www.w3schools.com/"
   ],
-  "maxPages": 5000,
+  "maxPages": 3000,
   "maxDepth": 8,
   "concurrency": 20,
   "requestDelayMs": 50,

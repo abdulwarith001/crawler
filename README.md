@@ -22,6 +22,15 @@ A production-grade, generic web crawler, text extractor, transformer, corpus bui
 
 Prerequisites: **Node.js 20+** and **Python 3.10+**.
 
+#### If Node.js / npm is not installed on Linux:
+```bash
+# Ubuntu/Debian: Install Node.js 20 LTS via NodeSource
+apt-get update && apt-get install -y curl
+curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+apt-get install -y nodejs
+```
+
+#### Clone & Install Dependencies:
 ```bash
 # Clone the repository
 git clone <your-repo-url>
@@ -54,17 +63,37 @@ pip install torch
 pip install -r requirements.txt
 ```
 
-### Step 3: Authenticate Hugging Face CLI (Optional)
+### Step 3: Configure Environment Variables (`.env`)
 
-If you plan to sync datasets/checkpoints to Hugging Face:
+Copy `.env.example` to `.env` in the project root:
 
 ```bash
-# Login via HF CLI token
-hf auth login
-
-# Or set environment variable
-export HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxx
+cp .env.example .env
 ```
+
+Edit `.env` to add your API credentials:
+
+```env
+# GitHub Personal Access Token (increases API rate limit from 60 to 5,000 req/hr)
+GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+# Stack Exchange API Key (increases daily quota from 300 to 10,000 req/day)
+STACK_EXCHANGE_KEY=xxxxxxxxxxxxxxxxxxxxxxxxx
+
+# Hugging Face Access Token (used by backup/backup.py for remote dataset/model sync)
+HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+```
+
+---
+
+## 🔑 Environment Variables Reference
+
+| Variable | Description | Where Used | Mandatory? |
+|:---|:---|:---|:---|
+| `GITHUB_TOKEN` | GitHub Personal Access Token (PAT). Increases API rate limits from 60 to 5,000 requests/hour. | `npm run collect:github` | Recommended for GitHub crawling |
+| `STACK_EXCHANGE_KEY` | Stack Exchange API key. Increases daily quota from 300 to 10,000 requests/day. | `npm run collect:stack` | Recommended for Stack Overflow crawling |
+| `HF_TOKEN` | Hugging Face user access token with write permissions for dataset backup. | `python3 backup/backup.py` | Optional (required for HF backup) |
+| `NODE_OPTIONS` | Heap memory allocation parameter (e.g. `NODE_OPTIONS="--max-old-space-size=40960"`). | All TypeScript CLI scripts | Recommended for large datasets |
 
 ---
 
@@ -118,6 +147,43 @@ python3 train_tokenizer.py --input output/datasets/txt/train.txt --vocab-size 32
 
 # Encode corpus into binary datasets (train.bin, validation.bin, test.bin)
 python3 encode_corpus.py --tokenizer models/tokenizer --output data
+```
+
+---
+
+## 🧹 Cleaning & Resetting Data (Start Fresh)
+
+If you made a mistake or want to delete raw output folders and resume checkpoints to start a collection from scratch:
+
+### Option 1: Delete Folders Manually (Per Source)
+
+```bash
+# Clean Documentation raw data & cache
+rm -rf output/raw/documentation .cache/documentation
+
+# Clean Stack Overflow raw data & cache
+rm -rf output/raw/stackoverflow .cache/stackoverflow
+
+# Clean GitHub raw data & cache
+rm -rf output/raw/github .cache/github
+
+# Clean Wikipedia raw data & cache
+rm -rf output/raw/wikipedia .cache/wikipedia
+
+# Clean ALL raw collected data, caches, and extracted outputs at once:
+rm -rf output/raw/* output/extracted/* output/transformed/* .cache/*
+```
+
+### Option 2: Use `--fresh` Flag (Automatic Cache Bypass)
+
+You can pass `--fresh` to any collector script to ignore existing cache checkpoints and force a fresh crawl:
+
+```bash
+# Force fresh collection without manual folder deletion
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc -- --fresh
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:stack -- --fresh
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:github -- --fresh
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki -- --fresh
 ```
 
 ---
