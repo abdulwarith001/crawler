@@ -57,15 +57,21 @@ export class StackClient implements IStackClient {
     minScore?: number,
     acceptedAnswersOnly?: boolean
   ): Promise<FetchQuestionsResponse> {
+    const sortMethod = this.config.sort || 'votes';
+
     const params: Record<string, string | number | boolean> = {
       site: 'stackoverflow',
       tagged: tag,
       page,
       pagesize: Math.min(pageSize, 100),
-      sort: 'creation',
+      sort: sortMethod,
       order: 'desc',
       filter: this.defaultFilter,
     };
+
+    if (sortMethod === 'votes' && minScore !== undefined && minScore > 0) {
+      params.min = minScore;
+    }
 
     if (acceptedAnswersOnly) {
       params.accepted = 'True';
