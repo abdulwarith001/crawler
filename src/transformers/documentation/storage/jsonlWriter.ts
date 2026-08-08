@@ -8,7 +8,7 @@ import { TransformedDocDoc, TransformedDocDocSchema } from '../types/index.js';
 /**
  * JSONLWriter Subsystem:
  * Reads extracted documentation JSON datasets from output/extracted/documentation/
- * and writes validated TransformedDocDoc JSONL lines to output/transformed/documentation/{slug}.jsonl
+ * and writes validated TransformedDocDoc JSONL lines to output/transformed/documentation/{domain}.jsonl
  * and output/transformed/documentation.jsonl.
  */
 export class JSONLWriter {
@@ -149,13 +149,14 @@ export class JSONLWriter {
   }
 
   /**
-   * Validates and writes a batch of TransformedDocDoc objects to output/transformed/documentation/{slug}.jsonl
+   * Validates and writes a batch of TransformedDocDoc objects to output/transformed/documentation/{domain}.jsonl
    * and appends to output/transformed/documentation.jsonl in high-throughput chunked I/O.
    *
    * @param documents Array of TransformedDocDoc objects
+   * @param datasetFilename Optional raw dataset filename (e.g. "developer_mozilla_org.jsonl") for dataset file grouping
    * @returns Output JSONL file paths written
    */
-  public async writeBatchJSONL(documents: TransformedDocDoc[]): Promise<string[]> {
+  public async writeBatchJSONL(documents: TransformedDocDoc[], datasetFilename?: string): Promise<string[]> {
     if (documents.length === 0) return [];
     await fs.mkdir(this.outputDir, { recursive: true });
 
@@ -166,22 +167,27 @@ export class JSONLWriter {
     const consolidatedLines: string[] = [];
     const writtenPaths: string[] = [];
 
+    const defaultSlug = datasetFilename
+      ? datasetFilename.replace(/\.(json|jsonl)$/i, '').replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase()
+      : '';
+
     for (const doc of documents) {
       const validated = TransformedDocDocSchema.parse(doc);
-      const safeSlug = validated.title.toLowerCase().replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
-      const individualFilePath = path.join(this.outputDir, `${safeSlug || 'doc'}.jsonl`);
+      const titleSlug = validated.title.toLowerCase().replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
+      const fileSlug = defaultSlug || titleSlug || 'doc';
+      const targetFilePath = path.join(this.outputDir, `${fileSlug}.jsonl`);
 
       const jsonLine = JSON.stringify(validated);
       consolidatedLines.push(jsonLine);
-      writtenPaths.push(individualFilePath);
+      writtenPaths.push(targetFilePath);
 
-      if (!fileChunksMap.has(individualFilePath)) {
-        fileChunksMap.set(individualFilePath, []);
+      if (!fileChunksMap.has(targetFilePath)) {
+        fileChunksMap.set(targetFilePath, []);
       }
-      fileChunksMap.get(individualFilePath)!.push(jsonLine);
+      fileChunksMap.get(targetFilePath)!.push(jsonLine);
     }
 
-    // High-throughput batch write for individual slug JSONL files
+    // High-throughput batch write for domain dataset JSONL files
     for (const [filePath, lines] of fileChunksMap.entries()) {
       const chunkContent = lines.join('\n') + '\n';
       if (!this.seenFiles.has(filePath)) {

@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline';
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { RuleRegistry } from './rules/ruleRegistry.js';
 import { ValidationEngine } from './engine/validationEngine.js';
 import { ValidationReporter, ValidationSummaryReport } from './reports/reporter.js';
@@ -108,6 +108,7 @@ export class Validator {
    * Validates all transformed JSONL datasets in output/transformed/.
    *
    * @param transformedDir Path to transformed datasets directory (default 'output/transformed')
+   * @param validatedOutputDir Output directory for validated JSONL records
    * @param onProgress Callback for logging progress
    * @returns ValidationSummaryReport object
    */
@@ -136,12 +137,18 @@ export class Validator {
       const results: string[] = [];
       try {
         const items = await fs.readdir(dir, { withFileTypes: true });
+        const hasSubdirs = items.some((i) => i.isDirectory());
+
         for (const item of items) {
           const fullPath = path.join(dir, item.name);
           if (item.isDirectory()) {
             results.push(...(await getAllJsonlFiles(fullPath)));
           } else if (item.isFile() && item.name.endsWith('.jsonl')) {
-            results.push(fullPath);
+            // Ignore top-level master consolidated files (e.g. output/transformed/documentation.jsonl)
+            // if dataset subdirectories exist to avoid double-validating
+            if (!hasSubdirs || dir !== transformedDir) {
+              results.push(fullPath);
+            }
           }
         }
       } catch {
@@ -160,61 +167,61 @@ export class Validator {
 
     for (const filePath of jsonlFiles) {
       const filename = path.basename(filePath);
-      const sourceName = filename.replace(/\.jsonl$/i, '').toLowerCase();
+      const parentSubdir = path.basename(path.dirname(filePath));
+      const sourceName = parentSubdir !== path.basename(transformedDir) ? parentSubdir : filename.replace(/\.jsonl$/i, '').toLowerCase();
 
       log(`Validating transformed dataset: "${filename}" (Source: ${sourceName})...`);
 
-      const fileContent = await fs.readFile(filePath, 'utf-8');
-      const lines = fileContent.split('\n');
+      const cleanSubdir = path.join(outDir, sourceName);
+      await fs.mkdir(cleanSubdir, { recursive: true });
+      const cleanPath = path.join(cleanSubdir, filename);
 
-      const cleanPath = path.join(outDir, `${sourceName}.jsonl`);
-      const rejectedPath = path.join(outDir, `rejected.jsonl`);
+      const writeStream = createWriteStream(cleanPath, { flags: 'w', encoding: 'utf-8' });
+      const fileStream = createReadStream(filePath, { encoding: 'utf-8' });
+      const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
 
-      const cleanHandle = await fs.open(cleanPath, 'w');
-      const rejectedHandle = await fs.open(rejectedPath, 'a');
+      let lineIndex = 0;
+      let validCount = 0;
 
-      let lineCount = 0;
-      for (const line of lines) {
-        if (!line || !line.trim()) continue;
+      for await (const line of rl) {
+        lineIndex++;
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+
         try {
-          const doc = JSON.parse(line.trim());
-          const docSource = doc.source || sourceName;
-          const result = await this.validateDocument(doc, docSource);
-          lineCount++;
+          const doc = JSON.parse(trimmed);
+          const result = await this.engine.validate(doc, doc.source || sourceName);
+          this.reporter.recordResult(result);
 
           if (result.accepted) {
-            await cleanHandle.write(`${JSON.stringify(doc)}\n`, null, 'utf-8');
-          } else {
-            const rejectedRecord = {
-              documentId: doc.id,
-              source: docSource,
-              rejectedAt: new Date().toISOString(),
-              errors: result.errors,
-              documentSnippet: doc.title || doc.id,
-            };
-            await rejectedHandle.write(`${JSON.stringify(rejectedRecord)}\n`, null, 'utf-8');
+            validCount++;
+            writeStream.write(JSON.stringify(doc) + '\n');
           }
         } catch {
-          // Ignore invalid JSON lines
+          // ignore corrupted JSON lines
         }
       }
 
-      await cleanHandle.close();
-      await rejectedHandle.close();
-
-      log(`Processed ${lineCount} records in "${filename}". Exported clean records to "${cleanPath}".`);
+      writeStream.end();
+      log(`✅ Validated ${validCount.toLocaleString()} / ${lineIndex.toLocaleString()} records from "${filename}".`);
     }
 
-    const report = this.reporter.generateReport();
-    log(`\nValidation Summary:`);
-    log(`Total Documents   : ${report.totalDocuments}`);
-    log(`Accepted Documents: ${report.acceptedDocuments}`);
-    log(`Rejected Documents: ${report.rejectedDocuments}`);
-    log(`Acceptance Rate   : ${report.acceptanceRate}\n`);
+    const summaryReport = this.reporter.generateReport();
+    const reportPath = typeof this.config.reportOutputPath === 'string'
+      ? this.config.reportOutputPath
+      : 'output/validated/validation-report.json';
+    await this.reporter.saveReport(reportPath);
 
-    const reportPath = await this.reporter.saveReport(this.config.reportOutputPath);
-    log(`Saved validation summary report to "${reportPath}".`);
+    log(`\n========================================`);
+    log(`  Universal Validation Summary`);
+    log(`========================================`);
+    log(`  Total Evaluated  : ${(summaryReport.totalDocuments || 0).toLocaleString()}`);
+    log(`  Accepted / Valid : ${(summaryReport.acceptedDocuments || 0).toLocaleString()}`);
+    log(`  Rejected / Failed: ${(summaryReport.rejectedDocuments || 0).toLocaleString()}`);
+    log(`  Acceptance Rate  : ${summaryReport.acceptanceRate || '100%'}`);
+    log(`  Report Saved To  : "${reportPath}"`);
+    log(`========================================\n`);
 
-    return report;
+    return summaryReport;
   }
 }

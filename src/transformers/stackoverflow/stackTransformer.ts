@@ -23,13 +23,6 @@ export class StackTransformer {
     this.conversationBuilder = customBuilder || new ConversationBuilder();
   }
 
-  /**
-   * Transforms extracted Stack Overflow dataset files into TransformedStackDoc JSONL objects.
-   *
-   * @param input TransformerConfigInput or undefined
-   * @param onProgress Logging callback
-   * @returns Array of TransformedStackDoc objects
-   */
   public async transform(
     input?: TransformerConfigInput,
     onProgress?: StackTransformerProgressCallback
@@ -48,39 +41,50 @@ export class StackTransformer {
       return [];
     }
 
+    log(`🔥 LAUNCHING STAGE 3 HIGH-THROUGHPUT STACK OVERFLOW TRANSFORMER...`);
+    log(`Found ${rawFiles.length} extracted dataset files in "${config.inputDir}".\n`);
+
     const transformedDocs: TransformedStackDoc[] = [];
+    let grandTotalDocuments = 0;
 
     for (const filename of rawFiles) {
-      log(`Transforming extracted Stack Overflow dataset: "${filename}"...\n`);
-
-      const rawData = await writer.readExtractedDataset(filename);
-      if (!rawData) {
-        log(`[Skip] Could not read extracted dataset "${filename}".`);
+      if (!config.overwrite && (await writer.isDatasetTransformed(filename))) {
+        log(`  ℹ️ ["${filename}"] already transformed on disk. Skipping...`);
         continue;
       }
 
-      // Handle array of questions or single question object
-      const items = Array.isArray(rawData)
-        ? rawData
-        : Array.isArray(rawData.questions)
-        ? rawData.questions
-        : [rawData];
+      let datasetCount = 0;
 
-      for (const item of items) {
-        const doc = this.conversationBuilder.buildDocument(item);
-        await writer.writeDocumentJSONL(doc);
-        transformedDocs.push(doc);
+      await writer.streamExtractedDataset(filename, 1000, async (itemsChunk) => {
+        const batchDocs: TransformedStackDoc[] = [];
 
-        log(`Transformed:`);
-        log(`Title: ${doc.title}`);
-        log(`Tags: ${doc.tags.join(', ')}`);
-        log(`Answers Included: ${doc.metadata.totalAnswersIncluded}`);
-        log(`Code Blocks Included: ${doc.metadata.totalCodeBlocksIncluded}`);
-        log(`Document Lines: ${doc.metadata.totalLines}`);
-        log(`Estimated Tokens: ${doc.metadata.estimatedTokens}\n`);
-        log(`Saved transformed JSONL dataset.`);
+        for (const item of itemsChunk) {
+          const doc = this.conversationBuilder.buildDocument(item);
+          batchDocs.push(doc);
+
+          if (transformedDocs.length < 500) {
+            transformedDocs.push(doc);
+          }
+        }
+
+        if (batchDocs.length > 0) {
+          await writer.writeBatchJSONL(batchDocs, filename);
+          datasetCount += batchDocs.length;
+          grandTotalDocuments += batchDocs.length;
+        }
+      });
+
+      if (datasetCount > 0) {
+        log(`  ✅ Transformed ${datasetCount.toLocaleString()} Q&A threads from "${filename}".`);
       }
     }
+
+    log(`\n========================================`);
+    log(`  Stack Overflow Transformation Summary`);
+    log(`========================================`);
+    log(`  Datasets Processed    : ${rawFiles.length}`);
+    log(`  Transformed Documents : ${grandTotalDocuments.toLocaleString()}`);
+    log(`========================================\n`);
 
     return transformedDocs;
   }

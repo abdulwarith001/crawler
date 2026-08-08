@@ -48,35 +48,50 @@ export class GitHubTransformer {
       return [];
     }
 
+    log(`🔥 LAUNCHING STAGE 3 HIGH-THROUGHPUT GITHUB TRANSFORMER...`);
+    log(`Found ${rawFiles.length} extracted dataset files in "${config.inputDir}".\n`);
+
     const transformedDocs: TransformedDocument[] = [];
+    let grandTotalDocuments = 0;
 
     for (const filename of rawFiles) {
-      log(`Transforming extracted GitHub dataset: "${filename}"...\n`);
-
-      const rawData = await writer.readExtractedDataset(filename);
-      if (!rawData) {
-        log(`[Skip] Could not read extracted dataset "${filename}".`);
+      if (!config.overwrite && (await writer.isDatasetTransformed(filename))) {
+        log(`  ℹ️ ["${filename}"] already transformed on disk. Skipping...`);
         continue;
       }
 
-      // Handle array of repositories or single repository object
-      const repos = Array.isArray(rawData) ? rawData : [rawData];
+      let datasetCount = 0;
 
-      for (const repoItem of repos) {
-        const docs = this.documentBuilder.buildDocuments(repoItem, config.maxFileSizeBytes);
-        log(`Transformed repository into ${docs.length} per-file training documents:`);
+      await writer.streamExtractedDataset(filename, 1000, async (itemsChunk) => {
+        const batchDocs: TransformedDocument[] = [];
 
-        for (const doc of docs) {
-          await writer.writeDocumentJSONL(doc);
-          transformedDocs.push(doc);
+        for (const item of itemsChunk) {
+          const doc = this.documentBuilder.buildDocument(item);
+          batchDocs.push(doc);
+
+          if (transformedDocs.length < 500) {
+            transformedDocs.push(doc);
+          }
         }
 
-        if (docs.length > 0) {
-          log(`Repository: ${docs[0].repository}`);
-          log(`Total Documents Generated: ${docs.length}\n`);
+        if (batchDocs.length > 0) {
+          await writer.writeBatchJSONL(batchDocs, filename);
+          datasetCount += batchDocs.length;
+          grandTotalDocuments += batchDocs.length;
         }
+      });
+
+      if (datasetCount > 0) {
+        log(`  ✅ Transformed ${datasetCount.toLocaleString()} repos/records from "${filename}".`);
       }
     }
+
+    log(`\n========================================`);
+    log(`  GitHub Transformation Summary`);
+    log(`========================================`);
+    log(`  Datasets Processed    : ${rawFiles.length}`);
+    log(`  Transformed Documents : ${grandTotalDocuments.toLocaleString()}`);
+    log(`========================================\n`);
 
     return transformedDocs;
   }

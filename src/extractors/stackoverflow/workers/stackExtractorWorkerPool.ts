@@ -157,6 +157,9 @@ export class StackExtractorWorkerPool {
       }
 
       const allCodeBlocks = [...questionCodeBlocks, ...answerCodeBlocks];
+      const totalAnswersCount = acceptedAnswer && !answers.some((a) => a.id === acceptedAnswer.id)
+        ? answers.length + 1
+        : Math.max(answers.length, acceptedAnswer ? 1 : 0);
 
       return {
         question,
@@ -166,7 +169,7 @@ export class StackExtractorWorkerPool {
         codeBlocks: allCodeBlocks,
         metadata: {
           extractedAt: new Date().toISOString(),
-          totalAnswers: answers.length,
+          totalAnswers: totalAnswersCount,
           totalComments: allComments.length,
           totalCodeBlocks: allCodeBlocks.length,
         },
