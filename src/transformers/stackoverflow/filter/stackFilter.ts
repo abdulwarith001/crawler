@@ -1,7 +1,7 @@
 /**
  * StackFilter Subsystem:
- * Strips platform metadata noise (vote scores, user reputation, timestamps, ads, related links)
- * and picks accepted/top answers and high-value comments.
+ * Strips platform metadata noise (vote scores, user reputation, timestamps, ads, related links),
+ * converts raw HTML markup into clean Markdown, and picks accepted/top answers and high-value comments.
  */
 export class StackFilter {
   private readonly noisePatterns = [
@@ -15,7 +15,64 @@ export class StackFilter {
   ];
 
   /**
-   * Cleans text by stripping metadata noise like vote counts, user reputation, and timestamps.
+   * Converts raw HTML markup into clean Markdown text.
+   *
+   * @param html Raw HTML input string
+   * @returns Clean Markdown string
+   */
+  public convertHtmlToMarkdown(html: string): string {
+    if (!html || typeof html !== 'string') return '';
+
+    let text = html;
+
+    // Decode HTML entities
+    text = text
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&amp;/gi, '&')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/&nbsp;/gi, ' ');
+
+    // Pre/Code blocks: <pre><code>...</code></pre> -> ```\n...\n```
+    text = text.replace(/<pre[^>]*><code[^>]*>([\s\S]*?)<\/code><\/pre>/gi, (_, code) => {
+      const cleanCode = code.trim();
+      return `\n\n\`\`\`\n${cleanCode}\n\`\`\`\n\n`;
+    });
+
+    // Inline code: <code>...</code> -> `...`
+    text = text.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_, code) => {
+      return `\`${code.trim()}\``;
+    });
+
+    // Paragraphs & Block elements
+    text = text.replace(/<\/p>/gi, '\n\n');
+    text = text.replace(/<h[1-6][^>]*>(.*?)<\/h[1-6]>/gi, (_, title) => `\n\n### ${title.trim()}\n\n`);
+
+    // Line breaks
+    text = text.replace(/<br\s*\/?>/gi, '\n');
+
+    // List items
+    text = text.replace(/<li[^>]*>(.*?)<\/li>/gi, (_, item) => `\n- ${item.trim()}`);
+
+    // Formatting
+    text = text.replace(/<(strong|b)[^>]*>(.*?)<\/(strong|b)>/gi, (_, __, content) => `**${content.trim()}**`);
+    text = text.replace(/<(em|i)[^>]*>(.*?)<\/(em|i)>/gi, (_, __, content) => `*${content.trim()}*`);
+
+    // Links: <a href="url">label</a> -> label
+    text = text.replace(/<a[^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/gi, (_, url, label) => {
+      const cleanLabel = label.replace(/<[^>]+>/g, '').trim();
+      return cleanLabel || url;
+    });
+
+    // Strip remaining HTML tags
+    text = text.replace(/<[^>]+>/g, '');
+
+    return text;
+  }
+
+  /**
+   * Cleans text by stripping metadata noise and converting HTML markup to Markdown.
    *
    * @param rawText Input raw HTML/Markdown text string
    * @returns Sanitized text string
@@ -23,7 +80,8 @@ export class StackFilter {
   public sanitizeText(rawText?: string): string {
     if (!rawText || typeof rawText !== 'string') return '';
 
-    let cleaned = rawText;
+    let cleaned = this.convertHtmlToMarkdown(rawText);
+
     for (const pattern of this.noisePatterns) {
       cleaned = cleaned.replace(pattern, '');
     }
