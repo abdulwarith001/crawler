@@ -64,7 +64,7 @@
     "Information security"
   ],
   "maxDepth": 2,
-  "maxPages": 1000,
+  "maxPages": 500,
   "concurrency": 10,
   "requestDelayMs": 50,
   "sameDomainOnly": true,

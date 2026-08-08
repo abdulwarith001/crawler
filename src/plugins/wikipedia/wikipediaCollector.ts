@@ -2,6 +2,8 @@ import pLimit from 'p-limit';
 import { WikiConfigLoader } from './config/wikiConfigLoader.js';
 import { WikiCrawlConfig, WikiCrawlConfigInput } from './config/wikiConfig.js';
 import { WikiUrlNormalizer } from './filters/wikiUrlNormalizer.js';
+import { WikipediaRelevanceFilter } from './filters/wikipediaRelevanceFilter.js';
+import { WikiRejectionReporter } from './storage/wikiRejectionReporter.js';
 import { WikiFetcher } from './fetcher/wikiFetcher.js';
 import { IWikiFetcher } from './fetcher/wikiFetcherInterface.js';
 import { BfsWikiQueue } from './queue/bfsWikiQueue.js';
@@ -14,20 +16,44 @@ export type WikiProgressCallback = (message: string) => void;
 /**
  * WikipediaCollector Master Orchestrator:
  * Coordinates BFS crawling across Wikipedia article trees starting from seed topics.
- * Enforces depth, max page bounds, worker concurrency, resumable queue checkpointing,
- * and outputs clean formatted logs matching exact specification requirements.
+ * Enforces pre-queue relevance filtering, depth-aware thresholds, global URL deduplication,
+ * per-seed maxPage bounds, resumable queue checkpointing, and structured rejection logging.
  */
 export class WikipediaCollector {
   private readonly configLoader: WikiConfigLoader;
   private readonly urlNormalizer: WikiUrlNormalizer;
+  private readonly relevanceFilter: WikipediaRelevanceFilter;
+  private readonly rejectionReporter: WikiRejectionReporter;
+  private readonly globalVisitedSet = new Set<string>();
+  private readonly articleDiscoveryMap = new Map<string, Set<string>>();
 
   constructor(
     private readonly customFetcher?: IWikiFetcher,
     private readonly customQueue?: IWikiQueue,
-    private readonly customStorage?: WikiStorage
+    private readonly customStorage?: WikiStorage,
+    customRelevanceFilter?: WikipediaRelevanceFilter
   ) {
     this.configLoader = new WikiConfigLoader();
     this.urlNormalizer = new WikiUrlNormalizer();
+    this.relevanceFilter = customRelevanceFilter || new WikipediaRelevanceFilter();
+    this.rejectionReporter = new WikiRejectionReporter();
+  }
+
+  /**
+   * Resets global deduplication tracking state.
+   */
+  public resetGlobalVisited(): void {
+    this.globalVisitedSet.clear();
+    this.articleDiscoveryMap.clear();
+  }
+
+  /**
+   * Returns list of seeds that discovered a given article URL.
+   */
+  public getSeedsForUrl(url: string): string[] {
+    const norm = (this.urlNormalizer.normalize(url) || url).toLowerCase();
+    const seedSet = this.articleDiscoveryMap.get(norm);
+    return seedSet ? Array.from(seedSet) : [];
   }
 
   /**
@@ -70,10 +96,20 @@ export class WikipediaCollector {
       if (!restored) {
         const seedUrl = this.urlNormalizer.normalize(seedTopic);
         if (seedUrl) {
+          const normKey = seedUrl.toLowerCase();
+          let seedSet = this.articleDiscoveryMap.get(normKey);
+          if (!seedSet) {
+            seedSet = new Set<string>();
+            this.articleDiscoveryMap.set(normKey, seedSet);
+          }
+          seedSet.add(seedTopic);
+
           queue.enqueue({
             url: seedUrl,
             depth: 0,
             parentUrl: null,
+            score: 100,
+            discoveredBySeeds: Array.from(seedSet),
           });
         }
       }
@@ -89,6 +125,7 @@ export class WikipediaCollector {
         isInterrupted = true;
         log('\n  ⚠️ [Ctrl+C Interrupted] Saving queue checkpoint to disk before exiting...');
         await queue.saveCheckpoint(seedSlug);
+        await this.rejectionReporter.close();
         log(`  💾 [Checkpoint Saved] Saved ${queue.size()} queued items and ${queue.getVisitedCount()} visited URLs to cache.`);
         process.exit(0);
       };
@@ -105,10 +142,18 @@ export class WikipediaCollector {
             collectedArticles.length + batchItems.length < config.maxPages
           ) {
             const item = queue.dequeue();
-            if (item && !queue.isVisited(item.url)) {
-              queue.markVisited(item.url);
-              batchItems.push(item);
+            if (!item) continue;
+
+            const normUrl = (this.urlNormalizer.normalize(item.url) || item.url).toLowerCase();
+
+            // Global URL Deduplication Check across all seeds
+            if (this.globalVisitedSet.has(normUrl) || queue.isVisited(item.url)) {
+              continue;
             }
+
+            this.globalVisitedSet.add(normUrl);
+            queue.markVisited(item.url);
+            batchItems.push(item);
           }
 
           if (batchItems.length === 0) break;
@@ -125,13 +170,44 @@ export class WikipediaCollector {
                   `  [Article ${collectedArticles.length}/${config.maxPages} | Depth ${item.depth}] ${article.title} (Queued: ${queue.size()})`
                 );
 
-                // Enqueue internal child links
+                // Pre-Queue Relevance Filtering for child links
                 for (const childUrl of article.links) {
-                  queue.enqueue({
-                    url: childUrl,
+                  const canonicalChildUrl = this.urlNormalizer.normalize(childUrl) || childUrl;
+                  const normChildKey = canonicalChildUrl.toLowerCase();
+
+                  // Record seed discovery metadata
+                  let seedSet = this.articleDiscoveryMap.get(normChildKey);
+                  if (!seedSet) {
+                    seedSet = new Set<string>();
+                    this.articleDiscoveryMap.set(normChildKey, seedSet);
+                  }
+                  seedSet.add(seedTopic);
+
+                  // Skip if already visited globally
+                  if (this.globalVisitedSet.has(normChildKey) || queue.isVisited(canonicalChildUrl)) {
+                    continue;
+                  }
+
+                  const evalResult = this.relevanceFilter.evaluate({
+                    candidateUrl: canonicalChildUrl,
                     depth: item.depth + 1,
+                    seedTopic,
                     parentUrl: article.url,
+                    parentTitle: article.title,
+                    parentScore: item.score || 100,
                   });
+
+                  if (evalResult.allowed) {
+                    queue.enqueue({
+                      url: evalResult.candidateUrl,
+                      depth: item.depth + 1,
+                      parentUrl: article.url,
+                      score: evalResult.score,
+                      discoveredBySeeds: Array.from(seedSet),
+                    });
+                  } else {
+                    await this.rejectionReporter.logRejection(evalResult);
+                  }
                 }
               }
             })
@@ -191,6 +267,7 @@ export class WikipediaCollector {
       }
     }
 
+    await this.rejectionReporter.close();
     return datasets;
   }
 }

@@ -7,6 +7,8 @@ export const QueueItemSchema = z.object({
   url: z.string().url(),
   depth: z.number().int().nonnegative(),
   parentUrl: z.string().url().nullable(),
+  score: z.number().optional(),
+  discoveredBySeeds: z.array(z.string()).optional(),
 });
 
 export type QueueItem = z.infer<typeof QueueItemSchema>;

@@ -24,6 +24,15 @@ export const FORBIDDEN_WIKI_NAMESPACES = [
   'module_talk:',
 ];
 
+export const FORBIDDEN_TITLE_PATTERNS = [
+  /^history_of_.*_in_.*/i,
+  /^list_of_.*/i,
+  /^timeline_of_.*/i,
+  /^index_of_.*/i,
+  /^outline_of_.*/i,
+  /^glossary_of_.*/i,
+];
+
 export interface FilterResult {
   allowed: boolean;
   reason?: string;
@@ -31,20 +40,19 @@ export interface FilterResult {
 
 /**
  * NamespaceFilter Subsystem:
- * Enforces Wikipedia namespace filtering rules to ensure only main article namespace pages are crawled.
+ * Enforces Wikipedia namespace filtering and title relevance rules to ensure only main technical article pages are crawled.
  */
 export class NamespaceFilter {
   constructor(private readonly targetHost: string = 'en.wikipedia.org') {}
 
   /**
-   * Checks if a URL or title slug belongs to an allowed main article namespace.
+   * Checks if a URL or title slug belongs to an allowed main article namespace and relevant technical topic.
    *
    * @param url Absolute or relative Wikipedia URL string
    * @returns FilterResult indicating whether the URL is allowed
    */
   public isAllowed(url: string): FilterResult {
     try {
-      // Decode URI components to handle encoded namespace prefixes (e.g. Category%3A)
       const decoded = decodeURIComponent(url).toLowerCase();
 
       // Check if URL is an internal Wikipedia article path (/wiki/)
@@ -52,7 +60,7 @@ export class NamespaceFilter {
         return { allowed: false, reason: 'Not a valid Wikipedia article path' };
       }
 
-      // Enforce host match for absolute URLs (e.g. block af.wikipedia.org, de.wikipedia.org)
+      // Enforce host match for absolute URLs
       if (url.startsWith('http://') || url.startsWith('https://')) {
         const u = new URL(url);
         if (this.targetHost && u.hostname.toLowerCase() !== this.targetHost.toLowerCase()) {
@@ -72,6 +80,13 @@ export class NamespaceFilter {
       for (const prefix of FORBIDDEN_WIKI_NAMESPACES) {
         if (wikiPath.startsWith(prefix)) {
           return { allowed: false, reason: `Forbidden Wikipedia namespace: "${prefix}"` };
+        }
+      }
+
+      // Check for forbidden title patterns (regional history, lists, timelines)
+      for (const pattern of FORBIDDEN_TITLE_PATTERNS) {
+        if (pattern.test(wikiPath)) {
+          return { allowed: false, reason: `Forbidden title pattern: "${wikiPath}"` };
         }
       }
 
