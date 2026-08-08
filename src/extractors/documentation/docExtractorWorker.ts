@@ -59,6 +59,9 @@ if (parentPort) {
       }
 
       const $ = cheerio.load(rawHtml);
+      // Safe removal: only remove non-content asset tags (style, script, noscript, svg)
+      $('style, script, noscript, svg').remove();
+
       const extractedTitle = $('h1').first().text().trim() || $('title').text().trim() || title;
 
       const page: DocPage = {

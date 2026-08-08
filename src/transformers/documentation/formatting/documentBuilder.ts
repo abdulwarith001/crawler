@@ -2,11 +2,14 @@ import { createHash } from 'node:crypto';
 import { SectionFilter } from '../filter/sectionFilter.js';
 import { Formatter } from './formatter.js';
 import { TransformedDocDoc } from '../types/index.js';
+import { isMeaningfulCodeBlock } from '../quality/codeBlockVerifier.js';
 
 /**
  * DocumentBuilder Subsystem:
  * Assembles extracted documentation datasets, filters sections using SectionFilter,
  * invokes Formatter for styling layout, and computes token and line metrics.
+ *
+ * Returns null if the document contains zero accepted sections and zero valid code blocks.
  */
 export class DocumentBuilder {
   private readonly sectionFilter: SectionFilter;
@@ -29,9 +32,11 @@ export class DocumentBuilder {
    * Assembles an extracted documentation dataset into a TransformedDocDoc LLM training payload.
    *
    * @param rawExtracted Extracted documentation JSON object
-   * @returns TransformedDocDoc object
+   * @returns TransformedDocDoc object or null if rejected due to zero content
    */
-  public buildDocument(rawExtracted: any): TransformedDocDoc {
+  public buildDocument(rawExtracted: any): TransformedDocDoc | null {
+    if (!rawExtracted) return null;
+
     const pageObj = rawExtracted.page || {};
     const title = (pageObj.title || rawExtracted.title || rawExtracted.heading || rawExtracted.pageTitle || 'Documentation').trim();
     const url = pageObj.url || rawExtracted.url || rawExtracted.link || '';
@@ -39,42 +44,40 @@ export class DocumentBuilder {
     const parts: string[] = [];
     const seenCodeHashes = new Set<string>();
 
-    // 1. Process Sections (Preserves markdown # Headings, ```code blocks```, and prose)
     const rawSections: any[] = Array.isArray(rawExtracted.sections) ? rawExtracted.sections : [];
     const includedSections: any[] = [];
-    let hasCodeInSections = false;
+    let validCodeBlocksEmitted = 0;
 
+    // 1. Process Sections
     for (const section of rawSections) {
       if (this.sectionFilter.shouldIncludeSection(section)) {
         includedSections.push(section);
 
         const codeSnippet = (section.code || section.snippet || '').trim();
-        if (codeSnippet) {
+        if (codeSnippet && isMeaningfulCodeBlock(codeSnippet)) {
           const hash = this.getCodeHash(codeSnippet);
-          if (seenCodeHashes.has(hash)) {
-            continue; // Skip duplicate code block section
+          if (!seenCodeHashes.has(hash)) {
+            seenCodeHashes.add(hash);
+            validCodeBlocksEmitted++;
           }
-          seenCodeHashes.add(hash);
         }
 
         const formatted = this.formatter.formatSection(section);
         if (formatted) {
           parts.push(formatted);
-          if (section.type === 'example' || section.type === 'tutorial' || formatted.includes('```')) {
-            hasCodeInSections = true;
-          }
         }
       }
     }
 
     // 2. Process Standalone Code Blocks (deduplicated against sections)
-    if (!hasCodeInSections && Array.isArray(rawExtracted.codeBlocks)) {
+    if (Array.isArray(rawExtracted.codeBlocks)) {
       for (const block of rawExtracted.codeBlocks) {
         const code = (block.code || block.snippet || '').trim();
-        if (code) {
+        if (code && isMeaningfulCodeBlock(code)) {
           const hash = this.getCodeHash(code);
           if (!seenCodeHashes.has(hash)) {
             seenCodeHashes.add(hash);
+            validCodeBlocksEmitted++;
             const lang = block.language || 'js';
             parts.push(`Example:\n\`\`\`${lang}\n${code}\n\`\`\``);
           }
@@ -82,17 +85,12 @@ export class DocumentBuilder {
       }
     }
 
-    // 3. Fallback for content/body text if no sections/codeBlocks were found
-    if (parts.length === 0 && (rawExtracted.body || rawExtracted.content || rawExtracted.text)) {
-      const fallbackText = this.sectionFilter.cleanSectionText(
-        rawExtracted.body || rawExtracted.content || rawExtracted.text || ''
-      );
-      if (fallbackText) {
-        parts.push(fallbackText);
-      }
+    // MANDATORY HARDENING: Reject document if 0 accepted sections AND 0 valid code blocks
+    if (includedSections.length === 0 && validCodeBlocksEmitted === 0) {
+      return null;
     }
 
-    // 4. Delimiter
+    // Delimiter
     parts.push('<|endofdoc|>');
 
     const documentText = parts.join('\n\n');
@@ -111,7 +109,7 @@ export class DocumentBuilder {
       text: documentText,
       metadata: {
         totalSectionsIncluded: includedSections.length,
-        totalCodeBlocksIncluded: Math.floor((documentText.match(/```/g) || []).length / 2),
+        totalCodeBlocksIncluded: validCodeBlocksEmitted,
         totalLines: lineCount,
         estimatedTokens: tokenCount,
         transformedAt: new Date().toISOString(),
