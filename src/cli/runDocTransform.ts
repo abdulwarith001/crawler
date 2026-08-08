@@ -2,15 +2,18 @@ import { DocTransformer } from '../transformers/documentation/docTransformer.js'
 
 async function main() {
   const args = process.argv.slice(2);
-  const inputDir = args[0] || 'output/extracted/documentation';
-  const outputDir = args[1] || 'output/transformed/documentation';
+  const overwrite = args.includes('--overwrite');
+  const nonFlagArgs = args.filter((a) => !a.startsWith('--'));
+
+  const inputDir = nonFlagArgs[0] || 'output/extracted/documentation';
+  const outputDir = nonFlagArgs[1] || 'output/transformed/documentation';
 
   const transformer = new DocTransformer();
   await transformer.transform(
     {
       inputDir,
       outputDir,
-      overwrite: true,
+      overwrite,
     },
     (msg) => console.log(msg)
   );

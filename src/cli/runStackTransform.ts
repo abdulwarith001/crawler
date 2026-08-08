@@ -2,15 +2,18 @@ import { StackTransformer } from '../transformers/stackoverflow/stackTransformer
 
 async function main() {
   const args = process.argv.slice(2);
-  const inputDir = args[0] || 'output/extracted/stackoverflow';
-  const outputDir = args[1] || 'output/transformed/stackoverflow';
+  const overwrite = args.includes('--overwrite');
+  const nonFlagArgs = args.filter((a) => !a.startsWith('--'));
+
+  const inputDir = nonFlagArgs[0] || 'output/extracted/stackoverflow';
+  const outputDir = nonFlagArgs[1] || 'output/transformed/stackoverflow';
 
   const transformer = new StackTransformer();
   await transformer.transform(
     {
       inputDir,
       outputDir,
-      overwrite: true,
+      overwrite,
     },
     (msg) => console.log(msg)
   );
