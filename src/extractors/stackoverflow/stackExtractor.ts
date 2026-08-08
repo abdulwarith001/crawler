@@ -11,7 +11,7 @@ export type StackExtractorProgressCallback = (message: string) => void;
 /**
  * StackExtractor Master Orchestrator:
  * Reads raw Stack Overflow Q&A JSON files, executes code extractors & topic detectors
- * across an 8-thread V8 worker pool, and exports normalized JSON records to output/extracted/stackoverflow/{question_id}.json.
+ * across an 8-thread V8 worker pool, and exports normalized JSONL records to output/extracted/stackoverflow/{cleanSlug}.jsonl.
  */
 export class StackExtractor {
   private readonly configLoader: ExtractorConfigLoader;
@@ -21,7 +21,7 @@ export class StackExtractor {
   }
 
   /**
-   * Extracts raw Stack Overflow datasets into structured ExtractedStackDataset JSON records.
+   * Extracts raw Stack Overflow datasets into structured ExtractedStackDataset JSONL records.
    *
    * @param input ExtractorConfigInput or undefined
    * @param onProgress Logging callback
@@ -103,7 +103,6 @@ export class StackExtractor {
                 }
 
                 await storage.appendExtractedDataset(dataset, tagSlug);
-                await storage.saveExtractedDataset(dataset);
                 if (datasets.length < 100) {
                   datasets.push(dataset);
                 }
@@ -133,7 +132,7 @@ export class StackExtractor {
     await Promise.all(fileTasks);
     await pool.close();
 
-    log(`\n========================================`);
+    log(`========================================`);
     log(`  Stack Overflow Extraction Summary`);
     log(`========================================`);
     log(`  Raw Files Processed : ${rawFiles.length}`);
