@@ -73,6 +73,10 @@
     ".vscode",
     ".idea",
     ".devcontainer",
+    ".github",
+    "CODE_OF_CONDUCT.md",
+    "FUNDING.yml",
+    "dependabot.yml",
 
     "node_modules",
     "vendor",

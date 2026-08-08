@@ -37,9 +37,16 @@ export class JSONLWriter {
     }
   }
 
+  private getTargetSubDir(): string {
+    if (this.outputDir.endsWith('github')) {
+      return this.outputDir;
+    }
+    return path.join(this.outputDir, 'github');
+  }
+
   public async isDatasetTransformed(filename: string): Promise<boolean> {
     const cleanSlug = filename.replace(/\.(json|jsonl)$/i, '').replace(/^github[-_]?/i, '').replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
-    const subDir = path.join(this.outputDir, 'github');
+    const subDir = this.getTargetSubDir();
     const targetPath = path.join(subDir, `${cleanSlug}.jsonl`);
 
     try {
@@ -142,7 +149,7 @@ export class JSONLWriter {
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .toLowerCase();
 
-    const subDir = path.join(this.outputDir, 'github');
+    const subDir = this.getTargetSubDir();
     await fs.mkdir(subDir, { recursive: true });
     const domainFilePath = path.join(subDir, `${cleanSlug}.jsonl`);
 
