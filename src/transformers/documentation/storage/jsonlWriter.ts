@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import readline from 'node:readline';
 import path from 'node:path';
 import { TransformerConfig } from '../config/transformerConfig.js';
 import { TransformedDocDoc, TransformedDocDocSchema } from '../types/index.js';
@@ -54,6 +56,69 @@ export class JSONLWriter {
   }
 
   /**
+   * Streams a JSONL dataset file line-by-line, invoking onBatch for every chunk of items.
+   * Memory efficient streaming for large datasets like rust-lang (100,000+ lines).
+   *
+   * @param filename .jsonl or .json filename
+   * @param batchSize Chunk size (default 2000)
+   * @param onBatch Async callback to handle items chunk
+   */
+  public async streamExtractedDataset(
+    filename: string,
+    batchSize = 2000,
+    onBatch: (items: any[]) => Promise<void>
+  ): Promise<number> {
+    const filePath = path.join(this.inputDir, filename);
+    let totalItems = 0;
+
+    if (filename.endsWith('.jsonl')) {
+      const fileStream = createReadStream(filePath, { encoding: 'utf-8' });
+      const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+
+      let currentBatch: any[] = [];
+      for await (const line of rl) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const parsed = JSON.parse(trimmed);
+          currentBatch.push(parsed);
+          totalItems++;
+
+          if (currentBatch.length >= batchSize) {
+            await onBatch(currentBatch);
+            currentBatch = [];
+          }
+        } catch {
+          // ignore corrupted lines
+        }
+      }
+
+      if (currentBatch.length > 0) {
+        await onBatch(currentBatch);
+      }
+      return totalItems;
+    }
+
+    // For standard JSON files
+    const rawData = await this.readExtractedDataset(filename);
+    if (!rawData) return 0;
+
+    const pages = Array.isArray(rawData)
+      ? rawData
+      : Array.isArray(rawData.pages)
+      ? rawData.pages
+      : [rawData];
+
+    for (let i = 0; i < pages.length; i += batchSize) {
+      const chunk = pages.slice(i, i + batchSize);
+      await onBatch(chunk);
+      totalItems += chunk.length;
+    }
+
+    return totalItems;
+  }
+
+  /**
    * Validates and writes TransformedDocDoc object to output/transformed/documentation/{slug}.jsonl
    * and appends to output/transformed/documentation.jsonl.
    *
@@ -61,30 +126,62 @@ export class JSONLWriter {
    * @returns Output JSONL file path written
    */
   public async writeDocumentJSONL(document: TransformedDocDoc): Promise<string> {
-    const validated = TransformedDocDocSchema.parse(document);
+    return (await this.writeBatchJSONL([document]))[0] || '';
+  }
+
+  /**
+   * Validates and writes a batch of TransformedDocDoc objects to output/transformed/documentation/{slug}.jsonl
+   * and appends to output/transformed/documentation.jsonl in high-throughput chunked I/O.
+   *
+   * @param documents Array of TransformedDocDoc objects
+   * @returns Output JSONL file paths written
+   */
+  public async writeBatchJSONL(documents: TransformedDocDoc[]): Promise<string[]> {
+    if (documents.length === 0) return [];
     await fs.mkdir(this.outputDir, { recursive: true });
 
-    const safeSlug = validated.title.toLowerCase().replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
-    const individualFilePath = path.join(this.outputDir, `${safeSlug || 'doc'}.jsonl`);
-
-    const jsonLine = JSON.stringify(validated) + '\n';
-    if (!this.seenFiles.has(individualFilePath)) {
-      await fs.writeFile(individualFilePath, jsonLine, 'utf-8');
-      this.seenFiles.add(individualFilePath);
-    } else {
-      await fs.appendFile(individualFilePath, jsonLine, 'utf-8');
-    }
-
-    // Also append to consolidated documentation.jsonl in output/transformed/
     const parentTransformedDir = path.dirname(this.outputDir);
     const consolidatedFilePath = path.join(parentTransformedDir, 'documentation.jsonl');
-    if (!this.seenFiles.has(consolidatedFilePath)) {
-      await fs.writeFile(consolidatedFilePath, jsonLine, 'utf-8');
-      this.seenFiles.add(consolidatedFilePath);
-    } else {
-      await fs.appendFile(consolidatedFilePath, jsonLine, 'utf-8');
+
+    const fileChunksMap = new Map<string, string[]>();
+    const consolidatedLines: string[] = [];
+    const writtenPaths: string[] = [];
+
+    for (const doc of documents) {
+      const validated = TransformedDocDocSchema.parse(doc);
+      const safeSlug = validated.title.toLowerCase().replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
+      const individualFilePath = path.join(this.outputDir, `${safeSlug || 'doc'}.jsonl`);
+
+      const jsonLine = JSON.stringify(validated);
+      consolidatedLines.push(jsonLine);
+      writtenPaths.push(individualFilePath);
+
+      if (!fileChunksMap.has(individualFilePath)) {
+        fileChunksMap.set(individualFilePath, []);
+      }
+      fileChunksMap.get(individualFilePath)!.push(jsonLine);
     }
 
-    return individualFilePath;
+    // High-throughput batch write for individual slug JSONL files
+    for (const [filePath, lines] of fileChunksMap.entries()) {
+      const chunkContent = lines.join('\n') + '\n';
+      if (!this.seenFiles.has(filePath)) {
+        await fs.writeFile(filePath, chunkContent, 'utf-8');
+        this.seenFiles.add(filePath);
+      } else {
+        await fs.appendFile(filePath, chunkContent, 'utf-8');
+      }
+    }
+
+    // Append batch chunk to consolidated documentation.jsonl
+    const consolidatedChunk = consolidatedLines.join('\n') + '\n';
+    if (!this.seenFiles.has(consolidatedFilePath)) {
+      await fs.writeFile(consolidatedFilePath, consolidatedChunk, 'utf-8');
+      this.seenFiles.add(consolidatedFilePath);
+    } else {
+      await fs.appendFile(consolidatedFilePath, consolidatedChunk, 'utf-8');
+    }
+
+    return writtenPaths;
   }
 }

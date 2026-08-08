@@ -48,37 +48,48 @@ export class DocTransformer {
       return [];
     }
 
+    log(`🔥 LAUNCHING STAGE 3 ZERO-RAM HIGH-THROUGHPUT TRANSFORMER...`);
+    log(`Found ${rawFiles.length} extracted dataset files in "${config.inputDir}".\n`);
+
     const transformedDocs: TransformedDocDoc[] = [];
+    let totalSectionsIncluded = 0;
+    let totalEstimatedTokens = 0;
 
     for (const filename of rawFiles) {
-      log(`Transforming extracted documentation dataset: "${filename}"...\n`);
+      let datasetCount = 0;
 
-      const rawData = await writer.readExtractedDataset(filename);
-      if (!rawData) {
-        log(`[Skip] Could not read extracted dataset "${filename}".`);
-        continue;
-      }
+      await writer.streamExtractedDataset(filename, 2000, async (pagesChunk) => {
+        const batchDocs: TransformedDocDoc[] = [];
 
-      // Handle array of documentation pages or single documentation page object
-      const pages = Array.isArray(rawData)
-        ? rawData
-        : Array.isArray(rawData.pages)
-        ? rawData.pages
-        : [rawData];
+        for (const pageItem of pagesChunk) {
+          const doc = this.documentBuilder.buildDocument(pageItem);
+          batchDocs.push(doc);
 
-      for (const pageItem of pages) {
-        const doc = this.documentBuilder.buildDocument(pageItem);
-        await writer.writeDocumentJSONL(doc);
-        transformedDocs.push(doc);
+          // Keep returned array compact for tests while processing stream
+          if (transformedDocs.length < 500) {
+            transformedDocs.push(doc);
+          }
 
-        log(`Transformed:`);
-        log(`Title: ${doc.title}`);
-        log(`Included Sections: ${doc.metadata.totalSectionsIncluded}`);
-        log(`Document Lines: ${doc.metadata.totalLines}`);
-        log(`Estimated Tokens: ${doc.metadata.estimatedTokens}\n`);
-        log(`Saved transformed JSONL dataset.`);
-      }
+          totalSectionsIncluded += doc.metadata.totalSectionsIncluded;
+          totalEstimatedTokens += doc.metadata.estimatedTokens;
+        }
+
+        if (batchDocs.length > 0) {
+          await writer.writeBatchJSONL(batchDocs);
+          datasetCount += batchDocs.length;
+        }
+      });
+
+      log(`✅ Transformed ${datasetCount} pages from "${filename}".`);
     }
+
+    log(`\n========================================`);
+    log(`  Documentation Transformation Summary`);
+    log(`========================================`);
+    log(`  Datasets Processed    : ${rawFiles.length}`);
+    log(`  Total Sections Saved  : ${totalSectionsIncluded}`);
+    log(`  Estimated LLM Tokens  : ${totalEstimatedTokens.toLocaleString()}`);
+    log(`========================================\n`);
 
     return transformedDocs;
   }
