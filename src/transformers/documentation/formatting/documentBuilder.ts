@@ -4,6 +4,15 @@ import { Formatter } from './formatter.js';
 import { TransformedDocDoc } from '../types/index.js';
 import { isMeaningfulCodeBlock } from '../quality/codeBlockVerifier.js';
 
+function cleanTitleString(raw: string): string {
+  if (!raw) return 'Documentation';
+  return raw
+    .replace(/(MDN)+/gi, 'MDN')
+    .replace(/MDNMDN[A-Za-z]*/gi, 'MDN')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
  * DocumentBuilder Subsystem:
  * Assembles extracted documentation datasets, filters sections using SectionFilter,
@@ -38,7 +47,8 @@ export class DocumentBuilder {
     if (!rawExtracted) return null;
 
     const pageObj = rawExtracted.page || {};
-    const title = (pageObj.title || rawExtracted.title || rawExtracted.heading || rawExtracted.pageTitle || 'Documentation').trim();
+    const rawTitleStr = (pageObj.title || rawExtracted.title || rawExtracted.heading || rawExtracted.pageTitle || 'Documentation').trim();
+    const title = cleanTitleString(rawTitleStr);
     const url = pageObj.url || rawExtracted.url || rawExtracted.link || '';
 
     const parts: string[] = [];
