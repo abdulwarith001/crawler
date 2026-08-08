@@ -15,9 +15,7 @@ export class JSONLWriter {
   }
 
   private getTargetSubDir(): string {
-    return this.outputDir.endsWith('wikipedia')
-      ? this.outputDir
-      : path.join(this.outputDir, 'wikipedia');
+    return this.outputDir;
   }
 
   public async listExtractedDatasets(): Promise<string[]> {

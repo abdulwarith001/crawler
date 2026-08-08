@@ -9,7 +9,7 @@ export type WikiTransformerProgressCallback = (message: string) => void;
 /**
  * WikiTransformer Master Orchestrator:
  * Transforms structured Stage 2 Wikipedia extraction records from output/extracted/wikipedia/
- * into LLM-ready factual training documents saved as JSONL records in output/transformed/wikipedia.jsonl.
+ * into LLM-ready factual training documents saved as JSONL records in output/transformed/wikipedia/{cleanSlug}.jsonl.
  */
 export class WikiTransformer {
   private readonly configLoader: TransformerConfigLoader;
@@ -48,34 +48,50 @@ export class WikiTransformer {
       return [];
     }
 
+    log(`🔥 LAUNCHING STAGE 3 HIGH-THROUGHPUT WIKIPEDIA TRANSFORMER...`);
+    log(`Found ${rawFiles.length} extracted dataset files in "${config.inputDir}".\n`);
+
     const transformedDocs: TransformedWikiDoc[] = [];
+    let grandTotalDocuments = 0;
 
     for (const filename of rawFiles) {
-      log(`Transforming extracted Wikipedia dataset: "${filename}"...\n`);
-
-      const rawData = await writer.readExtractedDataset(filename);
-      if (!rawData) {
-        log(`[Skip] Could not read extracted dataset "${filename}".`);
+      if (!config.overwrite && (await writer.isDatasetTransformed(filename))) {
+        log(`  ℹ️ ["${filename}"] already transformed on disk. Skipping...`);
         continue;
       }
 
-      // Handle array of articles or single article object
-      const items = Array.isArray(rawData) ? rawData : [rawData];
+      let datasetCount = 0;
 
-      for (const item of items) {
-        const doc = this.articleBuilder.buildDocument(item);
-        await writer.writeDocumentJSONL(doc);
-        transformedDocs.push(doc);
+      await writer.streamExtractedDataset(filename, 1000, async (articlesChunk) => {
+        const batchDocs: TransformedWikiDoc[] = [];
 
-        log(`Transformed:`);
-        log(`Title: ${doc.title}`);
-        log(`Included Sections: ${doc.metadata.totalSectionsIncluded}`);
-        log(`Included Tables: ${doc.metadata.totalTablesIncluded}`);
-        log(`Document Lines: ${doc.metadata.totalLines}`);
-        log(`Estimated Tokens: ${doc.metadata.estimatedTokens}\n`);
-        log(`Saved transformed JSONL dataset.`);
+        for (const item of articlesChunk) {
+          const doc = this.articleBuilder.buildDocument(item);
+          batchDocs.push(doc);
+
+          if (transformedDocs.length < 500) {
+            transformedDocs.push(doc);
+          }
+        }
+
+        if (batchDocs.length > 0) {
+          await writer.writeBatchJSONL(batchDocs, filename);
+          datasetCount += batchDocs.length;
+          grandTotalDocuments += batchDocs.length;
+        }
+      });
+
+      if (datasetCount > 0) {
+        log(`  ✅ Transformed ${datasetCount.toLocaleString()} articles from "${filename}".`);
       }
     }
+
+    log(`\n========================================`);
+    log(`  Wikipedia Transformation Summary`);
+    log(`========================================`);
+    log(`  Datasets Processed    : ${rawFiles.length}`);
+    log(`  Transformed Documents : ${grandTotalDocuments.toLocaleString()}`);
+    log(`========================================\n`);
 
     return transformedDocs;
   }
