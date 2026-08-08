@@ -1,0 +1,84 @@
+{
+  "stages": {
+    "raw": {
+      "enabled": true,
+      "description": "Raw collected data from all sources",
+      "paths": [
+        "output/stackoverflow",
+        "output/wikipedia",
+        "output/documentation",
+        "output/github"
+      ]
+    },
+    "extracted": {
+      "enabled": true,
+      "description": "Structured JSONL records from extraction workers",
+      "paths": [
+        "output/extracted"
+      ]
+    },
+    "transformed": {
+      "enabled": true,
+      "description": "LLM-ready instruction documents from transformers",
+      "paths": [
+        "output/transformed"
+      ]
+    },
+    "validated": {
+      "enabled": true,
+      "description": "Quality-gated validated records",
+      "paths": [
+        "output/validated"
+      ]
+    },
+    "deduped": {
+      "enabled": true,
+      "description": "Deduplicated records after SimHash/MinHash filtering",
+      "paths": [
+        "output/deduped"
+      ]
+    },
+    "corpus": {
+      "enabled": true,
+      "description": "Final merged corpus training file",
+      "paths": [
+        "output/corpus"
+      ]
+    },
+    "checkpoints": {
+      "enabled": true,
+      "description": "PyTorch training checkpoints and optimizer states",
+      "paths": [
+        "checkpoints"
+      ]
+    },
+    "models": {
+      "enabled": true,
+      "description": "Trained model weights and tokenizer files",
+      "paths": [
+        "models"
+      ]
+    },
+    "training": {
+      "enabled": false,
+      "description": "Training logs and TensorBoard events",
+      "paths": [
+        "training"
+      ]
+    },
+    "config": {
+      "enabled": true,
+      "description": "Pipeline configuration files",
+      "paths": [
+        "config"
+      ]
+    },
+    "rejected": {
+      "enabled": false,
+      "description": "Rejected records from quality gates (usually not needed)",
+      "paths": [
+        "output/rejected"
+      ]
+    }
+  }
+}

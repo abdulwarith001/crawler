@@ -1,0 +1,361 @@
+# 🚀 Full Pipeline Command Reference
+
+Complete step-by-step guide to run the entire data pipeline from raw collection through to final corpus and backup.
+
+---
+
+## Pipeline Overview
+
+```
+collect → extract → transform → validate → dedup → corpus → split → backup
+```
+
+---
+
+## Prerequisites
+
+All commands should be run from the project root directory. For large datasets, prefix with memory allocation:
+
+```bash
+NODE_OPTIONS="--max-old-space-size=40960"
+```
+
+---
+
+## Stage 1: Collect (Raw Data Gathering)
+
+Crawls APIs, websites, and repositories to gather raw data.
+
+```bash
+# Stack Overflow — fetches top-voted Q&A threads per tag
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:stack
+
+# Wikipedia — BFS crawls from seed articles
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki
+
+# Documentation — crawls official docs sites (React, Python, MDN, etc.)
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc
+
+# GitHub — downloads source files from configured repositories
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:github
+```
+
+**Output:** `output/{source}/*.json`
+
+---
+
+## Stage 2: Extract (Parse & Structure)
+
+8 parallel workers parse raw data into structured JSONL records.
+
+```bash
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:stack
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:wiki
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:doc
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:github
+```
+
+**Output:** `output/extracted/{source}/*.jsonl` (1 file per tag/seed/domain/repo)
+
+---
+
+## Stage 3: Transform (Build LLM Documents)
+
+Formats extracted records into LLM-ready instruction documents with quality gates.
+
+```bash
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:stack
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:wiki
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:doc
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:github
+```
+
+**Output:** `output/transformed/{source}/*.jsonl` (1-to-1 mapping with extracted files)
+
+---
+
+## Stage 4: Validate (Quality Gates)
+
+Runs universal + source-specific validation rules across ALL transformed datasets at once.
+
+```bash
+NODE_OPTIONS="--max-old-space-size=40960" npm run validate
+```
+
+**Output:**
+- `output/validated/{source}/*.jsonl` (clean validated records)
+- `output/validated/validation-report.json` (summary report)
+
+---
+
+## Stage 5: Deduplicate (Remove Near-Duplicates)
+
+Removes near-duplicate records using SimHash/MinHash strategies.
+
+```bash
+NODE_OPTIONS="--max-old-space-size=40960" npm run dedup
+```
+
+**Output:** `output/deduped/`
+
+---
+
+## Stage 6: Build Corpus (Merge into Single File)
+
+Merges all deduplicated records from all sources into a single consolidated training file.
+
+```bash
+NODE_OPTIONS="--max-old-space-size=40960" npm run build:corpus
+```
+
+**Output:** `output/corpus/`
+
+---
+
+## Stage 7: Split Dataset (Train/Val/Test)
+
+Splits the final corpus into train, validation, and test sets.
+
+```bash
+NODE_OPTIONS="--max-old-space-size=40960" npm run split:dataset
+```
+
+**Output:** `output/datasets/train.jsonl`, `output/datasets/val.jsonl`, `output/datasets/test.jsonl`, `output/datasets/txt/train.txt`
+
+---
+
+## Stage 8: Backup (Sync to HuggingFace)
+
+Backs up pipeline outputs and model artifacts to HuggingFace Hub.
+
+### Default (backs up all enabled stages from config)
+
+```bash
+python3 backup/backup.py --repo your-username/crawler-backup --private
+```
+
+### Backup only specific stages
+
+```bash
+python3 backup/backup.py --repo your-username/crawler-backup --only corpus checkpoints models --private
+```
+
+### Backup everything except raw data and rejected records
+
+```bash
+python3 backup/backup.py --repo your-username/crawler-backup --all --exclude raw rejected --private
+```
+
+### List available backup stages
+
+```bash
+python3 backup/backup.py --repo dummy --list
+```
+
+### Auto-backup daemon (runs every 30 minutes)
+
+```bash
+nohup python3 backup/auto_backup.py --repo your-username/crawler-backup --interval 30 --private > /tmp/autobackup.log 2>&1 &
+```
+
+### Backup configuration
+
+Edit `backup/backup_config.json` to toggle stages on/off:
+
+```json
+{
+  "stages": {
+    "corpus":    { "enabled": true },
+    "raw":       { "enabled": true },
+    "training":  { "enabled": false },
+    "rejected":  { "enabled": false }
+  }
+}
+```
+
+---
+
+## Full Pipeline (Copy-Paste Ready)
+
+Run the complete pipeline end-to-end:
+
+```bash
+# ──────────────────────────────────────
+# STAGE 1: COLLECT
+# ──────────────────────────────────────
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:stack
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:github
+
+# ──────────────────────────────────────
+# STAGE 2: EXTRACT
+# ──────────────────────────────────────
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:stack
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:wiki
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:doc
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:github
+
+# ──────────────────────────────────────
+# STAGE 3: TRANSFORM
+# ──────────────────────────────────────
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:stack
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:wiki
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:doc
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:github
+
+# ──────────────────────────────────────
+# STAGE 4: VALIDATE
+# ──────────────────────────────────────
+NODE_OPTIONS="--max-old-space-size=40960" npm run validate
+
+# ──────────────────────────────────────
+# STAGE 5: DEDUPLICATE
+# ──────────────────────────────────────
+NODE_OPTIONS="--max-old-space-size=40960" npm run dedup
+
+# ──────────────────────────────────────
+# STAGE 6: BUILD CORPUS
+# ──────────────────────────────────────
+NODE_OPTIONS="--max-old-space-size=40960" npm run build:corpus
+
+# ──────────────────────────────────────
+# STAGE 7: SPLIT DATASET
+# ──────────────────────────────────────
+NODE_OPTIONS="--max-old-space-size=40960" npm run split:dataset
+
+# ──────────────────────────────────────
+# STAGE 8: BACKUP TO HUGGINGFACE
+# ──────────────────────────────────────
+python3 backup/backup.py --repo your-username/crawler-backup --private
+```
+
+---
+
+## Part 2: Custom GPT Model Training (4 Steps)
+
+Detailed reference: [docs/trainer/TRAINING_GUIDE.md](file:///Users/engmare/personal-projects/crawler/llm/trainer/TRAINING_GUIDE.md)
+
+```
+train.jsonl → 1. train_tokenizer.py → 2. encode_corpus.py → 3. train.py → 4. generate.py
+```
+
+### Step 1: Train BPE Tokenizer
+
+Trains subword BPE vocabulary and merge rules from the merged corpus:
+
+```bash
+PYTHONPATH=. python3 train_tokenizer.py \
+    --input output/datasets/txt/train.txt \
+    --vocab-size 32000 \
+    --output models/tokenizer \
+    --verbose \
+    --stats
+```
+
+**Output:** `models/tokenizer/` (`tokenizer.json`, `vocab.json`, `merges.txt`)
+
+### Step 2: Encode Corpus to Binary
+
+Converts text into zero-copy binary token streams (`train.bin`, `validation.bin`):
+
+```bash
+PYTHONPATH=. python3 encode_corpus.py \
+    --corpus output/datasets/txt/train.txt \
+    --tokenizer models/tokenizer \
+    --output data \
+    --train-split 0.95 \
+    --verbose \
+    --stats
+```
+
+**Output:** `data/train.bin`, `data/validation.bin`, `data/metadata.json`
+
+### Step 3: Train Custom GPT Model
+
+Trains autoregressive language model on the binary token stream:
+
+```bash
+# Local testing on Mac (Tiny preset)
+PYTHONPATH=. python3 train.py --preset tiny --dataset-dir data --checkpoint-dir checkpoints --epochs 3 --batch-size 4 --context-length 512
+
+# GPU / CUDA Training (Small preset ~124M params)
+PYTHONPATH=. python3 train.py --preset small --dataset-dir data --checkpoint-dir checkpoints --epochs 5 --batch-size 16 --context-length 1024 --gradient-accumulation-steps 4 --learning-rate 3e-4
+```
+
+**Output:** `checkpoints/best_checkpoint.pt`, `checkpoints/latest_checkpoint.pt`
+
+### Step 4: Text Generation & Interactive REPL
+
+Runs interactive terminal chat REPL or single prompt inference:
+
+```bash
+# Interactive REPL mode
+PYTHONPATH=. python3 generate.py --checkpoint checkpoints/best_checkpoint.pt --tokenizer models/tokenizer
+
+# Single prompt execution
+PYTHONPATH=. python3 generate.py --checkpoint checkpoints/best_checkpoint.pt --tokenizer models/tokenizer --prompt "Write a TypeScript function to stream JSONL:" --max-new-tokens 100
+```
+
+
+---
+
+## Clean & Re-run (Per Source)
+
+To re-run a specific source from scratch:
+
+```bash
+# Clean and re-run Stack Overflow
+rm -rf output/extracted/stackoverflow/* output/transformed/stackoverflow/*
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:stack
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:stack
+
+# Clean and re-run Wikipedia
+rm -rf output/extracted/wikipedia/* output/transformed/wikipedia/*
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:wiki
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:wiki
+
+# Clean and re-run Documentation
+rm -rf output/extracted/documentation/* output/transformed/documentation/*
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:doc
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:doc
+
+# Clean and re-run GitHub
+rm -rf output/extracted/github/* output/transformed/github/*
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:github
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:github
+```
+
+---
+
+## Output Directory Structure
+
+```
+output/
+├── stackoverflow/          # Stage 1: Raw collected data
+├── wikipedia/
+├── documentation/
+├── github/
+├── extracted/              # Stage 2: Structured JSONL records
+│   ├── stackoverflow/      #   └── javascript.jsonl, python.jsonl, ...
+│   ├── wikipedia/          #   └── computer_science.jsonl, docker.jsonl, ...
+│   ├── documentation/      #   └── react_dev.jsonl, python_org.jsonl, ...
+│   └── github/             #   └── facebook_react.jsonl, vercel_next_js.jsonl, ...
+├── transformed/            # Stage 3: LLM-ready instruction documents
+│   ├── stackoverflow/
+│   ├── wikipedia/
+│   ├── documentation/
+│   └── github/
+├── validated/              # Stage 4: Quality-gated records
+│   ├── stackoverflow/
+│   ├── wikipedia/
+│   ├── documentation/
+│   ├── github/
+│   └── validation-report.json
+├── deduped/                # Stage 5: Deduplicated records
+├── corpus/                 # Stage 6-7: Final merged + split datasets
+│   ├── train.jsonl
+│   ├── val.jsonl
+│   └── test.jsonl
+└── rejected/               # Quality-rejected records (for debugging)
+```
