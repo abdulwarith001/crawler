@@ -46,11 +46,10 @@ describe('DocumentBuilder & Formatter Subsystems', () => {
 
     const doc = builder.buildDocument(rawData);
 
-    expect(doc.id).toBe('doc-app_use');
+    expect(doc.id).toMatch(/^doc-app_use-[a-f0-9]{8}$/);
     expect(doc.source).toBe('documentation');
     expect(doc.title).toBe('app.use()');
     expect(doc.metadata.totalSectionsIncluded).toBe(3);
-    expect(doc.text).toContain('Express Documentation');
     expect(doc.text).toContain('## app.use([path,] callback [, callback...])');
     expect(doc.text).not.toContain('Docs > Express > API');
   });

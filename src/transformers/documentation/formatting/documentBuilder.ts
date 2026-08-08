@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { SectionFilter } from '../filter/sectionFilter.js';
 import { Formatter } from './formatter.js';
 import { TransformedDocDoc } from '../types/index.js';
@@ -17,6 +18,14 @@ export class DocumentBuilder {
   }
 
   /**
+   * Computes a normalized MD5 hash for a code block to prevent duplicate snippets.
+   */
+  private getCodeHash(code: string): string {
+    const normalized = code.replace(/\s+/g, ' ').trim();
+    return createHash('md5').update(normalized).digest('hex');
+  }
+
+  /**
    * Assembles an extracted documentation dataset into a TransformedDocDoc LLM training payload.
    *
    * @param rawExtracted Extracted documentation JSON object
@@ -24,18 +33,13 @@ export class DocumentBuilder {
    */
   public buildDocument(rawExtracted: any): TransformedDocDoc {
     const pageObj = rawExtracted.page || {};
-    const rawTitle = pageObj.title || rawExtracted.title || rawExtracted.heading || rawExtracted.pageTitle || 'Documentation';
-    const title = rawTitle.split('–')[0].trim();
-
+    const title = (pageObj.title || rawExtracted.title || rawExtracted.heading || rawExtracted.pageTitle || 'Documentation').trim();
     const url = pageObj.url || rawExtracted.url || rawExtracted.link || '';
-    const headerSource = rawExtracted.source || rawExtracted.site || 'Documentation';
 
     const parts: string[] = [];
+    const seenCodeHashes = new Set<string>();
 
-    // 1. Page Header
-    parts.push(this.formatter.formatHeader(headerSource, title, url));
-
-    // 2. Process Sections
+    // 1. Process Sections (Preserves markdown # Headings, ```code blocks```, and prose)
     const rawSections: any[] = Array.isArray(rawExtracted.sections) ? rawExtracted.sections : [];
     const includedSections: any[] = [];
     let hasCodeInSections = false;
@@ -43,6 +47,16 @@ export class DocumentBuilder {
     for (const section of rawSections) {
       if (this.sectionFilter.shouldIncludeSection(section)) {
         includedSections.push(section);
+
+        const codeSnippet = (section.code || section.snippet || '').trim();
+        if (codeSnippet) {
+          const hash = this.getCodeHash(codeSnippet);
+          if (seenCodeHashes.has(hash)) {
+            continue; // Skip duplicate code block section
+          }
+          seenCodeHashes.add(hash);
+        }
+
         const formatted = this.formatter.formatSection(section);
         if (formatted) {
           parts.push(formatted);
@@ -53,42 +67,53 @@ export class DocumentBuilder {
       }
     }
 
-    // 3. Process Code Blocks (if not already embedded in sections)
+    // 2. Process Standalone Code Blocks (deduplicated against sections)
     if (!hasCodeInSections && Array.isArray(rawExtracted.codeBlocks)) {
       for (const block of rawExtracted.codeBlocks) {
         const code = (block.code || block.snippet || '').trim();
         if (code) {
-          const lang = block.language || 'text';
-          parts.push(`\`\`\`${lang}\n${code}\n\`\`\``);
+          const hash = this.getCodeHash(code);
+          if (!seenCodeHashes.has(hash)) {
+            seenCodeHashes.add(hash);
+            const lang = block.language || 'js';
+            parts.push(`Example:\n\`\`\`${lang}\n${code}\n\`\`\``);
+          }
         }
       }
     }
 
-    // 4. Fallback for raw body/text/content
-    if (parts.length === 1 && (rawExtracted.body || rawExtracted.content || rawExtracted.text)) {
-      const fallbackText = (rawExtracted.body || rawExtracted.content || rawExtracted.text || '').trim();
+    // 3. Fallback for content/body text if no sections/codeBlocks were found
+    if (parts.length === 0 && (rawExtracted.body || rawExtracted.content || rawExtracted.text)) {
+      const fallbackText = this.sectionFilter.cleanSectionText(
+        rawExtracted.body || rawExtracted.content || rawExtracted.text || ''
+      );
       if (fallbackText) {
         parts.push(fallbackText);
       }
     }
 
-    const fullText = parts.join('\n\n');
-    const totalLines = fullText.split('\n').length;
-    const estimatedTokens = Math.ceil(fullText.length / 4);
+    // 4. Delimiter
+    parts.push('<|endofdoc|>');
 
-    const safeSlug = title.toLowerCase().replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
-    const id = `doc-${safeSlug || 'page'}`;
+    const documentText = parts.join('\n\n');
+    const lineCount = documentText.split('\n').length;
+    const tokenCount = Math.ceil(documentText.length / 4);
+
+    const urlHash = createHash('sha256').update(url || title).digest('hex').slice(0, 8);
+    const safeSlug = title.toLowerCase().replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48);
+    const docId = `doc-${safeSlug || 'page'}-${urlHash}`;
 
     return {
-      id,
+      id: docId,
       source: 'documentation',
       title,
       url,
-      text: fullText,
+      text: documentText,
       metadata: {
         totalSectionsIncluded: includedSections.length,
-        totalLines,
-        estimatedTokens,
+        totalCodeBlocksIncluded: Math.floor((documentText.match(/```/g) || []).length / 2),
+        totalLines: lineCount,
+        estimatedTokens: tokenCount,
         transformedAt: new Date().toISOString(),
       },
     };

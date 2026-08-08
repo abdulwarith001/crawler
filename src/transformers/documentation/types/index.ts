@@ -6,6 +6,7 @@ import { z } from 'zod';
 export const DocumentMetadataSchema = z.object({
   transformedAt: z.string(),
   totalSectionsIncluded: z.number().int().nonnegative(),
+  totalCodeBlocksIncluded: z.number().int().nonnegative().optional(),
   totalLines: z.number().int().nonnegative(),
   estimatedTokens: z.number().int().nonnegative(),
 });

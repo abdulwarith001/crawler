@@ -22,21 +22,31 @@ const ignoredPaths: string[] = [
   '/about', '/careers', '/jobs', '/team', '/events', '/community',
 ];
 
+function cleanTitleString(raw: string): string {
+  if (!raw) return 'Documentation';
+  return raw
+    .replace(/(MDN)+/gi, 'MDN')
+    .replace(/MDNMDN[A-Za-z]*/gi, 'MDN')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 if (parentPort) {
   parentPort.on('message', (msg: { id: number; item: any; url: string; title: string }) => {
+    let taskId = msg.id;
     try {
-      const { id, item, url, title } = msg;
+      const { item, url, title } = msg;
       const rawHtml: string = item.html || item.content || item.body || '';
 
       if (!rawHtml) {
-        parentPort?.postMessage({ id, status: 'skip' });
+        parentPort?.postMessage({ id: taskId, status: 'skip' });
         return;
       }
 
       // 1. Language Filter Check
       const langResult = languageFilter.shouldKeep(url);
       if (!langResult.allowed) {
-        parentPort?.postMessage({ id, status: 'skip' });
+        parentPort?.postMessage({ id: taskId, status: 'skip' });
         return;
       }
 
@@ -44,15 +54,16 @@ if (parentPort) {
       const lowerUrl = url.toLowerCase();
       const shouldIgnorePath = ignoredPaths.some((ignored) => lowerUrl.includes(ignored.toLowerCase()));
       if (shouldIgnorePath || /\/\d+\.\d+(\.\d+)?\//.test(url)) {
-        parentPort?.postMessage({ id, status: 'skip' });
+        parentPort?.postMessage({ id: taskId, status: 'skip' });
         return;
       }
 
       const $ = cheerio.load(rawHtml);
+      const extractedTitle = $('h1').first().text().trim() || $('title').text().trim() || title;
 
       const page: DocPage = {
         url,
-        title: $('title').text().trim() || title,
+        title: cleanTitleString(extractedTitle),
         language: $('html').attr('lang') || 'en',
         siteName: $('meta[property="og:site_name"]').attr('content') || undefined,
       };
@@ -77,9 +88,9 @@ if (parentPort) {
         },
       };
 
-      parentPort?.postMessage({ id, status: 'success', dataset });
+      parentPort?.postMessage({ id: taskId, status: 'success', dataset });
     } catch (err: any) {
-      parentPort?.postMessage({ id: msg.id, status: 'error', error: err?.message || String(err) });
+      parentPort?.postMessage({ id: taskId, status: 'error', error: err.message });
     }
   });
 }
