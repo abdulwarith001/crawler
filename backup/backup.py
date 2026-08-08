@@ -103,13 +103,14 @@ def upload_via_python_api(repo_id: str, local_folder: str, remote_path: str, pri
         except Exception:
             pass
 
-        print(f"  └─ Streaming upload of '{local_folder}/' to '/{remote_path}'...")
+        print(f"  └─ Streaming upload of '{local_folder}/' to '/{remote_path}' (multi-commit mode enabled)...")
         api.upload_folder(
             folder_path=local_folder,
             path_in_repo=remote_path,
             repo_id=repo_id,
             repo_type="dataset",
             token=token if token else None,
+            multi_commits=True,
         )
         return True
     except ImportError:
