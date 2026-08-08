@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import readline from 'node:readline';
 import path from 'node:path';
 import { TransformerConfig } from '../config/transformerConfig.js';
@@ -32,6 +32,25 @@ export class JSONLWriter {
       return files.filter((f) => f.endsWith('.json') || f.endsWith('.jsonl'));
     } catch {
       return [];
+    }
+  }
+
+  /**
+   * Checks if an extracted dataset has already been transformed to output/transformed/documentation/{cleanSlug}.jsonl.
+   * Enables resume support if interrupted.
+   *
+   * @param filename Extracted dataset filename (e.g. "developer_mozilla_org.jsonl")
+   * @returns Boolean true if already fully transformed on disk
+   */
+  public async isDatasetTransformed(filename: string): Promise<boolean> {
+    const cleanSlug = filename.replace(/\.(json|jsonl)$/i, '').replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+    const targetPath = path.join(this.outputDir, `${cleanSlug}.jsonl`);
+    try {
+      if (!existsSync(targetPath)) return false;
+      const stat = await fs.stat(targetPath);
+      return stat.size > 0;
+    } catch {
+      return false;
     }
   }
 

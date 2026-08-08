@@ -28,16 +28,17 @@ export class DocumentBuilder {
     const title = rawTitle.split('–')[0].trim();
 
     const url = pageObj.url || rawExtracted.url || rawExtracted.link || '';
-    const source = rawExtracted.source || rawExtracted.site || 'Documentation';
+    const headerSource = rawExtracted.source || rawExtracted.site || 'Documentation';
 
     const parts: string[] = [];
 
     // 1. Page Header
-    parts.push(this.formatter.formatHeader(source, title, url));
+    parts.push(this.formatter.formatHeader(headerSource, title, url));
 
     // 2. Process Sections
     const rawSections: any[] = Array.isArray(rawExtracted.sections) ? rawExtracted.sections : [];
     const includedSections: any[] = [];
+    let hasCodeInSections = false;
 
     for (const section of rawSections) {
       if (this.sectionFilter.shouldIncludeSection(section)) {
@@ -45,7 +46,29 @@ export class DocumentBuilder {
         const formatted = this.formatter.formatSection(section);
         if (formatted) {
           parts.push(formatted);
+          if (section.type === 'example' || section.type === 'tutorial' || formatted.includes('```')) {
+            hasCodeInSections = true;
+          }
         }
+      }
+    }
+
+    // 3. Process Code Blocks (if not already embedded in sections)
+    if (!hasCodeInSections && Array.isArray(rawExtracted.codeBlocks)) {
+      for (const block of rawExtracted.codeBlocks) {
+        const code = (block.code || block.snippet || '').trim();
+        if (code) {
+          const lang = block.language || 'text';
+          parts.push(`\`\`\`${lang}\n${code}\n\`\`\``);
+        }
+      }
+    }
+
+    // 4. Fallback for raw body/text/content
+    if (parts.length === 1 && (rawExtracted.body || rawExtracted.content || rawExtracted.text)) {
+      const fallbackText = (rawExtracted.body || rawExtracted.content || rawExtracted.text || '').trim();
+      if (fallbackText) {
+        parts.push(fallbackText);
       }
     }
 
@@ -63,10 +86,10 @@ export class DocumentBuilder {
       url,
       text: fullText,
       metadata: {
-        transformedAt: new Date().toISOString(),
         totalSectionsIncluded: includedSections.length,
         totalLines,
         estimatedTokens,
+        transformedAt: new Date().toISOString(),
       },
     };
   }

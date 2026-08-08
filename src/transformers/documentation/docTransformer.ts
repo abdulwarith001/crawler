@@ -54,18 +54,24 @@ export class DocTransformer {
     const transformedDocs: TransformedDocDoc[] = [];
     let totalSectionsIncluded = 0;
     let totalEstimatedTokens = 0;
+    let grandTotalDocuments = 0;
 
     for (const filename of rawFiles) {
+      if (!config.overwrite && (await writer.isDatasetTransformed(filename))) {
+        log(`  ℹ️ ["${filename}"] already transformed on disk. Skipping...`);
+        continue;
+      }
+
       let datasetCount = 0;
 
-      await writer.streamExtractedDataset(filename, 2000, async (pagesChunk) => {
+      await writer.streamExtractedDataset(filename, 1000, async (pagesChunk) => {
         const batchDocs: TransformedDocDoc[] = [];
 
         for (const pageItem of pagesChunk) {
           const doc = this.documentBuilder.buildDocument(pageItem);
           batchDocs.push(doc);
 
-          // Keep returned array compact for tests while processing stream
+          // Keep returned array compact for test assertions while streaming disk
           if (transformedDocs.length < 500) {
             transformedDocs.push(doc);
           }
@@ -77,17 +83,25 @@ export class DocTransformer {
         if (batchDocs.length > 0) {
           await writer.writeBatchJSONL(batchDocs);
           datasetCount += batchDocs.length;
+          grandTotalDocuments += batchDocs.length;
+
+          if (datasetCount % 5000 === 0 || pagesChunk.length >= 1000) {
+            log(`  ⏳ ["${filename}"]: ${datasetCount.toLocaleString()} pages transformed (${totalSectionsIncluded.toLocaleString()} sections saved)...`);
+          }
         }
       });
 
-      log(`✅ Transformed ${datasetCount} pages from "${filename}".`);
+      if (datasetCount > 0) {
+        log(`  ✅ Transformed ${datasetCount.toLocaleString()} pages from "${filename}".`);
+      }
     }
 
     log(`\n========================================`);
     log(`  Documentation Transformation Summary`);
     log(`========================================`);
     log(`  Datasets Processed    : ${rawFiles.length}`);
-    log(`  Total Sections Saved  : ${totalSectionsIncluded}`);
+    log(`  Transformed Documents : ${grandTotalDocuments.toLocaleString()}`);
+    log(`  Total Sections Saved  : ${totalSectionsIncluded.toLocaleString()}`);
     log(`  Estimated LLM Tokens  : ${totalEstimatedTokens.toLocaleString()}`);
     log(`========================================\n`);
 

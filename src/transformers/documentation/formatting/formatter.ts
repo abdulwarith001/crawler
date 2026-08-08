@@ -1,9 +1,13 @@
+import { SectionFilter } from '../filter/sectionFilter.js';
+
 /**
  * Formatter Subsystem:
  * Formats documentation headers, API signatures, code examples, callouts, and notes
  * matching the LLM training document specification layout with single-line Key: Value metadata headers.
  */
 export class Formatter {
+  private readonly sectionFilter = new SectionFilter();
+
   /**
    * Formats documentation page header using single-line Key: Value pairs.
    */
@@ -27,8 +31,13 @@ export class Formatter {
     if (!section) return '';
 
     const type = (section.type || '').toLowerCase();
-    const text = (section.text || '').trim();
+    let text = (section.text || '').trim();
     const code = (section.code || section.snippet || '').trim();
+
+    // Clean residual CSS declarations and UI noise
+    text = this.sectionFilter.cleanSectionText(text);
+
+    if (!text && type !== 'example' && type !== 'tutorial') return '';
 
     if (type === 'heading') {
       const level = section.level || 2;
