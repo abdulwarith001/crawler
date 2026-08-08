@@ -11,7 +11,7 @@ export type WikiExtractorProgressCallback = (message: string) => void;
 /**
  * WikiExtractor Master Orchestrator:
  * Reads raw Wikipedia article HTML/JSON files, executes parsers & classifiers
- * across an 8-thread V8 worker pool, and exports normalized JSON records to output/extracted/wikipedia/{slug}.json.
+ * across an 8-thread V8 worker pool, and exports normalized JSONL records to output/extracted/wikipedia/{cleanSlug}.jsonl.
  */
 export class WikiExtractor {
   private readonly configLoader: ExtractorConfigLoader;
@@ -21,7 +21,7 @@ export class WikiExtractor {
   }
 
   /**
-   * Extracts raw Wikipedia datasets into structured ExtractedWikiDataset JSON records.
+   * Extracts raw Wikipedia datasets into structured ExtractedWikiDataset JSONL records.
    *
    * @param input ExtractorConfigInput or undefined
    * @param onProgress Logging callback
@@ -103,7 +103,6 @@ export class WikiExtractor {
                 }
 
                 await storage.appendExtractedDataset(dataset, domainSlug);
-                await storage.saveExtractedDataset(dataset);
                 if (datasets.length < 100) {
                   datasets.push(dataset);
                 }
@@ -133,7 +132,7 @@ export class WikiExtractor {
     await Promise.all(fileTasks);
     await pool.close();
 
-    log(`\n========================================`);
+    log(`========================================`);
     log(`  Wikipedia Extraction Summary`);
     log(`========================================`);
     log(`  Raw Files Processed : ${rawFiles.length}`);

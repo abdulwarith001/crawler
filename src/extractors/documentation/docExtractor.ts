@@ -10,9 +10,8 @@ export type DocExtractorProgressCallback = (message: string) => void;
 
 /**
  * DocExtractor Master Orchestrator:
- * Reads raw documentation HTML/JSON datasets from output/raw/documentation/,
- * dispatches DOM parsing across an 8-thread V8 Worker Pool matched to server vCPU capacity,
- * and exports normalized JSON records to output/extracted/documentation/{slug}.json.
+ * Reads raw Documentation HTML/JSON files, executes parsers & section classifiers
+ * across an 8-thread V8 worker pool, and exports normalized JSONL records to output/extracted/documentation/{cleanSlug}.jsonl.
  */
 export class DocExtractor {
   private readonly configLoader: ExtractorConfigLoader;
@@ -21,6 +20,13 @@ export class DocExtractor {
     this.configLoader = new ExtractorConfigLoader();
   }
 
+  /**
+   * Extracts raw Documentation datasets into structured ExtractedDocDataset JSONL records.
+   *
+   * @param input ExtractorConfigInput or undefined
+   * @param onProgress Logging callback
+   * @returns Array of ExtractedDocDataset objects
+   */
   public async extract(
     input?: ExtractorConfigInput,
     onProgress?: DocExtractorProgressCallback
@@ -35,7 +41,7 @@ export class DocExtractor {
 
     const rawFiles = await storage.listRawDatasets();
     if (rawFiles.length === 0) {
-      log(`No raw documentation datasets found in "${config.inputDir}".`);
+      log(`No raw Documentation datasets found in "${config.inputDir}".`);
       return [];
     }
 
@@ -43,7 +49,7 @@ export class DocExtractor {
     const isSingleFileTest = rawFiles.length === 1;
     const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
 
-    log(`🔥 LAUNCHING STABLE 8-WORKER HIGH-THROUGHPUT ENGINE...`);
+    log(`🔥 LAUNCHING STABLE DOCUMENTATION 8-WORKER ENGINE ACROSS ALL CPU CORES...`);
     const pool = new DocExtractorWorkerPool(cpuCount);
 
     const datasets: ExtractedDocDataset[] = [];
@@ -56,7 +62,7 @@ export class DocExtractor {
     const fileLimit = pLimit(fileConcurrency);
     const fileTasks = rawFiles.map((filename) =>
       fileLimit(async () => {
-        log(`Processing raw dataset: "${filename}"...`);
+        log(`Processing raw Documentation dataset: "${filename}"...`);
 
         const domainSlug = filename.replace(/\.(json|jsonl)$/i, '');
         const existingExtracted = await storage.loadExtractedUrls(domainSlug);
@@ -82,8 +88,8 @@ export class DocExtractor {
           pageTasks.push(
             pageLimit(async () => {
               try {
-                const url: string = item.url || item.link || 'https://example.com/docs';
-                if (existingExtracted.has(url.toLowerCase())) {
+                const url: string = item.url || item.link || '';
+                if (url && existingExtracted.has(url.toLowerCase())) {
                   skippedCount++;
                   return;
                 }
@@ -103,7 +109,6 @@ export class DocExtractor {
                 }
 
                 await storage.appendExtractedDataset(dataset, domainSlug);
-                await storage.saveExtractedDataset(dataset, domainSlug);
                 if (datasets.length < 100) {
                   datasets.push(dataset);
                 }
@@ -134,11 +139,11 @@ export class DocExtractor {
     await Promise.all(fileTasks);
     await pool.close();
 
-    log(`\n========================================`);
+    log(`========================================`);
     log(`  Documentation Extraction Summary`);
     log(`========================================`);
     log(`  Raw Files Processed : ${rawFiles.length}`);
-    log(`  Extracted Datasets  : ${totalExtractedDatasets.toLocaleString()}`);
+    log(`  Extracted Pages     : ${totalExtractedDatasets.toLocaleString()}`);
     log(`  Total Sections      : ${totalSections.toLocaleString()}`);
     log(`  Total Code Blocks   : ${totalCodeBlocks.toLocaleString()}`);
     log(`  Total Errors        : ${errorCount}`);
