@@ -8,42 +8,42 @@
       ]
     },
     "extracted": {
-      "enabled": false,
+      "enabled": true,
       "description": "Structured JSONL records from extraction workers",
       "paths": [
         "output/extracted"
       ]
     },
     "transformed": {
-      "enabled": false,
+      "enabled": true,
       "description": "LLM-ready instruction documents from transformers",
       "paths": [
         "output/transformed"
       ]
     },
     "validated": {
-      "enabled": false,
+      "enabled": true,
       "description": "Quality-gated validated records",
       "paths": [
         "output/validated"
       ]
     },
     "deduped": {
-      "enabled": false,
+      "enabled": true,
       "description": "Deduplicated records after SimHash/MinHash filtering",
       "paths": [
         "output/deduped"
       ]
     },
     "corpus": {
-      "enabled": false,
+      "enabled": true,
       "description": "Final merged corpus training file",
       "paths": [
         "output/corpus"
       ]
     },
     "datasets": {
-      "enabled": false,
+      "enabled": true,
       "description": "Split JSONL and TXT datasets (train, validation, test)",
       "paths": [
         "output/datasets"
