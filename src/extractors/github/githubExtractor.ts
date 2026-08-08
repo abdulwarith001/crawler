@@ -1,10 +1,10 @@
-import pLimit from 'p-limit';
-import os from 'node:os';
-import { ExtractorConfigLoader } from './config/extractorConfigLoader.js';
-import { ExtractorConfigInput } from './config/extractorConfig.js';
-import { GitHubExtractorStorage } from './storage/githubExtractorStorage.js';
-import { GitHubExtractorWorkerPool } from './workers/githubExtractorWorkerPool.js';
-import { ExtractedRepoDataset } from './types/index.js';
+import pLimit from "p-limit";
+import os from "node:os";
+import { ExtractorConfigLoader } from "./config/extractorConfigLoader.js";
+import { ExtractorConfigInput } from "./config/extractorConfig.js";
+import { GitHubExtractorStorage } from "./storage/githubExtractorStorage.js";
+import { GitHubExtractorWorkerPool } from "./workers/githubExtractorWorkerPool.js";
+import { ExtractedRepoDataset } from "./types/index.js";
 
 export type ExtractorProgressCallback = (message: string) => void;
 
@@ -16,9 +16,7 @@ export type ExtractorProgressCallback = (message: string) => void;
 export class GitHubExtractor {
   private readonly configLoader: ExtractorConfigLoader;
 
-  constructor(
-    private readonly customStorage?: GitHubExtractorStorage
-  ) {
+  constructor(private readonly customStorage?: GitHubExtractorStorage) {
     this.configLoader = new ExtractorConfigLoader();
   }
 
@@ -31,7 +29,7 @@ export class GitHubExtractor {
    */
   public async extract(
     input?: ExtractorConfigInput,
-    onProgress?: ExtractorProgressCallback
+    onProgress?: ExtractorProgressCallback,
   ): Promise<ExtractedRepoDataset[]> {
     const config = this.configLoader.load(input);
     const storage = this.customStorage || new GitHubExtractorStorage(config);
@@ -49,14 +47,18 @@ export class GitHubExtractor {
 
     const cpuCount = Math.min(os.cpus().length || 4, 8);
     const isSingleFileTest = rawFiles.length === 1;
-    const fileConcurrency = isSingleFileTest ? 1 : Math.min(cpuCount, rawFiles.length);
+    const fileConcurrency = isSingleFileTest
+      ? 1
+      : Math.min(cpuCount, rawFiles.length);
 
     log(`🔥 LAUNCHING STABLE GITHUB 8-WORKER ENGINE ACROSS ALL CPU CORES...`);
     const pool = new GitHubExtractorWorkerPool(cpuCount);
 
     const existingExtractedRepos = await storage.loadExtractedRepos();
     if (existingExtractedRepos.size > 0) {
-      log(`  ℹ️ Found ${existingExtractedRepos.size.toLocaleString()} cached repositories on disk. Resuming...`);
+      log(
+        `  ℹ️ Found ${existingExtractedRepos.size.toLocaleString()} cached repositories on disk. Resuming...`,
+      );
     }
 
     const datasets: ExtractedRepoDataset[] = [];
@@ -68,7 +70,7 @@ export class GitHubExtractor {
     const fileLimit = pLimit(fileConcurrency);
     const fileTasks = rawFiles.map((filename) =>
       fileLimit(async () => {
-        log('Loading repository...\n');
+        log("Loading repository...\n");
 
         // Optimized Concurrency per File: 256 tasks
         const repoLimit = pLimit(isSingleFileTest ? 512 : 256);
@@ -84,8 +86,11 @@ export class GitHubExtractor {
                 let repo = rawRepoItem.repo;
 
                 if (!owner || !repo) {
-                  if (typeof rawRepoItem.repository === 'string' && rawRepoItem.repository.includes('/')) {
-                    const parts = rawRepoItem.repository.split('/');
+                  if (
+                    typeof rawRepoItem.repository === "string" &&
+                    rawRepoItem.repository.includes("/")
+                  ) {
+                    const parts = rawRepoItem.repository.split("/");
                     owner = parts[0];
                     repo = parts[1];
                   }
@@ -103,15 +108,21 @@ export class GitHubExtractor {
                 }
 
                 const taskId = ++taskIdCounter;
-                const dataset = await pool.extractRepo({ id: taskId, rawRepoItem, filename });
+                const dataset = await pool.extractRepo({
+                  id: taskId,
+                  rawRepoItem,
+                  filename,
+                });
                 if (!dataset) {
                   return;
                 }
 
                 const metadata = dataset.repository;
                 const stats = dataset.statistics;
-                log('Detected:\n');
-                log(`Languages:\n${metadata.languages.length > 0 ? metadata.languages.join('\n') : 'Unknown'}\n`);
+                log("Detected:\n");
+                log(
+                  `Languages:\n${metadata.languages.length > 0 ? metadata.languages.join("\n") : "Unknown"}\n`,
+                );
                 if (metadata.framework) {
                   log(`Framework:\n${metadata.framework}\n`);
                 }
@@ -131,9 +142,11 @@ export class GitHubExtractor {
                 log(`Saved extracted repository.\n`);
               } catch (itemErr: any) {
                 errorCount++;
-                log(`❌ [GitHubExtractor Error] Failed to extract repo in "${filename}": ${itemErr.message || String(itemErr)}`);
+                log(
+                  `❌ [GitHubExtractor Error] Failed to extract repo in "${filename}": ${itemErr.message || String(itemErr)}`,
+                );
               }
-            })
+            }),
           );
 
           if (repoTasks.length >= 256) {
@@ -145,12 +158,14 @@ export class GitHubExtractor {
           await Promise.all(repoTasks);
         }
 
-        log(`  ✅ Extracted ${fileExtractedCount.toLocaleString()} new repositories (${skippedCount.toLocaleString()} skipped from cache) from "${filename}".\n`);
-      })
+        log(
+          `  ✅ Extracted ${fileExtractedCount.toLocaleString()} new repositories (${skippedCount.toLocaleString()} skipped from cache) from "${filename}".\n`,
+        );
+      }),
     );
 
     await Promise.all(fileTasks);
-    await pool.terminate();
+    await pool.close();
 
     log(`\n========================================`);
     log(`  GitHub Extraction Summary`);

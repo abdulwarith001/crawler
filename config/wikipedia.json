@@ -68,7 +68,7 @@
   "concurrency": 10,
   "requestDelayMs": 50,
   "sameDomainOnly": true,
-  "fresh": true,
+  "fresh": false,
   "retryCount": 3,
   "requestTimeoutMs": 10000,
   "outputDir": "output/raw/wikipedia"

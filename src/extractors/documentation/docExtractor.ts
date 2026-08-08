@@ -132,7 +132,7 @@ export class DocExtractor {
     );
 
     await Promise.all(fileTasks);
-    await pool.terminate();
+    await pool.close();
 
     log(`\n========================================`);
     log(`  Documentation Extraction Summary`);

@@ -13,7 +13,7 @@ import { LanguageFilter } from '../../../plugins/documentation/filters/languageF
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export interface ExtractionWorkerTask {
+export interface DocExtractionWorkerTask {
   id: number;
   item: any;
   url: string;
@@ -23,7 +23,10 @@ export interface ExtractionWorkerTask {
 export class DocExtractorWorkerPool {
   private readonly workers: Worker[] = [];
   private readonly freeWorkers: Worker[] = [];
-  private readonly taskCallbacks = new Map<number, (res: { status: string; dataset?: ExtractedDocDataset; error?: string }) => void>();
+  private readonly taskCallbacks = new Map<
+    number,
+    (res: { status: string; dataset?: ExtractedDocDataset; error?: string }) => void
+  >();
   private readonly maxWorkers: number;
   private readonly isTestEnv: boolean;
 
@@ -51,15 +54,10 @@ export class DocExtractorWorkerPool {
       const workerExt = isTs ? '.ts' : '.js';
       const workerPath = path.resolve(__dirname, `../docExtractorWorker${workerExt}`);
 
-      let tsxRegisterUrl = 'tsx';
-      try {
-        tsxRegisterUrl = import.meta.resolve('tsx');
-      } catch {
-        tsxRegisterUrl = 'tsx';
-      }
-
       const execArgv = isTs
-        ? ['--no-warnings', '--import', tsxRegisterUrl]
+        ? process.execArgv.length > 0
+          ? process.execArgv
+          : ['--no-warnings', '--import', 'tsx']
         : undefined;
 
       for (let i = 0; i < this.maxWorkers; i++) {
@@ -70,20 +68,30 @@ export class DocExtractorWorkerPool {
           },
         });
 
-        worker.on('message', (msg: { id: number; status: string; dataset?: ExtractedDocDataset; error?: string }) => {
-          const callback = this.taskCallbacks.get(msg.id);
-          if (callback) {
-            this.taskCallbacks.delete(msg.id);
-            callback(msg);
+        worker.on(
+          'message',
+          (msg: {
+            id?: number;
+            taskId?: number;
+            status: string;
+            dataset?: ExtractedDocDataset;
+            error?: string;
+          }) => {
+            const taskId = msg.id ?? msg.taskId;
+            if (taskId !== undefined) {
+              const cb = this.taskCallbacks.get(taskId);
+              if (cb) {
+                this.taskCallbacks.delete(taskId);
+                cb(msg);
+              }
+            }
+            this.freeWorkers.push(worker);
           }
-          this.freeWorkers.push(worker);
-          this.drainQueue();
-        });
+        );
 
         worker.on('error', (err) => {
-          console.error(`❌ [DocExtractorWorker Error]:`, err);
+          console.error('❌ [DocExtractorWorker Error]:', err);
           this.freeWorkers.push(worker);
-          this.drainQueue();
         });
 
         this.workers.push(worker);
@@ -92,83 +100,84 @@ export class DocExtractorWorkerPool {
     }
   }
 
-  private pendingQueue: Array<{ task: ExtractionWorkerTask; resolve: (res: any) => void }> = [];
-
-  private drainQueue() {
-    while (this.pendingQueue.length > 0 && this.freeWorkers.length > 0) {
-      const worker = this.freeWorkers.pop()!;
-      const next = this.pendingQueue.shift()!;
-      this.taskCallbacks.set(next.task.id, next.resolve);
-      worker.postMessage(next.task);
+  public async extractPage(task: DocExtractionWorkerTask): Promise<ExtractedDocDataset | null> {
+    if (this.isTestEnv || this.workers.length === 0) {
+      return this.extractInline(task.item, task.url, task.title);
     }
-  }
 
-  public extractPage(task: ExtractionWorkerTask): Promise<ExtractedDocDataset | null> {
-    if (this.isTestEnv) {
-      return Promise.resolve(this.extractPageInline(task));
-    }
+    const worker = await this.getAvailableWorker();
 
     return new Promise((resolve) => {
-      const handleResult = (res: { status: string; dataset?: ExtractedDocDataset }) => {
-        if (res.status === 'success' && res.dataset) {
+      this.taskCallbacks.set(task.id, (res) => {
+        if ((res.status === 'success' || res.status === 'SUCCESS') && res.dataset) {
           resolve(res.dataset);
         } else {
           resolve(null);
         }
-      };
+      });
 
-      this.pendingQueue.push({ task, resolve: handleResult });
-      this.drainQueue();
+      worker.postMessage(task);
     });
   }
 
-  private extractPageInline(task: ExtractionWorkerTask): ExtractedDocDataset | null {
-    try {
-      const { item, url, title } = task;
-      const rawHtml: string = item.html || item.content || item.body || '';
-      if (!rawHtml) return null;
-
-      const langResult = this.languageFilter.shouldKeep(url);
-      if (!langResult.allowed) return null;
-
-      const lowerUrl = url.toLowerCase();
-      const shouldIgnorePath = this.ignoredPaths.some((ignored) => lowerUrl.includes(ignored.toLowerCase()));
-      if (shouldIgnorePath || /\/\d+\.\d+(\.\d+)?\//.test(url)) return null;
-
-      const $ = cheerio.load(rawHtml);
-
-      const page: DocPage = {
-        url,
-        title: $('title').text().trim() || title,
-        language: $('html').attr('lang') || 'en',
-        siteName: $('meta[property="og:site_name"]').attr('content') || undefined,
-      };
-
-      const sections = this.sectionClassifier.extractSections($);
-      const codeBlocks = this.codeExtractor.extractCodeBlocks($);
-      const tables = this.tableExtractor.extractTables($);
-      const links = this.linkExtractor.extractLinks($, url);
-
-      return {
-        page,
-        sections,
-        codeBlocks,
-        tables,
-        links,
-        metadata: {
-          extractedAt: new Date().toISOString(),
-          totalSections: sections.length,
-          totalCodeBlocks: codeBlocks.length,
-          totalTables: tables.length,
-          totalLinks: links.length,
-        },
-      };
-    } catch {
-      return null;
+  private async getAvailableWorker(): Promise<Worker> {
+    while (this.freeWorkers.length === 0) {
+      await new Promise((res) => setTimeout(res, 5));
     }
+    return this.freeWorkers.shift()!;
   }
 
-  public async terminate(): Promise<void> {
-    await Promise.all(this.workers.map((w) => w.terminate()));
+  private extractInline(item: any, url: string, title: string): ExtractedDocDataset | null {
+    const rawHtml: string = item.html || item.content || item.body || '';
+    if (!rawHtml) return null;
+
+    const langResult = this.languageFilter.shouldKeep(url);
+    if (!langResult.allowed) return null;
+
+    const lowerUrl = url.toLowerCase();
+    const shouldIgnorePath = this.ignoredPaths.some((ignored) => lowerUrl.includes(ignored.toLowerCase()));
+    if (shouldIgnorePath || /\/\d+\.\d+(\.\d+)?\//.test(url)) return null;
+
+    const $ = cheerio.load(rawHtml);
+    $('style, script, noscript, svg, .line-numbers, .line-number, .line-num, .lineno, .src-line-numbers').remove();
+
+    const extractedTitle = $('title').text().trim() || $('h1').first().text().trim() || item.title || title;
+    const cleanTitle = (raw: string) => raw.replace(/(MDN)+/gi, 'MDN').replace(/MDNMDN[A-Za-z]*/gi, 'MDN').replace(/\s+/g, ' ').trim();
+
+    const page: DocPage = {
+      url,
+      title: cleanTitle(extractedTitle),
+      language: $('html').attr('lang') || 'en',
+      siteName: $('meta[property="og:site_name"]').attr('content') || undefined,
+    };
+
+    const sections = this.sectionClassifier.extractSections($);
+    const codeBlocks = this.codeExtractor.extractCodeBlocks($);
+    const tables = this.tableExtractor.extractTables($);
+    const links = this.linkExtractor.extractLinks($, url);
+
+    return {
+      page,
+      sections,
+      codeBlocks,
+      tables,
+      links,
+      metadata: {
+        extractedAt: new Date().toISOString(),
+        totalSections: sections.length,
+        totalCodeBlocks: codeBlocks.length,
+        totalTables: tables.length,
+        totalLinks: links.length,
+      },
+    };
+  }
+
+  public async close(): Promise<void> {
+    for (const worker of this.workers) {
+      await worker.terminate();
+    }
+    this.workers.length = 0;
+    this.freeWorkers.length = 0;
+    this.taskCallbacks.clear();
   }
 }

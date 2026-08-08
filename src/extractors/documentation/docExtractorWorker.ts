@@ -62,7 +62,7 @@ if (parentPort) {
       // Remove non-content asset tags & line number gutter elements
       $('style, script, noscript, svg, .line-numbers, .line-number, .line-num, .lineno, .src-line-numbers').remove();
 
-      const extractedTitle = $('h1').first().text().trim() || $('title').text().trim() || title;
+      const extractedTitle = $('title').text().trim() || $('h1').first().text().trim() || title;
 
       const page: DocPage = {
         url,

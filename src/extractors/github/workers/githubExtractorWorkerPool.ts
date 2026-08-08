@@ -2,9 +2,13 @@ import os from 'node:os';
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ExtractedRepoDataset, ExtractedFile, RepoStatistics } from '../types/index.js';
-import { LanguageDetector } from '../classification/languageDetector.js';
+import {
+  ExtractedFile,
+  ExtractedRepoDataset,
+  RepoStatistics,
+} from '../types/index.js';
 import { FileTypeClassifier } from '../classification/fileTypeClassifier.js';
+import { LanguageDetector } from '../classification/languageDetector.js';
 import { RepoClassifier } from '../classification/repoClassifier.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -23,8 +27,8 @@ export class GitHubExtractorWorkerPool {
   private readonly maxWorkers: number;
   private readonly isTestEnv: boolean;
 
-  private readonly languageDetector = new LanguageDetector();
   private readonly fileTypeClassifier = new FileTypeClassifier();
+  private readonly languageDetector = new LanguageDetector();
   private readonly repoClassifier = new RepoClassifier();
 
   constructor(maxWorkers = Math.min(os.cpus().length, 8)) {
@@ -36,15 +40,10 @@ export class GitHubExtractorWorkerPool {
       const workerExt = isTs ? '.ts' : '.js';
       const workerPath = path.resolve(__dirname, `../githubExtractorWorker${workerExt}`);
 
-      let tsxRegisterUrl = 'tsx';
-      try {
-        tsxRegisterUrl = import.meta.resolve('tsx');
-      } catch {
-        tsxRegisterUrl = 'tsx';
-      }
-
       const execArgv = isTs
-        ? ['--no-warnings', '--import', tsxRegisterUrl]
+        ? process.execArgv.length > 0
+          ? process.execArgv
+          : ['--no-warnings', '--import', 'tsx']
         : undefined;
 
       for (let i = 0; i < this.maxWorkers; i++) {
@@ -55,20 +54,21 @@ export class GitHubExtractorWorkerPool {
           },
         });
 
-        worker.on('message', (msg: { id: number; status: string; dataset?: ExtractedRepoDataset; error?: string }) => {
-          const callback = this.taskCallbacks.get(msg.id);
-          if (callback) {
-            this.taskCallbacks.delete(msg.id);
-            callback(msg);
+        worker.on('message', (msg: { id?: number; taskId?: number; status: string; dataset?: ExtractedRepoDataset; error?: string }) => {
+          const taskId = msg.id ?? msg.taskId;
+          if (taskId !== undefined) {
+            const callback = this.taskCallbacks.get(taskId);
+            if (callback) {
+              this.taskCallbacks.delete(taskId);
+              callback(msg);
+            }
           }
           this.freeWorkers.push(worker);
-          this.drainQueue();
         });
 
         worker.on('error', (err) => {
-          console.error(`❌ [GitHubExtractorWorker Error]:`, err);
+          console.error('❌ [GitHubExtractorWorker Error]:', err);
           this.freeWorkers.push(worker);
-          this.drainQueue();
         });
 
         this.workers.push(worker);
@@ -77,123 +77,148 @@ export class GitHubExtractorWorkerPool {
     }
   }
 
-  private pendingQueue: Array<{ task: GitHubExtractionWorkerTask; resolve: (res: any) => void }> = [];
-
-  private drainQueue() {
-    while (this.pendingQueue.length > 0 && this.freeWorkers.length > 0) {
-      const worker = this.freeWorkers.pop()!;
-      const next = this.pendingQueue.shift()!;
-      this.taskCallbacks.set(next.task.id, next.resolve);
-      worker.postMessage(next.task);
+  public async extractRepo(task: GitHubExtractionWorkerTask): Promise<ExtractedRepoDataset | null> {
+    if (this.isTestEnv || this.workers.length === 0) {
+      return this.extractInline(task.rawRepoItem, task.filename);
     }
-  }
 
-  public extractRepo(task: GitHubExtractionWorkerTask): Promise<ExtractedRepoDataset | null> {
-    if (this.isTestEnv) {
-      return Promise.resolve(this.extractRepoInline(task));
-    }
+    const worker = await this.getAvailableWorker();
 
     return new Promise((resolve) => {
-      const handleResult = (res: { status: string; dataset?: ExtractedRepoDataset }) => {
-        if (res.status === 'success' && res.dataset) {
+      this.taskCallbacks.set(task.id, (res) => {
+        if ((res.status === 'success' || res.status === 'SUCCESS') && res.dataset) {
           resolve(res.dataset);
         } else {
           resolve(null);
         }
-      };
+      });
 
-      this.pendingQueue.push({ task, resolve: handleResult });
-      this.drainQueue();
+      worker.postMessage(task);
     });
   }
 
-  private extractRepoInline(task: GitHubExtractionWorkerTask): ExtractedRepoDataset | null {
-    try {
-      const { rawRepoItem } = task;
-      let owner = rawRepoItem.owner;
-      let repo = rawRepoItem.repo;
-
-      if (!owner || !repo) {
-        const repoName = rawRepoItem.repository || rawRepoItem.name || rawRepoItem.repoName || '';
-        if (typeof repoName === 'string' && repoName.includes('/')) {
-          const parts = repoName.split('/');
-          owner = parts[0];
-          repo = parts[1];
-        } else if (typeof repoName === 'string' && repoName.length > 0) {
-          owner = 'unknown';
-          repo = repoName;
-        }
-      }
-
-      if (!owner || !repo || !Array.isArray(rawRepoItem.files)) {
-        return null;
-      }
-
-      const filesInput = rawRepoItem.files;
-      const extractedFiles: ExtractedFile[] = [];
-
-      const stats: RepoStatistics = {
-        totalFiles: 0,
-        sourceFiles: 0,
-        testFiles: 0,
-        configFiles: 0,
-        docFiles: 0,
-        exampleFiles: 0,
-        scriptFiles: 0,
-        assetFiles: 0,
-        generatedFiles: 0,
-        binaryFiles: 0,
-        unknownFiles: 0,
-        totalSizeBytes: 0,
-      };
-
-      for (const file of filesInput) {
-        const filePath: string = file.path || file.name || file.relativePath || '';
-        const rawContent: string = typeof file.content === 'string' ? file.content : '';
-        const size: number = typeof file.size === 'number' ? file.size : Buffer.byteLength(rawContent, 'utf-8');
-        const ext = path.extname(filePath).toLowerCase();
-
-        const language = file.language || this.languageDetector.detectLanguage(filePath);
-        const fileType = this.fileTypeClassifier.classify(filePath);
-
-        stats.totalFiles++;
-        stats.totalSizeBytes += size;
-
-        if (fileType === 'source') stats.sourceFiles++;
-        else if (fileType === 'test') stats.testFiles++;
-        else if (fileType === 'configuration') stats.configFiles++;
-        else if (fileType === 'documentation') stats.docFiles++;
-        else if (fileType === 'example') stats.exampleFiles++;
-        else if (fileType === 'script') stats.scriptFiles++;
-        else if (fileType === 'asset') stats.assetFiles++;
-        else if (fileType === 'generated') stats.generatedFiles++;
-        else if (fileType === 'binary') stats.binaryFiles++;
-        else stats.unknownFiles++;
-
-        extractedFiles.push({
-          path: filePath,
-          language,
-          extension: ext,
-          type: fileType,
-          size,
-          content: rawContent,
-        });
-      }
-
-      const repository = this.repoClassifier.classify(owner, repo, extractedFiles);
-
-      return {
-        repository,
-        statistics: stats,
-        files: extractedFiles,
-        extractedAt: new Date().toISOString(),
-      };
-    } catch {
-      return null;
+  private async getAvailableWorker(): Promise<Worker> {
+    while (this.freeWorkers.length === 0) {
+      await new Promise((res) => setTimeout(res, 5));
     }
+    return this.freeWorkers.shift()!;
   }
 
-  public async terminate(): Promise<void> {
-    await Promise.all(this.workers.map((w) => w.terminate()));
+  private extractInline(rawRepoItem: any, filename?: string): ExtractedRepoDataset | null {
+    if (!rawRepoItem) return null;
+
+    let owner = rawRepoItem.owner;
+    let repo = rawRepoItem.repo;
+
+    if (!owner || !repo) {
+      if (typeof rawRepoItem.repository === 'string' && rawRepoItem.repository.includes('/')) {
+        const parts = rawRepoItem.repository.split('/');
+        owner = parts[0];
+        repo = parts[1];
+      } else if (filename) {
+        const baseName = path.basename(filename).replace(/\.json$/, '');
+        const parts = baseName.split('_');
+        if (parts.length >= 2) {
+          owner = parts[0];
+          repo = parts.slice(1).join('_');
+        }
+      }
+    }
+
+    if (!owner || !repo || !Array.isArray(rawRepoItem.files)) {
+      return null;
+    }
+
+    const extractedFiles: ExtractedFile[] = [];
+    let totalSizeBytes = 0;
+
+    const stats: RepoStatistics = {
+      totalFiles: 0,
+      sourceFiles: 0,
+      testFiles: 0,
+      configFiles: 0,
+      docFiles: 0,
+      exampleFiles: 0,
+      scriptFiles: 0,
+      assetFiles: 0,
+      generatedFiles: 0,
+      binaryFiles: 0,
+      unknownFiles: 0,
+      totalSizeBytes: 0,
+    };
+
+    for (const file of rawRepoItem.files) {
+      const filePath: string = file.path || file.name || '';
+      const rawContent: string = file.content || '';
+      const size: number = file.size || file.sizeBytes || Buffer.byteLength(rawContent, 'utf-8');
+      const ext = path.extname(filePath).toLowerCase();
+
+      const language = this.languageDetector.detectLanguage(filePath);
+      const fileType = this.fileTypeClassifier.classify(filePath);
+
+      extractedFiles.push({
+        path: filePath,
+        language,
+        extension: ext,
+        type: fileType,
+        size,
+        content: rawContent,
+      });
+
+      totalSizeBytes += size;
+      stats.totalFiles++;
+
+      switch (fileType) {
+        case 'source':
+          stats.sourceFiles++;
+          break;
+        case 'test':
+          stats.testFiles++;
+          break;
+        case 'configuration':
+          stats.configFiles++;
+          break;
+        case 'documentation':
+          stats.docFiles++;
+          break;
+        case 'example':
+          stats.exampleFiles++;
+          break;
+        case 'script':
+          stats.scriptFiles++;
+          break;
+        case 'asset':
+          stats.assetFiles++;
+          break;
+        case 'generated':
+          stats.generatedFiles++;
+          break;
+        case 'binary':
+          stats.binaryFiles++;
+          break;
+        default:
+          stats.unknownFiles++;
+          break;
+      }
+    }
+
+    stats.totalSizeBytes = totalSizeBytes;
+    const metadata = this.repoClassifier.classify(owner, repo, extractedFiles);
+
+    return {
+      repository: metadata,
+      files: extractedFiles,
+      statistics: stats,
+      extractedAt: new Date().toISOString(),
+    };
+  }
+
+  public async close(): Promise<void> {
+    for (const worker of this.workers) {
+      await worker.terminate();
+    }
+    this.workers.length = 0;
+    this.freeWorkers.length = 0;
+    this.taskCallbacks.clear();
   }
 }

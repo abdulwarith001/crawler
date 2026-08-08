@@ -131,7 +131,7 @@ export class StackExtractor {
     );
 
     await Promise.all(fileTasks);
-    await pool.terminate();
+    await pool.close();
 
     log(`\n========================================`);
     log(`  Stack Overflow Extraction Summary`);

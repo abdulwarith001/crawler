@@ -40,15 +40,10 @@ export class WikiExtractorWorkerPool {
       const workerExt = isTs ? '.ts' : '.js';
       const workerPath = path.resolve(__dirname, `../wikiExtractorWorker${workerExt}`);
 
-      let tsxRegisterUrl = 'tsx';
-      try {
-        tsxRegisterUrl = import.meta.resolve('tsx');
-      } catch {
-        tsxRegisterUrl = 'tsx';
-      }
-
       const execArgv = isTs
-        ? ['--no-warnings', '--import', tsxRegisterUrl]
+        ? process.execArgv.length > 0
+          ? process.execArgv
+          : ['--no-warnings', '--import', 'tsx']
         : undefined;
 
       for (let i = 0; i < this.maxWorkers; i++) {
@@ -59,20 +54,21 @@ export class WikiExtractorWorkerPool {
           },
         });
 
-        worker.on('message', (msg: { id: number; status: string; dataset?: ExtractedWikiDataset; error?: string }) => {
-          const callback = this.taskCallbacks.get(msg.id);
-          if (callback) {
-            this.taskCallbacks.delete(msg.id);
-            callback(msg);
+        worker.on('message', (msg: { id?: number; taskId?: number; status: string; dataset?: ExtractedWikiDataset; error?: string }) => {
+          const taskId = msg.id ?? msg.taskId;
+          if (taskId !== undefined) {
+            const cb = this.taskCallbacks.get(taskId);
+            if (cb) {
+              this.taskCallbacks.delete(taskId);
+              cb(msg);
+            }
           }
           this.freeWorkers.push(worker);
-          this.drainQueue();
         });
 
         worker.on('error', (err) => {
-          console.error(`❌ [WikiExtractorWorker Error]:`, err);
+          console.error('❌ [WikiExtractorWorker Error]:', err);
           this.freeWorkers.push(worker);
-          this.drainQueue();
         });
 
         this.workers.push(worker);
@@ -81,82 +77,79 @@ export class WikiExtractorWorkerPool {
     }
   }
 
-  private pendingQueue: Array<{ task: WikiExtractionWorkerTask; resolve: (res: any) => void }> = [];
-
-  private drainQueue() {
-    while (this.pendingQueue.length > 0 && this.freeWorkers.length > 0) {
-      const worker = this.freeWorkers.pop()!;
-      const next = this.pendingQueue.shift()!;
-      this.taskCallbacks.set(next.task.id, next.resolve);
-      worker.postMessage(next.task);
+  public async extractArticle(task: WikiExtractionWorkerTask): Promise<ExtractedWikiDataset | null> {
+    if (this.isTestEnv || this.workers.length === 0) {
+      return this.extractInline(task.rawItem);
     }
-  }
 
-  public extractArticle(task: WikiExtractionWorkerTask): Promise<ExtractedWikiDataset | null> {
-    if (this.isTestEnv) {
-      return Promise.resolve(this.extractArticleInline(task));
-    }
+    const worker = await this.getAvailableWorker();
 
     return new Promise((resolve) => {
-      const handleResult = (res: { status: string; dataset?: ExtractedWikiDataset }) => {
-        if (res.status === 'success' && res.dataset) {
+      this.taskCallbacks.set(task.id, (res) => {
+        if ((res.status === 'success' || res.status === 'SUCCESS') && res.dataset) {
           resolve(res.dataset);
         } else {
           resolve(null);
         }
-      };
+      });
 
-      this.pendingQueue.push({ task, resolve: handleResult });
-      this.drainQueue();
+      worker.postMessage(task);
     });
   }
 
-  private extractArticleInline(task: WikiExtractionWorkerTask): ExtractedWikiDataset | null {
-    try {
-      const { rawItem } = task;
-      const title: string = rawItem.title || rawItem.pageTitle || 'Wikipedia Article';
-      const url: string = rawItem.url || rawItem.link || `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}`;
-      const html: string = rawItem.html || rawItem.content || rawItem.body || '';
-      const pageId: number | undefined = rawItem.pageId || rawItem.pageid || rawItem.id;
-      const language: string = rawItem.language || rawItem.lang || 'en';
-
-      if (!html) return null;
-
-      const $ = cheerio.load(html);
-
-      const infobox = this.infoboxExtractor.extractInfobox($);
-      const references = this.referenceExtractor.extractReferences($);
-      const categories = this.categoryExtractor.extractCategories($);
-      const tables = this.tableExtractor.extractTables($);
-      const { summary, sections } = this.blockClassifier.extractSectionsAndSummary(html);
-
-      return {
-        article: {
-          title,
-          url,
-          pageId,
-          language,
-        },
-        summary,
-        sections,
-        infobox: infobox || undefined,
-        tables,
-        categories,
-        references,
-        metadata: {
-          extractedAt: new Date().toISOString(),
-          totalSections: sections.length,
-          totalTables: tables.length,
-          totalReferences: references.length,
-          totalCategories: categories.length,
-        },
-      };
-    } catch {
-      return null;
+  private async getAvailableWorker(): Promise<Worker> {
+    while (this.freeWorkers.length === 0) {
+      await new Promise((res) => setTimeout(res, 5));
     }
+    return this.freeWorkers.shift()!;
   }
 
-  public async terminate(): Promise<void> {
-    await Promise.all(this.workers.map((w) => w.terminate()));
+  private extractInline(rawItem: any): ExtractedWikiDataset | null {
+    const title: string = rawItem.title || rawItem.pageTitle || 'Wikipedia Article';
+    const url: string = rawItem.url || rawItem.link || `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}`;
+    const html: string = rawItem.html || rawItem.content || rawItem.body || '';
+    const pageId: number | undefined = rawItem.pageId || rawItem.pageid || rawItem.id;
+    const language: string = rawItem.language || rawItem.lang || 'en';
+
+    if (!html) return null;
+
+    const $ = cheerio.load(html);
+
+    const infobox = this.infoboxExtractor.extractInfobox($);
+    const references = this.referenceExtractor.extractReferences($);
+    const categories = this.categoryExtractor.extractCategories($);
+    const tables = this.tableExtractor.extractTables($);
+    const { summary, sections } = this.blockClassifier.extractSectionsAndSummary(html);
+
+    return {
+      article: {
+        pageId,
+        title,
+        url,
+        language,
+      },
+      summary,
+      sections,
+      infobox,
+      tables,
+      references,
+      categories,
+      metadata: {
+        extractedAt: new Date().toISOString(),
+        totalSections: sections.length,
+        totalTables: tables.length,
+        totalReferences: references.length,
+        totalCategories: categories.length,
+      },
+    };
+  }
+
+  public async close(): Promise<void> {
+    for (const worker of this.workers) {
+      await worker.terminate();
+    }
+    this.workers.length = 0;
+    this.freeWorkers.length = 0;
+    this.taskCallbacks.clear();
   }
 }

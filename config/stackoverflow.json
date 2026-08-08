@@ -36,7 +36,7 @@
     "pytorch",
     "huggingface-transformers"
   ],
-  "maxQuestions": 250000,
+  "maxQuestions": 3000,
   "pageSize": 100,
   "minScore": 5,
   "acceptedAnswersOnly": true,
