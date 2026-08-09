@@ -1,28 +1,28 @@
 {
   "stages": {
     "raw": {
-      "enabled": true,
+      "enabled": false,
       "description": "Raw collected data from all sources",
       "paths": [
         "output/raw"
       ]
     },
     "extracted": {
-      "enabled": true,
+      "enabled": false,
       "description": "Structured JSONL records from extraction workers",
       "paths": [
         "output/extracted"
       ]
     },
     "transformed": {
-      "enabled": true,
+      "enabled": false,
       "description": "LLM-ready instruction documents from transformers",
       "paths": [
         "output/transformed"
       ]
     },
     "validated": {
-      "enabled": true,
+      "enabled": false,
       "description": "Quality-gated validated records",
       "paths": [
         "output/validated"
@@ -32,18 +32,18 @@
       "enabled": true,
       "description": "Deduplicated records after SimHash/MinHash filtering",
       "paths": [
-        "output/deduped"
+        "output/dedupedlicated"
       ]
     },
     "corpus": {
-      "enabled": true,
+      "enabled": false,
       "description": "Final merged corpus training file",
       "paths": [
         "output/corpus"
       ]
     },
     "datasets": {
-      "enabled": true,
+      "enabled": false,
       "description": "Split JSONL and TXT datasets (train, validation, test)",
       "paths": [
         "output/datasets"
