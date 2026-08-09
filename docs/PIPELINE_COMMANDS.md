@@ -257,19 +257,22 @@ PYTHONPATH=. python3 train_tokenizer.py \
 
 ### Step 2: Encode Corpus to Binary
 
-Converts text into zero-copy binary token streams (`train.bin`, `validation.bin`):
+Converts pre-split dataset text files (`train.txt`, `validation.txt`, `test.txt`) into zero-copy binary token streams (`train.bin`, `validation.bin`, `test.bin`):
 
 ```bash
 PYTHONPATH=. python3 encode_corpus.py \
-    --corpus output/datasets/txt/train.txt \
+    --corpus output/datasets/txt \
     --tokenizer models/tokenizer \
     --output data \
-    --train-split 0.95 \
     --verbose \
     --stats
 ```
 
-**Output:** `data/train.bin`, `data/validation.bin`, `data/metadata.json`
+> [!NOTE]
+> - **Dataset location**: `--corpus` accepts either a directory path (e.g. `--corpus output/datasets/txt`) or a specific file (e.g. `--corpus output/datasets/txt/train.txt`). If `--corpus` is omitted, `encode_corpus.py` automatically defaults to `output/datasets/txt/`.
+> - **No re-splitting**: `encode_corpus.py` automatically detects pre-split files (`train.txt`, `validation.txt`, `test.txt`) inside the specified folder or alongside `train.txt` and encodes each split directly without re-splitting. The `--train-split` parameter is not needed for pre-split datasets.
+
+**Output:** `data/train.bin`, `data/validation.bin`, `data/test.bin`, `data/metadata.json`
 
 ### Step 3: Train Custom GPT Model
 

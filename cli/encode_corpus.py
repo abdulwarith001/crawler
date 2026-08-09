@@ -202,17 +202,48 @@ def main(args_list: List[str] = None) -> int:
     test_file = None
 
     if args.corpus:
-        train_file = args.corpus
-        # Check if corresponding val/test files exist alongside provided corpus file
-        parent_dir = os.path.dirname(args.corpus)
-        ext = ".txt" if args.corpus.endswith(".txt") else (".jsonl" if args.corpus.endswith(".jsonl") else "")
-        if ext:
-            v_cand = os.path.join(parent_dir, f"validation{ext}")
-            t_cand = os.path.join(parent_dir, f"test{ext}")
-            if os.path.exists(v_cand):
-                val_file = v_cand
-            if os.path.exists(t_cand):
-                test_file = t_cand
+        if not os.path.exists(args.corpus):
+            print(f"Error: Specified corpus path '{args.corpus}' does not exist.", file=sys.stderr)
+            return 1
+
+        if os.path.isdir(args.corpus):
+            txt_train = os.path.join(args.corpus, "train.txt")
+            jsonl_train = os.path.join(args.corpus, "train.jsonl")
+
+            if os.path.exists(txt_train):
+                train_file = txt_train
+                val_cand = os.path.join(args.corpus, "validation.txt")
+                test_cand = os.path.join(args.corpus, "test.txt")
+                if os.path.exists(val_cand):
+                    val_file = val_cand
+                if os.path.exists(test_cand):
+                    test_file = test_cand
+            elif os.path.exists(jsonl_train):
+                train_file = jsonl_train
+                val_cand = os.path.join(args.corpus, "validation.jsonl")
+                test_cand = os.path.join(args.corpus, "test.jsonl")
+                if os.path.exists(val_cand):
+                    val_file = val_cand
+                if os.path.exists(test_cand):
+                    test_file = test_cand
+            else:
+                files = [f for f in os.listdir(args.corpus) if f.endswith(".txt") or f.endswith(".jsonl")]
+                if files:
+                    train_file = os.path.join(args.corpus, sorted(files)[0])
+                else:
+                    print(f"Error: No .txt or .jsonl corpus files found in directory '{args.corpus}'.", file=sys.stderr)
+                    return 1
+        else:
+            train_file = args.corpus
+            parent_dir = os.path.dirname(args.corpus)
+            ext = ".txt" if args.corpus.endswith(".txt") else (".jsonl" if args.corpus.endswith(".jsonl") else "")
+            if ext:
+                v_cand = os.path.join(parent_dir, f"validation{ext}")
+                t_cand = os.path.join(parent_dir, f"test{ext}")
+                if os.path.exists(v_cand):
+                    val_file = v_cand
+                if os.path.exists(t_cand):
+                    test_file = t_cand
     elif os.path.exists(os.path.join(txt_dir, "train.txt")):
         train_file = os.path.join(txt_dir, "train.txt")
         val_file = os.path.join(txt_dir, "validation.txt") if os.path.exists(os.path.join(txt_dir, "validation.txt")) else None

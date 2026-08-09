@@ -78,19 +78,42 @@ PYTHONPATH=. python3 train_tokenizer.py \
 ## Step 2: Stream Encode Corpus (`encode_corpus.py`)
 
 ### Description
-Takes the split training text (`output/datasets/txt/train.txt`) and converts it into zero-memory-footprint binary token streams (`train.bin`, `validation.bin`). It uses memory-mapped `uint16` / `uint32` arrays, allowing multi-gigabyte corpora to be trained efficiently without exceeding system RAM.
+Takes pre-split dataset text files (`output/datasets/txt/train.txt`, `validation.txt`, `test.txt`) and converts them directly into zero-memory-footprint binary token streams (`train.bin`, `validation.bin`, `test.bin`). It uses memory-mapped `uint16` / `uint32` arrays, allowing multi-gigabyte corpora to be trained efficiently without exceeding system RAM.
 
 ### Output Artifacts
 Saved in `--output` directory (default: `data/`):
 - `train.bin`: Binary array of token IDs for training split.
 - `validation.bin`: Binary array of token IDs for validation split.
+- `test.bin`: Binary array of token IDs for test split (if test file exists).
 - `metadata.json`: SHA-256 checksums, total token count, dtype, vocabulary size.
 
 ### Command Syntax & Invocation Examples
+
+#### Option A: Pre-Split Dataset Encoding (Recommended)
+When using pre-split files from `npm run split:dataset`:
 ```bash
-# Standard Corpus Encoding (95% Train / 5% Validation Split)
+# Point to dataset directory (or omit --corpus to auto-detect output/datasets/txt/):
+PYTHONPATH=. python3 encode_corpus.py \
+    --corpus output/datasets/txt \
+    --tokenizer models/tokenizer \
+    --output data \
+    --verbose \
+    --stats
+
+# Or point directly to specific train file:
 PYTHONPATH=. python3 encode_corpus.py \
     --corpus output/datasets/txt/train.txt \
+    --tokenizer models/tokenizer \
+    --output data \
+    --verbose \
+    --stats
+```
+
+#### Option B: Single Un-Split Corpus File
+When starting from a single un-split corpus file:
+```bash
+PYTHONPATH=. python3 encode_corpus.py \
+    --corpus output/corpus/corpus.jsonl \
     --tokenizer models/tokenizer \
     --output data \
     --train-split 0.95 \
@@ -102,10 +125,10 @@ PYTHONPATH=. python3 encode_corpus.py \
 
 | Argument | Short | Type | Default | Description |
 |:---------|:------|:-----|:--------|:------------|
-| `--corpus` | `-c` | `str` | `output/datasets/txt/train.txt` | Path to split training text file (output of Dataset Splitter). |
+| `--corpus` | `-c` | `str` | `None` | Directory path (e.g. `output/datasets/txt`) or specific file path (e.g. `output/datasets/txt/train.txt`). Defaults to `output/datasets/txt/` if omitted. |
 | `--tokenizer` | `-t` | `str` | `models/tokenizer` | Path to trained tokenizer directory containing `tokenizer.json`. |
-| `--output` | `-o` | `str` | `data` | Output directory where `train.bin` and `validation.bin` will be saved. |
-| `--train-split` | - | `float` | `0.95` | Fraction of documents assigned to training split (e.g. 0.95 = 95% train, 5% val). |
+| `--output` | `-o` | `str` | `data` | Output directory where binary files (`train.bin`, `validation.bin`, `test.bin`) will be saved. |
+| `--train-split` | - | `float` | `0.95` | Fraction of documents assigned to training split (only used when encoding a single un-split corpus file). |
 | `--seed` | - | `int` | `42` | Random seed for deterministic train/val splitting. |
 | `--verbose` | - | `flag` | `False` | Displays streaming throughput logs (`tokens/sec`, RAM consumption). |
 | `--stats` | - | `flag` | `False` | Prints full Corpus Encoder Report (token counts, compression ratio) at the end. |
