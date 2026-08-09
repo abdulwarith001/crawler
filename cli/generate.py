@@ -174,6 +174,12 @@ def main(args_list: Optional[List[str]] = None) -> int:
         help="Top-P nucleus sampling (default: 0.9)",
     )
     parser.add_argument(
+        "--repetition-penalty",
+        type=float,
+        default=1.2,
+        help="Repetition penalty factor (>1.0 reduces repeated tokens/spaces, default: 1.2)",
+    )
+    parser.add_argument(
         "--context-length",
         type=int,
         default=None,
@@ -246,6 +252,7 @@ def main(args_list: Optional[List[str]] = None) -> int:
             temperature=args.temperature,
             top_k=args.top_k,
             top_p=args.top_p,
+            repetition_penalty=args.repetition_penalty,
             device=device,
             stream=True,
         )
@@ -255,7 +262,7 @@ def main(args_list: Optional[List[str]] = None) -> int:
     print("\n=================================================================")
     print("         Interactive GPT Generation REPL (Type 'exit' to quit)    ")
     print("=================================================================")
-    print(f"Model: {preset} | Temp: {args.temperature} | Top-K: {args.top_k} | Top-P: {args.top_p}")
+    print(f"Model: {preset} | Temp: {args.temperature} | Top-K: {args.top_k} | Top-P: {args.top_p} | Rep Penalty: {args.repetition_penalty}")
     print("Type a prompt and press Enter to generate text:\n")
 
     while True:
@@ -276,6 +283,7 @@ def main(args_list: Optional[List[str]] = None) -> int:
                 temperature=args.temperature,
                 top_k=args.top_k,
                 top_p=args.top_p,
+                repetition_penalty=args.repetition_penalty,
                 device=device,
                 stream=True,
             )
