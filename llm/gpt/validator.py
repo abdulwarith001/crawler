@@ -45,6 +45,10 @@ def validate_gpt_input(
             f"Sequence length ({seq_len}) exceeds configured maximum context_length ({context_length})"
         )
 
+    # Bypass .item() CPU sync during torch.compile graph tracing to avoid graph breaks
+    if hasattr(torch, "compiler") and hasattr(torch.compiler, "is_compiling") and torch.compiler.is_compiling():
+        return True
+
     if (input_ids < 0).any() or (input_ids >= vocab_size).any():
         min_val = int(input_ids.min().item())
         max_val = int(input_ids.max().item())

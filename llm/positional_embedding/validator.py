@@ -29,6 +29,10 @@ def validate_position_ids(position_ids: torch.Tensor, context_length: int) -> bo
     if position_ids.numel() == 0:
         return True
 
+    # Bypass .item() CPU sync during torch.compile graph tracing to avoid graph breaks
+    if hasattr(torch, "compiler") and hasattr(torch.compiler, "is_compiling") and torch.compiler.is_compiling():
+        return True
+
     min_id = int(position_ids.min().item())
     max_id = int(position_ids.max().item())
 
