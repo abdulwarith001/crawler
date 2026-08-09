@@ -15,6 +15,7 @@ def validate_token_ids(input_ids: torch.Tensor, vocab_size: int) -> bool:
         vocab_size: Vocabulary size integer bound.
         
     Returns:
+    
         True if valid.
         
     Raises:
@@ -27,6 +28,10 @@ def validate_token_ids(input_ids: torch.Tensor, vocab_size: int) -> bool:
         raise InvalidTokenIDError(f"input_ids must have integer data type, got {input_ids.dtype}")
 
     if input_ids.numel() == 0:
+        return True
+
+    # Bypass .item() CPU sync during torch.compile graph tracing to avoid graph breaks
+    if hasattr(torch, "compiler") and hasattr(torch.compiler, "is_compiling") and torch.compiler.is_compiling():
         return True
 
     min_id = int(input_ids.min().item())

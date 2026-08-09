@@ -301,7 +301,19 @@ PYTHONPATH=. python3 evaluate.py \
 
 **Output:** Loss, Perplexity, `output/test_evaluation_report.json`, and updated `checkpoints/v1/model_manifest.json`
 
-### Step 5: Text Generation & Interactive REPL
+### Step 5: Inspect Model Architecture & Manifest
+
+Inspects checkpoint parameter counts, layer details, dataset hashes, and manifest summary:
+
+```bash
+# Auto-discovers latest/best checkpoint
+PYTHONPATH=. python3 inspect_model.py
+
+# Or inspect specific checkpoint
+PYTHONPATH=. python3 inspect_model.py --checkpoint checkpoints/v1/best_checkpoint_small.pt
+```
+
+### Step 6: Text Generation & Interactive REPL
 
 Runs interactive terminal chat REPL or single prompt inference:
 
