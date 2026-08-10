@@ -419,7 +419,8 @@ class ManifestGenerator:
         Returns:
             Path to saved manifest file.
         """
-        os.makedirs(self.manifest_dir, exist_ok=True)
+        manifest_dir = os.path.dirname(self.manifest_path)
+        os.makedirs(manifest_dir, exist_ok=True)
         tmp_path = self.manifest_path + ".tmp"
         try:
             with open(tmp_path, "w", encoding="utf-8") as f:

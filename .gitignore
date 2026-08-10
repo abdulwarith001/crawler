@@ -23,6 +23,7 @@ coverage/
 *.bin
 *.zip
 architectural-improvments/
+training/
 
 # Data & Pipeline Output (Root Folders Only)
 /output/

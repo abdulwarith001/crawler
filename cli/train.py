@@ -99,7 +99,7 @@ def main(args_list: List[str] = None) -> int:
     parser.add_argument("--dataset-dir", "-d", type=str, default="data", help="Dataset directory containing train.bin")
     parser.add_argument("--checkpoint-dir", type=str, default="checkpoints", help="Output base checkpoint directory")
     parser.add_argument("--version", "-v", type=str, default=None, help="Target model version directory name (e.g. v1, v2). Auto-incremented if omitted.")
-    parser.add_argument("--resume", type=str, default=None, help="Checkpoint path to resume training")
+    parser.add_argument("--resume", "--resume-checkpoint", dest="resume", type=str, default=None, help="Checkpoint path to resume training")
     parser.add_argument("--compile", action="store_true", help="Compile model with torch.compile")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
     parser.add_argument("--max-checkpoints", type=int, default=2, help="Maximum periodic step checkpoints to keep (default: 2)")
