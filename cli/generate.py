@@ -22,6 +22,7 @@ import torch.nn.functional as F
 
 from llm.config.defaults import get_preset
 from llm.gpt.model import GPTModel
+from llm.evaluation.generation_diagnostics import generate_tokens_with_diagnostics
 from llm.tokenizer.tokenizer import Tokenizer
 
 
@@ -40,83 +41,22 @@ def generate_tokens(
     """
     Generate auto-regressive continuation text for a given prompt string.
     """
-    model.eval()
-
-    # 1. Encode prompt
-    prompt_ids = tokenizer.encode(prompt, allowed_special=True)
-    if not prompt_ids:
-        prompt_ids = [tokenizer.vocab.eos_token_id or 3]
-
-    input_ids = torch.tensor([prompt_ids], dtype=torch.long, device=device)
-    context_length = model.model_config.context_length
-
+    res = generate_tokens_with_diagnostics(
+        model=model,
+        tokenizer=tokenizer,
+        prompt=prompt,
+        max_new_tokens=max_new_tokens,
+        temperature=temperature,
+        top_k=top_k,
+        top_p=top_p,
+        repetition_penalty=repetition_penalty,
+        device=device,
+    )
     if stream:
         print("\nAI: ", end="", flush=True)
-
-    generated_ids = prompt_ids.copy()
-    eos_id = tokenizer.vocab._special_token_to_id.get("<|endoftext|>", tokenizer.vocab._special_token_to_id.get("<eos>", 3))
-
-    last_text = prompt
-
-    with torch.no_grad():
-        for _ in range(max_new_tokens):
-            # Crop to context window if input exceeds max context length
-            idx_cond = input_ids[:, -context_length:]
-            
-            # Forward pass
-            logits = model(idx_cond)
-            logits = logits[:, -1, :]  # Shape: [1, vocab_size]
-
-            # Apply repetition penalty
-            if repetition_penalty > 1.0:
-                for token_id in set(generated_ids):
-                    if logits[0, token_id] < 0:
-                        logits[0, token_id] *= repetition_penalty
-                    else:
-                        logits[0, token_id] /= repetition_penalty
-
-            # Apply temperature
-            if temperature > 0.0:
-                logits = logits / temperature
-
-                # Top-K filtering
-                if top_k > 0:
-                    v, _ = torch.topk(logits, min(top_k, logits.size(-1)))
-                    logits[logits < v[:, [-1]]] = -float("Inf")
-
-                # Top-P (Nucleus) filtering
-                if top_p < 1.0:
-                    sorted_logits, sorted_indices = torch.sort(logits, descending=True)
-                    cumulative_probs = torch.cumsum(F.softmax(sorted_logits, dim=-1), dim=-1)
-                    sorted_indices_to_remove = cumulative_probs > top_p
-                    sorted_indices_to_remove[..., 1:] = sorted_indices_to_remove[..., :-1].clone()
-                    sorted_indices_to_remove[..., 0] = 0
-                    indices_to_remove = sorted_indices_to_remove.scatter(1, sorted_indices, sorted_indices_to_remove)
-                    logits[indices_to_remove] = -float("Inf")
-
-                probs = F.softmax(logits, dim=-1)
-                next_token = torch.multinomial(probs, num_samples=1)
-            else:
-                # Greedy decoding
-                next_token = torch.argmax(logits, dim=-1, keepdim=True)
-
-            token_id = next_token.item()
-            if token_id == eos_id:
-                break
-
-            generated_ids.append(token_id)
-            input_ids = torch.cat((input_ids, next_token), dim=1)
-
-            if stream:
-                current_text = tokenizer.decode(generated_ids, skip_special_tokens=False)
-                delta_text = current_text[len(last_text):]
-                print(delta_text, end="", flush=True)
-                last_text = current_text
-
-    if stream:
-        print("\n")
-
-    return tokenizer.decode(generated_ids, skip_special_tokens=True)
+        print(res["generated_text_only"], flush=True)
+        print()
+    return res["full_text"]
 
 
 def main(args_list: Optional[List[str]] = None) -> int:

@@ -60,6 +60,11 @@
       "description": "Pipeline configuration files",
       "paths": ["config"]
     },
+    "evaluations": {
+      "enabled": true,
+      "description": "Automated evaluation benchmarks, diagnostic logs, and side-by-side results",
+      "paths": ["evaluations"]
+    },
     "rejected": {
       "enabled": false,
       "description": "Rejected records from quality gates (usually not needed)",

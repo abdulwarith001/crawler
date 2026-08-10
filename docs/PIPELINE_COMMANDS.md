@@ -313,7 +313,27 @@ PYTHONPATH=. python3 inspect_model.py
 PYTHONPATH=. python3 inspect_model.py --checkpoint checkpoints/v1/best_checkpoint_small.pt
 ```
 
-### Step 6: Text Generation & Interactive REPL
+### Step 6: Automated Benchmark Evaluation Suite & Comparison
+
+Runs automated prompt benchmarks, collects token diagnostics, and compares checkpoints side-by-side:
+
+```bash
+# 1. Run automated evaluation suite over prompts.json
+PYTHONPATH=. python3 evaluate_model.py \
+    --checkpoint checkpoints/v1/checkpoint_medium_step_11000.pt \
+    --tokenizer models/v1/tokenizer \
+    --prompts evaluation-config/prompts.json \
+    --output evaluations/v1
+
+# 2. Compare step evaluations side-by-side
+PYTHONPATH=. python3 compare_evaluations.py \
+    evaluations/v1/step_4000 \
+    evaluations/v1/step_11000
+```
+
+**Output:** Self-contained step directory `evaluations/v1/step_11000/` containing `metadata.json`, `statistics.json`, `result.json`, `tokens.json`, and registry `manifest.json`. See [EVALUATION_GUIDE.md](file:///Users/engmare/personal-projects/crawler/docs/EVALUATION_GUIDE.md) for complete details.
+
+### Step 7: Text Generation & Interactive REPL
 
 Runs interactive terminal chat REPL or single prompt inference:
 
