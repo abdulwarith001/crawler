@@ -35,7 +35,7 @@ class GPTCrossEntropyLoss(nn.Module):
         ignore_index: int = -100,
         label_smoothing: float = 0.0,
         reduction: str = "mean",
-        shift_labels: bool = True,
+        shift_labels: bool = False,
     ) -> None:
         """
         Initialize GPTCrossEntropyLoss module.

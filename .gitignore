@@ -42,3 +42,4 @@ config/env.json
 .DS_Store
 .vscode/
 .idea/
+scripts/
