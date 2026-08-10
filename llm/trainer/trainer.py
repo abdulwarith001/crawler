@@ -206,6 +206,35 @@ class GPTTrainer:
         print("=" * 62)
         print()
 
+    def _print_epoch_roadmap(self) -> None:
+        """
+        Print epoch-by-step roadmap table showing step ranges per epoch.
+        """
+        steps_per_epoch = len(self.train_dataloader) // self.config.gradient_accumulation_steps
+        total_epochs = self.config.epochs
+        total_steps = steps_per_epoch * total_epochs
+
+        print("=" * 62)
+        print("                  EPOCH ROADMAP")
+        print("=" * 62)
+        print(f"  {'Epoch':<10} {'Label':<20} {'Step Range':<22}")
+        print("-" * 62)
+
+        for e in range(total_epochs):
+            start_step = e * steps_per_epoch
+            end_step = (e + 1) * steps_per_epoch - 1
+            label = "Current" if e == self.current_epoch else ("Final" if e == total_epochs - 1 else "")
+            marker = " <--" if e == self.current_epoch else ""
+            print(f"  Epoch {e:<3} {'(' + label + ')' if label else '':<20} Steps {start_step:,} → {end_step:,}{marker}")
+
+        print("-" * 62)
+        print(f"  Steps/Epoch       : {steps_per_epoch:,}")
+        print(f"  Total Steps       : {total_steps:,}")
+        print(f"  Tokens/Step       : {self.config.effective_batch_size * self.model_config.context_length:,}")
+        print(f"  Total Tokens      : {total_steps * self.config.effective_batch_size * self.model_config.context_length:,}")
+        print("=" * 62)
+        print()
+
     def train(self) -> Dict[str, Any]:
         """
         Execute full multi-epoch training loop.
@@ -215,6 +244,7 @@ class GPTTrainer:
         """
         self.model.train()
         self.print_model_summary()
+        self._print_epoch_roadmap()
         TrainerLogger.print_header()
 
         # Record training start time for manifest

@@ -104,6 +104,8 @@ export class CorpusBuilder {
     let totalChars = 0;
     let totalWords = 0;
     const sourceCounts: Record<string, number> = {};
+    const sourceChars: Record<string, number> = {};
+    const sourceWords: Record<string, number> = {};
     const licenseCounts: Record<string, number> = {};
     const hash = crypto.createHash('sha256');
 
@@ -135,7 +137,10 @@ export class CorpusBuilder {
               totalWords += doc.text.split(/\s+/).filter(Boolean).length;
 
               const src = doc.source || 'unknown';
+              const docWordCount = doc.text.split(/\s+/).filter(Boolean).length;
               sourceCounts[src] = (sourceCounts[src] || 0) + 1;
+              sourceChars[src] = (sourceChars[src] || 0) + doc.text.length;
+              sourceWords[src] = (sourceWords[src] || 0) + docWordCount;
 
               const lic = String((doc.metadata && (doc.metadata.license || doc.metadata.licenseType)) || 'unknown');
               licenseCounts[lic] = (licenseCounts[lic] || 0) + 1;
@@ -160,7 +165,10 @@ export class CorpusBuilder {
         totalWords += doc.text.split(/\s+/).filter(Boolean).length;
 
         const src = doc.source || 'unknown';
+        const docWordCount = doc.text.split(/\s+/).filter(Boolean).length;
         sourceCounts[src] = (sourceCounts[src] || 0) + 1;
+        sourceChars[src] = (sourceChars[src] || 0) + doc.text.length;
+        sourceWords[src] = (sourceWords[src] || 0) + docWordCount;
         perPluginCount[src] = (perPluginCount[src] || 0) + 1;
 
         const lic = String((doc.metadata && (doc.metadata.license || doc.metadata.licenseType)) || 'unknown');
@@ -209,10 +217,14 @@ export class CorpusBuilder {
       outputDir
     );
 
-    const sourcesBreakdown: Record<string, { count: number; percentage: number }> = {};
+    const sourcesBreakdown: Record<string, { count: number; percentage: number; characters: number; words: number; characterPercentage: number; wordPercentage: number }> = {};
     for (const [srcName, cnt] of Object.entries(sourceCounts)) {
       const pct = totalDocumentsConverted > 0 ? Math.round((cnt / totalDocumentsConverted) * 10000) / 100 : 0;
-      sourcesBreakdown[srcName] = { count: cnt, percentage: pct };
+      const chars = sourceChars[srcName] || 0;
+      const words = sourceWords[srcName] || 0;
+      const charPct = totalChars > 0 ? Math.round((chars / totalChars) * 10000) / 100 : 0;
+      const wordPct = totalWords > 0 ? Math.round((words / totalWords) * 10000) / 100 : 0;
+      sourcesBreakdown[srcName] = { count: cnt, percentage: pct, characters: chars, words: words, characterPercentage: charPct, wordPercentage: wordPct };
     }
     await this.writer.writeSourceBreakdown({ sources: sourcesBreakdown }, outputDir);
     await this.writer.writeLicenseReport({ licenses: licenseCounts }, outputDir);

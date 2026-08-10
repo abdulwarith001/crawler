@@ -1,0 +1,287 @@
+We have completed Stage 1 pretraining of our GPT model from scratch.
+
+Current setup:
+- Model: custom GPT, ~350M parameters
+- Tokenizer: custom BPE
+- Vocabulary: 32,000 tokens
+- Context length: 1024
+- Dataset: ~125M training tokens
+- Validation: ~6.8M tokens
+- Test: ~7.5M tokens
+- Training: PyTorch + CUDA
+- Stage 1 dataset is primarily technical/web/code-oriented text
+- Stage 1 is intended to teach the model general language, syntax, programming concepts, and factual patterns.
+
+I now want to design and execute STAGE 2: HIGH-QUALITY INSTRUCTION / CONVERSATIONAL FINE-TUNING.
+
+The goal is to make the pretrained model significantly better at:
+- following instructions
+- answering questions
+- maintaining conversational context
+- explaining concepts
+- producing structured answers
+- reasoning through problems
+- refusing/handling inappropriate requests appropriately
+- behaving like an actual assistant rather than simply continuing text
+
+I want you to design the entire Stage 2 pipeline.
+
+IMPORTANT:
+Do NOT jump directly into training.
+
+First investigate and propose the DATA pipeline.
+
+Specifically:
+
+1. DATA SOURCING
+Identify high-quality publicly available conversational/instruction datasets that can legally be used for research/model training.
+
+Prefer datasets containing:
+- multi-turn conversations
+- instruction → response pairs
+- question answering
+- explanations
+- reasoning
+- coding conversations
+- general assistant behavior
+
+Use Hugging Face where appropriate.
+
+For each recommended dataset provide:
+- dataset name
+- Hugging Face repository
+- approximate size
+- approximate token count if available
+- license
+- quality level
+- whether it is suitable for commercial use
+- whether it contains synthetic/generated data
+- whether it contains multi-turn conversations
+- strengths
+- weaknesses
+- whether you recommend including it
+
+Do not recommend datasets blindly. Check their actual licenses and contents.
+
+2. TARGET DATASET SIZE
+
+Our Stage 1 training corpus is approximately 125M tokens.
+
+I am considering approximately 20M high-quality conversational/instruction tokens for Stage 2.
+
+Determine whether:
+- 20M is enough
+- 20M is too much
+- 20M is too little
+
+Explain the reasoning specifically for a ~350M parameter model.
+
+Also propose an ideal Stage 2 token range, e.g. 10M, 20M, 50M, etc.
+
+3. DATA MIX
+
+Design a concrete mixture.
+
+For example:
+
+General conversations: X%
+Instruction following: X%
+Question answering: X%
+Coding: X%
+Reasoning/math: X%
+Technical explanations: X%
+Multi-turn conversations: X%
+
+Give actual approximate token counts for a 20M-token target.
+
+4. DATA QUALITY
+
+I do NOT want to dump random Hugging Face conversations into the model.
+
+Design a filtering/quality pipeline that includes things such as:
+- duplicate removal
+- near-duplicate detection
+- malformed conversation detection
+- minimum/maximum length
+- language filtering
+- toxic/unsafe content handling
+- low-quality response detection
+- prompt/response consistency
+- code quality filtering
+- excessive repetition
+- synthetic-data detection if relevant
+
+Explain what should happen to a sample from raw dataset → final training example.
+
+5. DATA FORMAT
+
+Design the exact JSONL format that Stage 2 should use.
+
+For example:
+
+{
+  "messages": [
+    {"role": "user", "content": "..."},
+    {"role": "assistant", "content": "..."}
+  ]
+}
+
+But determine whether I need:
+- system messages
+- user messages
+- assistant messages
+- tool messages
+- special tokens
+- conversation IDs
+- metadata
+
+Also explain how this should be converted into tokens using my existing 32K BPE tokenizer.
+
+6. TOKENIZER
+
+We are using the SAME 32K tokenizer from Stage 1.
+
+Determine whether Stage 2 should:
+- keep the tokenizer unchanged
+- train another tokenizer
+- add special tokens
+
+I strongly prefer keeping the tokenizer unless there is a real technical reason not to.
+
+7. TRAINING STRATEGY
+
+Design the Stage 2 training procedure.
+
+I need concrete recommendations for:
+- learning rate
+- batch size
+- gradient accumulation
+- context length
+- number of epochs
+- warmup
+- LR scheduler
+- weight decay
+- gradient clipping
+- checkpoint frequency
+- validation frequency
+
+Explain how Stage 2 differs from Stage 1 pretraining.
+
+8. FULL FINE-TUNING VS OTHER METHODS
+
+Compare:
+- full-parameter fine-tuning
+- LoRA
+- QLoRA
+
+For my ~350M model, tell me which one you recommend and WHY.
+
+Do not automatically recommend LoRA just because it is popular.
+
+9. LOSS MASKING
+
+Explain exactly which tokens should contribute to the loss.
+
+For a conversation:
+
+USER: What is Linux?
+ASSISTANT: Linux is an operating system...
+
+Should the model be trained on:
+- both user + assistant tokens
+- assistant tokens only
+- system + assistant tokens
+
+Recommend the correct approach for this project and explain why.
+
+10. CHAT TEMPLATE
+
+Design the special-token/chat-template format that inference should use.
+
+It must be consistent between:
+- Stage 2 training
+- tokenizer
+- generate.py
+- future inference
+
+Give the exact format.
+
+11. EVALUATION
+
+Design an evaluation set that is NEVER included in Stage 2 training.
+
+Include:
+- instruction following
+- factual QA
+- coding
+- reasoning
+- conversation
+- summarization
+- explanation
+- refusal/safety behavior
+
+Explain how to compare:
+Stage 1 checkpoint vs Stage 2 checkpoint.
+
+I want measurable metrics, not just "it feels better."
+
+12. STAGE 2 TRAINING COMMAND
+
+Based on my existing training infrastructure, eventually provide the exact command I should run.
+
+But ONLY after designing the pipeline.
+
+13. IMPLEMENTATION CHANGES
+
+Inspect the architecture of my current project if the repository/code is available.
+
+Determine exactly what needs to change in:
+- dataset loader
+- tokenizer
+- training loop
+- loss masking
+- checkpointing
+- validation
+- generate.py
+- chat template
+
+Do not rewrite working Stage 1 components unnecessarily.
+
+14. DATASET ACQUISITION SCRIPT
+
+Eventually design a reproducible pipeline such as:
+
+raw/
+  dataset_a/
+  dataset_b/
+
+processed/
+  conversations.jsonl
+
+filtered/
+  conversations.jsonl
+
+tokenized/
+  train.bin
+  validation.bin
+  test.bin
+
+Every transformation should be deterministic and reproducible.
+
+15. IMPORTANT CONSTRAINT
+
+Do not tell me to simply "download 20M tokens from Hugging Face."
+
+I want a technically serious dataset engineering pipeline where we can explain:
+- where every example came from
+- why it was selected
+- what filtering was applied
+- what percentage was discarded
+- how many final tokens we have
+- what the final data mixture is
+
+The end result should be a production-quality Stage 2 instruction-tuning pipeline for my custom 350M GPT.
+
+Start by researching the available datasets and proposing the Stage 2 data strategy.
+
+Do NOT start coding until the data strategy is established.

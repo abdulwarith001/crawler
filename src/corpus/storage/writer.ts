@@ -20,7 +20,7 @@ export interface CorpusStatistics {
 }
 
 export interface SourceBreakdown {
-  sources: Record<string, { count: number; percentage: number }>;
+  sources: Record<string, { count: number; percentage: number; characters: number; words: number; characterPercentage: number; wordPercentage: number }>;
 }
 
 export interface LicenseReport {

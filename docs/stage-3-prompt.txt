@@ -1,0 +1,193 @@
+You are now designing Stage 3 of our custom GPT training pipeline.
+
+STAGE 3 — PREFERENCE / ALIGNMENT TRAINING
+==========================================
+
+Stage 1:
+- Large-scale pretraining from raw technical/web text.
+- ~350M parameter GPT.
+- 32K BPE tokenizer.
+
+Stage 2:
+- Supervised Fine-Tuning (SFT) on a high-quality instruction/conversation dataset.
+- Stage 2 teaches the model how to follow instructions and behave conversationally.
+
+Stage 3 is the final alignment stage.
+
+OBJECTIVE
+---------
+
+Stage 3 should teach the model to prefer better responses over worse responses.
+
+We will use preference optimization, initially using DPO (Direct Preference Optimization).
+
+The model should learn preferences such as:
+
+- Correct answer > incorrect answer
+- Helpful answer > unhelpful answer
+- Relevant answer > irrelevant answer
+- Good instruction following > ignoring instructions
+- Clear answer > confusing answer
+- Accurate code > broken code
+- Proper reasoning > unsupported conclusions
+- Concise answer when appropriate > unnecessary verbosity
+- Honest uncertainty > hallucination
+- Safe/appropriate response > inappropriate response
+
+PREFERENCE DATASET
+------------------
+
+Create a preference dataset using this structure:
+
+{
+  "prompt": "...",
+  "chosen": "...",
+  "rejected": "..."
+}
+
+Where:
+
+prompt:
+The user's instruction/question.
+
+chosen:
+The response that should be preferred.
+
+rejected:
+A plausible but inferior response.
+
+The rejected response should NOT simply be nonsense.
+
+It should represent realistic mistakes an LLM might make.
+
+Examples:
+
+- Correct answer vs subtly incorrect answer
+- Well-followed instruction vs partially ignored instruction
+- Good code vs code containing a realistic bug
+- Accurate explanation vs misleading explanation
+- Concise response vs unnecessarily verbose response
+- Properly grounded answer vs hallucinated information
+- Correct reasoning vs reasoning containing a logical error
+
+DATASET TARGET
+--------------
+
+Start with approximately:
+
+100,000 preference pairs.
+
+Initial split:
+
+90,000 training pairs
+10,000 validation pairs
+
+Do not assume that more examples automatically produce a better model.
+
+Quality and diversity are more important than blindly increasing dataset size.
+
+RECOMMENDED DATA DISTRIBUTION
+-----------------------------
+
+Use a diverse mixture such as:
+
+30% coding / software engineering
+20% technical explanations
+15% reasoning / problem solving
+15% instruction following
+10% general conversation
+10% general knowledge
+
+These percentages are guidelines, not rigid requirements.
+
+The dataset should reflect the capabilities we want from the final model.
+
+TRAINING
+--------
+
+Start conservatively.
+
+Initial experiment:
+
+- DPO
+- 1 epoch
+- Low learning rate
+- Use the Stage 2 model as the starting policy
+- Keep the Stage 2 model unchanged
+- Save Stage 3 checkpoints separately
+
+Do NOT immediately train for many epochs.
+
+After the first run, compare Stage 3 against Stage 2.
+
+EVALUATION
+----------
+
+Create a fixed evaluation suite that is never used for training.
+
+Test:
+
+1. Coding
+2. Technical knowledge
+3. Reasoning
+4. Instruction following
+5. General knowledge
+6. Conversation
+7. Hallucination resistance
+8. Formatting / constraint following
+
+Compare:
+
+Stage 2 → Stage 3
+
+We want:
+
+Conversation quality       ↑
+Instruction following      ↑
+Response quality           ↑
+Coding ability             ≈ or ↑
+Technical knowledge        ≈
+Reasoning                  ≈ or ↑
+General knowledge          ≈
+
+If Stage 3 improves conversation but noticeably damages technical or coding ability, investigate the preference dataset and training strength.
+
+IMPORTANT
+---------
+
+Stage 3 should NOT be treated as another knowledge-pretraining stage.
+
+Stage 1 taught the model knowledge and language patterns.
+
+Stage 2 taught the model how to respond to instructions.
+
+Stage 3 teaches the model which responses are preferable.
+
+Do not overwrite Stage 1 or Stage 2 checkpoints.
+
+Use versioned artifacts, for example:
+
+checkpoints/v1/  → Stage 1
+checkpoints/v2/  → Stage 2
+checkpoints/v3/  → Stage 3
+
+The tokenizer must remain the same throughout all stages.
+
+Before implementing anything, inspect the existing training architecture and determine:
+
+1. How the current model checkpoint is loaded.
+2. How the Stage 2 model will be loaded as the starting model.
+3. Whether a reference model is required for DPO.
+4. How preference data should be represented.
+5. How the dataset should be tokenized using the existing 32K tokenizer.
+6. How padding/masking should work.
+7. How chosen/rejected responses should be batched.
+8. How DPO loss should be calculated.
+9. What checkpoints and metrics should be saved.
+10. How to evaluate Stage 3 against Stage 2.
+
+Do not modify unrelated parts of the project.
+
+Do not start training yet.
+
+First design and inspect the Stage 3 pipeline, identify any architectural changes required, and propose the implementation plan.
