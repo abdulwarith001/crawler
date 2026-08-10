@@ -160,17 +160,45 @@ PYTHONPATH=. python3 train.py \
     --context-length 512
 ```
 
-#### Option B: Full Training (GPU / CUDA Server)
+#### Option B: Full GPU / CUDA Pre-training (RunPod / Cloud Server)
+```bash
+# Running in foreground (keep terminal window open):
+PYTHONPATH=. python3 train.py \
+    --preset medium \
+    --dataset-dir data/v1 \
+    --checkpoint-dir checkpoints \
+    --version v1 \
+    --epochs 5 \
+    --batch-size 4 \
+    --gradient-accumulation-steps 8 \
+    --learning-rate 3e-4
+```
+
+#### Option C: Persistent Cloud Background Execution (`tmux` or `nohup`)
+Closing a browser or terminal tab kills foreground processes. Run inside `tmux` or `nohup` so training continues uninterrupted:
+```bash
+# Recommended: tmux
+tmux new -s train
+PYTHONPATH=. python3 train.py --preset medium --dataset-dir data/v1 --checkpoint-dir checkpoints --epochs 5 --batch-size 4 --gradient-accumulation-steps 8
+# Detach: Press Ctrl+B then D. Re-attach later: tmux attach -t train
+
+# Alternative: nohup
+PYTHONPATH=. nohup python3 train.py --preset medium --dataset-dir data/v1 --checkpoint-dir checkpoints --epochs 5 --batch-size 4 --gradient-accumulation-steps 8 > training.log 2>&1 &
+tail -f training.log
+```
+
+#### Option D: Resuming Training from a Checkpoint (`--resume-checkpoint`)
+If training is interrupted, resume seamlessly from any saved step checkpoint without losing optimizer or learning rate state:
 ```bash
 PYTHONPATH=. python3 train.py \
-    --preset small \
-    --dataset-dir data \
+    --preset medium \
+    --dataset-dir data/v1 \
     --checkpoint-dir checkpoints \
+    --version v1 \
     --epochs 5 \
-    --batch-size 16 \
-    --context-length 1024 \
-    --gradient-accumulation-steps 4 \
-    --learning-rate 3e-4
+    --batch-size 4 \
+    --gradient-accumulation-steps 8 \
+    --resume-checkpoint checkpoints/v1/checkpoint_medium_step_15000.pt
 ```
 
 ### Available Architecture Presets

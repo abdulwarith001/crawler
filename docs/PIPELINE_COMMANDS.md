@@ -286,7 +286,35 @@ PYTHONPATH=. python3 train.py --preset tiny --dataset-dir data --checkpoint-dir 
 PYTHONPATH=. python3 train.py --preset small --dataset-dir data --checkpoint-dir checkpoints --epochs 5 --batch-size 16 --context-length 1024 --gradient-accumulation-steps 4 --learning-rate 3e-4
 ```
 
-**Output:** `checkpoints/v1/best_checkpoint_small.pt`, `checkpoints/v1/model_manifest.json`
+> [!TIP]
+> **Persistent Cloud Training (`tmux` / `nohup`)**:
+> Closing a cloud terminal tab (RunPod) terminates foreground processes. Run training inside `tmux` or `nohup` so it continues uninterrupted:
+> ```bash
+> # Option 1: tmux (Recommended)
+> tmux new -s train
+> PYTHONPATH=. python3 train.py --preset medium --dataset-dir data/v1 --checkpoint-dir checkpoints --epochs 5 --batch-size 4 --gradient-accumulation-steps 8
+> # Detach with Ctrl+B then D. Re-attach later with: tmux attach -t train
+>
+> # Option 2: nohup
+> PYTHONPATH=. nohup python3 train.py --preset medium --dataset-dir data/v1 --checkpoint-dir checkpoints --epochs 5 --batch-size 4 --gradient-accumulation-steps 8 > training.log 2>&1 &
+> tail -f training.log
+> ```
+
+> [!IMPORTANT]
+> **Resuming Training from a Checkpoint**:
+> If training stops or is interrupted, resume seamlessly from any saved step checkpoint without losing optimizer or learning rate state:
+> ```bash
+> PYTHONPATH=. python3 train.py \
+>     --preset medium \
+>     --dataset-dir data/v1 \
+>     --checkpoint-dir checkpoints \
+>     --epochs 5 \
+>     --batch-size 4 \
+>     --gradient-accumulation-steps 8 \
+>     --resume-checkpoint checkpoints/v1/checkpoint_medium_step_15000.pt
+> ```
+
+**Output:** `checkpoints/v1/best_checkpoint_small.pt`, `checkpoints/v1/checkpoint_medium_step_15000.pt`, `checkpoints/v1/model_manifest.json`
 
 ### Step 4: Post-Training Test Set Benchmark Evaluation
 

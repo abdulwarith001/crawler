@@ -22,6 +22,7 @@ coverage/
 *.ckpt
 *.bin
 *.zip
+architectural-improvments/
 
 # Data & Pipeline Output (Root Folders Only)
 /output/
