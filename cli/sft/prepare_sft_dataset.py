@@ -27,6 +27,59 @@ from llm.sft.quality import QualityStats, SFTQualityFilter
 from llm.tokenizer.tokenizer import Tokenizer
 
 
+def ensure_oasst_dataset_formatted(oasst_path: str) -> None:
+    """Check if oasst.jsonl contains unlinked raw tree nodes, and format them into paired conversations if needed."""
+    if not os.path.exists(oasst_path):
+        return
+
+    with open(oasst_path, "r", encoding="utf-8") as f:
+        first_line = f.readline().strip()
+
+    if not first_line:
+        return
+
+    try:
+        first_rec = json.loads(first_line)
+    except Exception:
+        return
+
+    # If first_rec is an unlinked raw node (has 'message_id' and NOT 'messages')
+    if isinstance(first_rec, dict) and "message_id" in first_rec and "messages" not in first_rec:
+        print(f"[PrepareSFT] Auto-formatting unlinked OASST tree nodes in '{oasst_path}' into conversation pairs...")
+        raw_nodes = {}
+        with open(oasst_path, "r", encoding="utf-8") as f_in:
+            for line in f_in:
+                l_str = line.strip()
+                if l_str:
+                    try:
+                        n = json.loads(l_str)
+                        if isinstance(n, dict) and n.get("lang") == "en" and not n.get("deleted") and "message_id" in n:
+                            raw_nodes[n["message_id"]] = n
+                    except Exception:
+                        pass
+
+        paired_records = []
+        for m_id, node in raw_nodes.items():
+            if node.get("role") == "assistant" and node.get("parent_id") in raw_nodes:
+                parent = raw_nodes[node["parent_id"]]
+                if parent.get("role") == "prompter":
+                    user_text = parent.get("text", "").strip()
+                    asst_text = node.get("text", "").strip()
+                    if user_text and asst_text:
+                        paired_records.append({
+                            "id": f"oasst_{m_id[:8]}",
+                            "messages": [
+                                {"role": "user", "content": user_text},
+                                {"role": "assistant", "content": asst_text},
+                            ]
+                        })
+
+        with open(oasst_path, "w", encoding="utf-8") as f_out:
+            for rec in paired_records:
+                f_out.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        print(f"[PrepareSFT] ✅ Successfully formatted '{oasst_path}' ({len(paired_records):,} paired conversations).")
+
+
 def download_raw_sft_datasets(raw_dir: str) -> None:
     """
     Downloads real open-source SFT datasets directly from Hugging Face Hub into raw_dir.
@@ -138,40 +191,7 @@ def download_raw_sft_datasets(raw_dir: str) -> None:
         except Exception as err:
             print(f"  ⚠️ Failed to download 'oasst': {err}")
     else:
-        # Check if existing oasst.jsonl is unlinked raw tree nodes; if so, process and convert in-place
-        with open(oasst_target, "r", encoding="utf-8") as f_in:
-            first_line = f_in.readline().strip()
-            if first_line and "messages" not in first_line:
-                print("  🔄 Re-formatting unlinked OASST tree nodes into conversation pairs...")
-                raw_nodes = {}
-                with open(oasst_target, "r", encoding="utf-8") as f_re:
-                    for line in f_re:
-                        l_str = line.strip()
-                        if l_str:
-                            n = json.loads(l_str)
-                            if n.get("lang") == "en" and not n.get("deleted") and "message_id" in n:
-                                raw_nodes[n["message_id"]] = n
-
-                paired_records = []
-                for m_id, node in raw_nodes.items():
-                    if node.get("role") == "assistant" and node.get("parent_id") in raw_nodes:
-                        parent = raw_nodes[node["parent_id"]]
-                        if parent.get("role") == "prompter":
-                            user_text = parent.get("text", "").strip()
-                            asst_text = node.get("text", "").strip()
-                            if user_text and asst_text:
-                                paired_records.append({
-                                    "id": f"oasst_{m_id[:8]}",
-                                    "messages": [
-                                        {"role": "user", "content": user_text},
-                                        {"role": "assistant", "content": asst_text},
-                                    ]
-                                })
-
-                with open(oasst_target, "w", encoding="utf-8") as f_out:
-                    for rec in paired_records:
-                        f_out.write(json.dumps(rec, ensure_ascii=False) + "\n")
-                print(f"  ✅ Formatted 'oasst.jsonl' ({len(paired_records):,} paired conversations).")
+        ensure_oasst_dataset_formatted(oasst_target)
 
     # 5. MetaMathQA (meta-math/MetaMathQA)
     metamath_target = os.path.join(raw_dir, "metamath.jsonl")
@@ -327,6 +347,10 @@ def main(args_list: List[str] = None) -> int:
     # If --download-raw is specified, download real datasets from Hugging Face
     if args.download_raw or resolved.get("download_raw"):
         download_raw_sft_datasets(raw_dir)
+
+    # Automatically check and format oasst.jsonl if unlinked raw tree nodes exist on disk
+    oasst_path = os.path.join(raw_dir, "oasst.jsonl")
+    ensure_oasst_dataset_formatted(oasst_path)
 
     # Check if raw dataset files exist or generate demo synthetic data
     sources = ["ultrachat", "slimorca", "codefeedback", "oasst", "metamath"]
