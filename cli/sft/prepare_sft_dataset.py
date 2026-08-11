@@ -111,6 +111,11 @@ def main(args_list: List[str] = None) -> int:
     parser.add_argument("--tokenizer", "-t", type=str, default=None, help="Tokenizer directory path")
     parser.add_argument("--target-tokens", type=int, default=None, help="Target token count across dataset (default: 20M)")
     parser.add_argument("--raw-dir", type=str, default="data/raw_sft", help="Directory containing raw jsonl files")
+    parser.add_argument("--ultrachat-ratio", type=float, default=None, help="UltraChat mixture ratio")
+    parser.add_argument("--slimorca-ratio", type=float, default=None, help="SlimOrca mixture ratio")
+    parser.add_argument("--codefeedback-ratio", type=float, default=None, help="CodeFeedback mixture ratio")
+    parser.add_argument("--oasst-ratio", type=float, default=None, help="OASST mixture ratio")
+    parser.add_argument("--metamath-ratio", type=float, default=None, help="MetaMath mixture ratio")
 
     args = parser.parse_args(args_list)
 
@@ -128,6 +133,19 @@ def main(args_list: List[str] = None) -> int:
 
     target_tokens = int(resolved.get("target_tokens", 20_000_000))
     mixture_dict = resolved.get("mixture", {})
+    if not isinstance(mixture_dict, dict):
+        mixture_dict = {}
+
+    if resolved.get("ultrachat_ratio") is not None:
+        mixture_dict["ultrachat_ratio"] = float(resolved["ultrachat_ratio"])
+    if resolved.get("slimorca_ratio") is not None:
+        mixture_dict["slimorca_ratio"] = float(resolved["slimorca_ratio"])
+    if resolved.get("codefeedback_ratio") is not None:
+        mixture_dict["codefeedback_ratio"] = float(resolved["codefeedback_ratio"])
+    if resolved.get("oasst_ratio") is not None:
+        mixture_dict["oasst_ratio"] = float(resolved["oasst_ratio"])
+    if resolved.get("metamath_ratio") is not None:
+        mixture_dict["metamath_ratio"] = float(resolved["metamath_ratio"])
 
     mixture_cfg = MixtureConfig(
         target_tokens=target_tokens,
