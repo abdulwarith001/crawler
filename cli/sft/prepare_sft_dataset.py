@@ -5,6 +5,7 @@ CLI Tool for Fetching, Adapting, Filtering, Deduplicating, and Preparing SFT Dat
 import argparse
 import json
 import os
+import shutil
 import sys
 from typing import Any, Dict, List
 
@@ -23,6 +24,85 @@ from llm.sft.formatting import SFTFormatter
 from llm.sft.mixture import Deduplicator, MixtureConfig
 from llm.sft.quality import QualityStats, SFTQualityFilter
 from llm.tokenizer.tokenizer import Tokenizer
+
+
+def download_raw_sft_datasets(raw_dir: str) -> None:
+    """
+    Downloads real open-source SFT datasets directly from Hugging Face Hub into raw_dir.
+    """
+    os.makedirs(raw_dir, exist_ok=True)
+    print(f"\n[PrepareSFT] Fetching real open-source SFT datasets from Hugging Face to '{raw_dir}'...")
+
+    try:
+        from huggingface_hub import hf_hub_download
+    except ImportError:
+        print("❌ [PrepareSFT Error] 'huggingface_hub' package is required for downloading raw datasets.")
+        print("Please install via: pip install huggingface_hub")
+        sys.exit(1)
+
+    dataset_sources = [
+        ("ultrachat", "HuggingFaceH4/ultrachat_200k", "train_sft.jsonl"),
+        ("slimorca", "Open-Orca/SlimOrca", "slimorca.json"),
+        ("codefeedback", "m-a-p/CodeFeedback-Filtered-Instruction", "codefeedback.jsonl"),
+        ("oasst", "OpenAssistant/oasst1", "2023-04-12.oasst.all.trees.jsonl"),
+        ("metamath", "meta-math/MetaMathQA", "MetaMath.json"),
+    ]
+
+    for name, repo_id, filename in dataset_sources:
+        target_file = os.path.join(raw_dir, f"{name}.jsonl")
+        if os.path.exists(target_file) and os.path.getsize(target_file) > 1000:
+            print(f"  ✅ '{name}.jsonl' already exists in '{raw_dir}'. Skipping download.")
+            continue
+
+        print(f"  ⬇️ Downloading '{name}' from Hugging Face ({repo_id}/{filename})...")
+        try:
+            downloaded_path = hf_hub_download(repo_id=repo_id, filename=filename, repo_type="dataset")
+            
+            if filename.endswith(".json") and not filename.endswith(".jsonl"):
+                print(f"     Converting JSON array to JSONL for '{name}'...")
+                with open(downloaded_path, "r", encoding="utf-8") as f_in:
+                    data = json.load(f_in)
+                with open(target_file, "w", encoding="utf-8") as f_out:
+                    if isinstance(data, list):
+                        for item in data:
+                            f_out.write(json.dumps(item, ensure_ascii=False) + "\n")
+                    else:
+                        f_out.write(json.dumps(data, ensure_ascii=False) + "\n")
+            else:
+                shutil.copyfile(downloaded_path, target_file)
+
+            print(f"  ✅ Saved '{name}.jsonl' ({os.path.getsize(target_file):,} bytes) to '{target_file}'.")
+        except Exception as err:
+            print(f"  ⚠️ Failed to download '{name}' from {repo_id}: {err}")
+
+
+def generate_synthetic_raw_datasets(raw_dir: str) -> None:
+    """Generate synthetic raw SFT jsonl files for smoke testing when raw datasets are not present."""
+    os.makedirs(raw_dir, exist_ok=True)
+    sources = ["ultrachat", "slimorca", "codefeedback", "oasst", "metamath"]
+    
+    for src in sources:
+        file_path = os.path.join(raw_dir, f"{src}.jsonl")
+        if not os.path.exists(file_path):
+            if src == "ultrachat":
+                raw_rec = {"messages": [{"role": "user", "content": "How do I reverse a string in Python?"}, {"role": "assistant", "content": "You can reverse a string using slicing: string[::-1]."}]}
+            elif src == "slimorca":
+                raw_rec = {"conversations": [{"from": "human", "value": "What is the primary function of mitochondria?"}, {"from": "gpt", "value": "Mitochondria produce ATP through cellular respiration."}]}
+            elif src == "codefeedback":
+                raw_rec = {"messages": [{"role": "user", "content": "Fix this code: print(x"}, {"role": "assistant", "content": "Missing closing parenthesis. Correct code: print(x)"}]}
+            elif src == "oasst":
+                raw_rec = {"text": "Explain quantum entanglement simply.", "role": "prompter"}
+            elif src == "metamath":
+                raw_rec = {"query": "Solve for x: 2x + 6 = 14.", "response": "Subtract 6: 2x = 8. Divide by 2: x = 4."}
+            else:
+                raw_rec = {"messages": [{"role": "user", "content": "Hello"}, {"role": "assistant", "content": "Hi!"}]}
+
+            with open(file_path, "w", encoding="utf-8") as f:
+                for idx in range(20):
+                    rec = dict(raw_rec)
+                    rec["id"] = f"{src}_{idx:04d}"
+                    f.write(json.dumps(rec) + "\n")
+            print(f"[PrepareSFT Notice] Generated synthetic raw dataset at '{file_path}'.")
 
 
 def process_raw_dataset_file(
@@ -111,6 +191,8 @@ def main(args_list: List[str] = None) -> int:
     parser.add_argument("--tokenizer", "-t", type=str, default=None, help="Tokenizer directory path")
     parser.add_argument("--target-tokens", type=int, default=None, help="Target token count across dataset (default: 20M)")
     parser.add_argument("--raw-dir", type=str, default="data/raw_sft", help="Directory containing raw jsonl files")
+    parser.add_argument("--download-raw", "--download", action="store_true", help="Download real open-source SFT datasets directly from Hugging Face")
+    parser.add_argument("--demo", action="store_true", help="Generate synthetic raw datasets for smoke testing if raw files are missing")
     parser.add_argument("--ultrachat-ratio", type=float, default=None, help="UltraChat mixture ratio")
     parser.add_argument("--slimorca-ratio", type=float, default=None, help="SlimOrca mixture ratio")
     parser.add_argument("--codefeedback-ratio", type=float, default=None, help="CodeFeedback mixture ratio")
@@ -121,6 +203,30 @@ def main(args_list: List[str] = None) -> int:
 
     yaml_cfg = load_yaml_config(args.config)
     resolved = merge_cli_args(yaml_cfg, args, parser=parser, raw_args=args_list)
+
+    raw_dir = resolved.get("raw_dir", "data/raw_sft")
+
+    # If --download-raw is specified, download real datasets from Hugging Face
+    if args.download_raw or resolved.get("download_raw"):
+        download_raw_sft_datasets(raw_dir)
+
+    # Check if raw dataset files exist or generate demo synthetic data
+    sources = ["ultrachat", "slimorca", "codefeedback", "oasst", "metamath"]
+    existing_raw_files = [os.path.join(raw_dir, f"{s}.jsonl") for s in sources if os.path.exists(os.path.join(raw_dir, f"{s}.jsonl"))]
+
+    if not existing_raw_files:
+        if args.demo:
+            print(f"[PrepareSFT Notice] '--demo' flag specified. Generating synthetic raw datasets in '{raw_dir}'...")
+            generate_synthetic_raw_datasets(raw_dir)
+        else:
+            print(
+                f"\n❌ [PrepareSFT Error] No raw dataset files found in '{raw_dir}'!\n"
+                f"Expected files: {', '.join([f'{s}.jsonl' for s in sources])}\n\n"
+                f"💡 How to get the real datasets:\n"
+                f"   Run: PYTHONPATH=. python3 cli/sft/prepare_sft_dataset.py --download-raw\n"
+                f"   This will download UltraChat, SlimOrca, CodeFeedback, OASST, and MetaMathQA directly from Hugging Face into '{raw_dir}/'.\n"
+            )
+            return 1
 
     tokenizer_path = resolved.get("tokenizer") or "models/v1/tokenizer"
     if not os.path.exists(tokenizer_path):
@@ -160,7 +266,6 @@ def main(args_list: List[str] = None) -> int:
     deduplicator = Deduplicator()
     stats = QualityStats()
 
-    raw_dir = resolved.get("raw_dir", "data/raw_sft")
     adapters = {
         "ultrachat": (UltraChatAdapter(), os.path.join(raw_dir, "ultrachat.jsonl")),
         "slimorca": (SlimOrcaAdapter(), os.path.join(raw_dir, "slimorca.jsonl")),
