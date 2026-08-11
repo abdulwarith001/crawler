@@ -20,7 +20,7 @@ class GPTCrossEntropyLoss(nn.Module):
     Pipeline:
         Logits (B, L, V) & Targets (B, L)
         ↓
-        LabelShifter: shift_logits (B, L-1, V) & shift_targets (B, L-1)
+        Optional LabelShifter: shift_logits (B, L-1, V) & shift_targets (B, L-1)
         ↓
         Flattening: flat_logits (B*(L-1), V) & flat_targets (B*(L-1))
         ↓
@@ -45,7 +45,7 @@ class GPTCrossEntropyLoss(nn.Module):
             ignore_index: Target token ID to ignore during loss computation (default: -100).
             label_smoothing: Label smoothing factor in [0.0, 1.0) (default: 0.0).
             reduction: Loss reduction mode ('mean', 'sum', 'none') (default: 'mean').
-            shift_labels: Whether to perform auto-regressive label shifting (default: True).
+            shift_labels: Whether to perform auto-regressive label shifting (default: False).
         """
         super().__init__()
 
@@ -101,7 +101,12 @@ class GPTCrossEntropyLoss(nn.Module):
         flat_logits = shift_logits.view(-1, vocab_size)
         flat_targets = shift_targets.view(-1)
 
-        # 3. Compute PyTorch functional Cross Entropy Loss
+        # Check if all targets are ignored (-100) to prevent PyTorch cross_entropy NaN
+        unmasked_mask = (flat_targets != self.config.ignore_index)
+        if not unmasked_mask.any():
+            return (flat_logits * 0.0).sum()
+
+        # 3. PyTorch F.cross_entropy calculation
         return F.cross_entropy(
             input=flat_logits,
             target=flat_targets,

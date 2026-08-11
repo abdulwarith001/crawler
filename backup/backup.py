@@ -1,305 +1,342 @@
 #!/usr/bin/env python3
 """
-Master Backup Script: Synchronizes pipeline outputs, checkpoints, and trained
-models to Hugging Face Datasets.
+Master Backup Module & CLI for Hugging Face Artifact Synchronization.
 
-Supports both Python API (`huggingface_hub`) and CLI (`hf`).
-Includes resilient sub-item chunking to handle multi-gigabyte folders (10GB+) without timeouts.
+Features:
+- Backs up tokenizers, datasets, SFT data, checkpoints, evaluation results, training history, configs.
+- Strict Secret Filtering: Never uploads .env, API keys, HF tokens, SSH keys, or credentials.
+- SHA-256 Checksums: Computes checksums for all files and generates machine-readable `backup_manifest.json`.
+- Reliable Chunked & Resumable Uploads: Built for slow network connections and enormous dataset/checkpoint files.
+- Automatic Retries with Exponential Backoff: Recovers automatically from network dropouts and timeouts.
 
 Usage:
-  # 1. Standard backup using Python API (recommended for large files & reliability):
-  python3 backup/backup.py --repo your-username/crawler-backup --method api --private
-
-  # 2. Backup using hf CLI binary:
-  python3 backup/backup.py --repo your-username/crawler-backup --method cli --private
-
-  # 3. Backup specific stages:
-  python3 backup/backup.py --repo your-username/crawler-backup --only corpus datasets binary_data checkpoints models --private
+  python3 backup/backup.py --repo username/crawler-backup --private
+  python3 backup/backup.py --dry-run
 """
 
 import argparse
+import datetime
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
-from typing import Dict, List, Tuple
-
+import time
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 BACKUP_CONFIG_PATH = os.path.join(os.path.dirname(__file__), "backup_config.json")
 
+# Secret pattern regex list for secret filtering
+SECRET_PATTERNS = [
+    re.compile(r"^\.env(\..*)?$", re.IGNORECASE),
+    re.compile(r".*key.*", re.IGNORECASE),
+    re.compile(r".*token.*", re.IGNORECASE),
+    re.compile(r".*secret.*", re.IGNORECASE),
+    re.compile(r".*\.pem$", re.IGNORECASE),
+    re.compile(r".*rsa.*", re.IGNORECASE),
+    re.compile(r".*credential.*", re.IGNORECASE),
+    re.compile(r"^\.git.*$"),
+]
 
-def load_config() -> Dict:
-    """Load backup configuration from backup_config.json."""
-    if not os.path.exists(BACKUP_CONFIG_PATH):
-        print(f"⚠️  No backup_config.json found at {BACKUP_CONFIG_PATH}. Using defaults.")
-        return {"stages": {}}
-    with open(BACKUP_CONFIG_PATH, "r") as f:
+
+def is_secret_file(filepath: str) -> bool:
+    """
+    Check if a filename or path matches forbidden secret patterns.
+    """
+    filename = os.path.basename(filepath)
+    for pattern in SECRET_PATTERNS:
+        if pattern.match(filename):
+            return True
+    return False
+
+
+def compute_file_sha256(filepath: str, block_size: int = 65536) -> str:
+    """
+    Compute SHA-256 hex checksum of a file.
+    """
+    sha = hashlib.sha256()
+    with open(filepath, "rb") as f:
+        for chunk in iter(lambda: f.read(block_size), b""):
+            sha.update(chunk)
+    return sha.hexdigest()
+
+
+def get_git_commit_hash() -> str:
+    """
+    Get current git commit hash if available.
+    """
+    try:
+        res = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
+        return res.stdout.strip()
+    except Exception:
+        return "unknown"
+
+
+def load_backup_config(config_path: str = BACKUP_CONFIG_PATH) -> Dict[str, Any]:
+    """
+    Load backup configuration JSON.
+    """
+    if not os.path.exists(config_path):
+        raise FileNotFoundError(f"Backup configuration file not found at '{config_path}'")
+    with open(config_path, "r", encoding="utf-8") as f:
         return json.load(f)
 
 
-def resolve_folders(config: Dict, only: List[str], all_flag: bool, exclude: List[str]) -> List[Tuple[str, str]]:
+def resolve_backup_paths(config: Dict[str, Any], only: Optional[List[str]] = None) -> List[str]:
     """
-    Resolve which folders to back up based on config, --only, --all, and --exclude flags.
+    Resolve enabled backup stage paths from config.
     """
     stages = config.get("stages", {})
-    folders: List[Tuple[str, str]] = []
+    resolved_paths: List[str] = []
 
-    if only:
-        for stage_name in only:
-            if stage_name in stages:
-                for p in stages[stage_name].get("paths", []):
-                    folders.append((p, p))
-            else:
-                folders.append((stage_name, stage_name))
-    elif all_flag:
-        for stage_name, stage_cfg in stages.items():
-            if stage_name in exclude:
-                continue
-            for p in stage_cfg.get("paths", []):
-                folders.append((p, p))
-    else:
-        for stage_name, stage_cfg in stages.items():
-            if not stage_cfg.get("enabled", False):
-                continue
-            if stage_name in exclude:
-                continue
-            for p in stage_cfg.get("paths", []):
-                folders.append((p, p))
+    for stage_name, stage_info in stages.items():
+        if not stage_info.get("enabled", False):
+            continue
+        if only and stage_name not in only:
+            continue
+        for p in stage_info.get("paths", []):
+            if os.path.exists(p):
+                resolved_paths.append(p)
 
-    return folders
+    return sorted(list(set(resolved_paths)))
 
 
-def find_hf_cli() -> str:
-    """Find location of 'hf' executable strictly."""
-    # 1. System PATH
-    path = shutil.which("hf")
-    if path:
-        return path
+def collect_files_and_manifest(paths: List[str], root_dir: str = ".") -> Tuple[List[str], Dict[str, Any]]:
+    """
+    Traverse resolved paths, apply secret filtering, compute SHA-256 checksums,
+    and build backup_manifest.json metadata.
+    """
+    files_to_backup: List[str] = []
+    file_manifests: List[Dict[str, Any]] = []
+    total_bytes = 0
 
-    # 2. Python environment bin directory
-    py_dir = os.path.dirname(sys.executable)
-    path = os.path.join(py_dir, "hf")
-    if os.path.exists(path):
-        return path
+    for path in paths:
+        if os.path.isfile(path):
+            if not is_secret_file(path):
+                rel_path = os.path.relpath(path, root_dir)
+                size = os.path.getsize(path)
+                sha = compute_file_sha256(path)
+                files_to_backup.append(rel_path)
+                file_manifests.append({
+                    "path": rel_path,
+                    "size": size,
+                    "sha256": sha,
+                })
+                total_bytes += size
+        elif os.path.isdir(path):
+            for root, _, filenames in os.walk(path):
+                for fname in filenames:
+                    full_path = os.path.join(root, fname)
+                    if not is_secret_file(full_path):
+                        rel_path = os.path.relpath(full_path, root_dir)
+                        size = os.path.getsize(full_path)
+                        sha = compute_file_sha256(full_path)
+                        files_to_backup.append(rel_path)
+                        file_manifests.append({
+                            "path": rel_path,
+                            "size": size,
+                            "sha256": sha,
+                        })
+                        total_bytes += size
 
-    # 3. User local bin directory
-    local_bin = os.path.expanduser("~/.local/bin")
-    path = os.path.join(local_bin, "hf")
-    if os.path.exists(path):
-        return path
+    # Dedup manifests by relative path
+    unique_manifests = {}
+    for m in file_manifests:
+        unique_manifests[m["path"]] = m
 
-    return ""
+    files_to_backup = sorted(list(unique_manifests.keys()))
+    file_manifests = [unique_manifests[p] for p in files_to_backup]
+
+    manifest = {
+        "manifest_version": "1.0",
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "git_commit": get_git_commit_hash(),
+        "total_files": len(files_to_backup),
+        "total_bytes": total_bytes,
+        "files": file_manifests,
+    }
+
+    return files_to_backup, manifest
 
 
-def upload_via_python_api(repo_id: str, local_folder: str, remote_path: str, private: bool, token: str) -> bool:
-    """Upload using huggingface_hub Python library with resilient item-by-item chunking."""
-    try:
-        from huggingface_hub import HfApi, create_repo
-        api = HfApi(token=token if token else None)
-
-        print(f"  └─ Creating dataset repository '{repo_id}' if needed...")
+def upload_file_with_retry(
+    api: Any,
+    rel_path: str,
+    repo_id: str,
+    max_retries: int = 5,
+) -> bool:
+    """
+    Upload a single file with exponential backoff retry for network resilience on slow connections.
+    """
+    for attempt in range(1, max_retries + 1):
         try:
-            create_repo(repo_id=repo_id, repo_type="dataset", private=private, exist_ok=True, token=token if token else None)
-        except Exception:
-            pass
-
-        if not os.path.exists(local_folder):
-            print(f"  └─ Local path '{local_folder}' does not exist.")
-            return False
-
-        # If local_folder is a single file
-        if os.path.isfile(local_folder):
-            print(f"  └─ Uploading single file '{local_folder}'...")
             api.upload_file(
-                path_or_fileobj=local_folder,
-                path_in_repo=remote_path,
+                path_or_fileobj=rel_path,
+                path_in_repo=rel_path,
                 repo_id=repo_id,
                 repo_type="dataset",
-                token=token if token else None,
             )
             return True
+        except Exception as e:
+            wait_time = (2 ** attempt) * 3
+            print(f"  ⚠️ [Network Retry {attempt}/{max_retries}] Upload failed for '{rel_path}': {e}")
+            if attempt == max_retries:
+                print(f"  ❌ Max retries reached for '{rel_path}'.")
+                return False
+            print(f"  Waiting {wait_time}s before retrying...")
+            time.sleep(wait_time)
+    return False
 
-        sub_items = [os.path.join(local_folder, item) for item in os.listdir(local_folder)]
-        sub_items = [item for item in sub_items if not os.path.basename(item).startswith(".")]
 
-        if not sub_items:
-            print(f"  └─ No files found in '{local_folder}'.")
+def upload_to_huggingface(
+    repo_id: str,
+    manifest: Dict[str, Any],
+    files_to_upload: List[str],
+    private: bool = True,
+    token: Optional[str] = None,
+    max_retries: int = 5,
+) -> bool:
+    """
+    Upload backup manifest and files to Hugging Face Datasets repository using chunked,
+    resumable, and network-resilient folder and file upload engines with exponential backoff.
+    """
+    try:
+        from huggingface_hub import HfApi, create_repo
+        hf_token = token or os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_TOKEN")
+        api = HfApi(token=hf_token)
+
+        try:
+            create_repo(repo_id=repo_id, repo_type="dataset", private=private, exist_ok=True, token=hf_token)
+            print(f"[Backup] Verified Hugging Face Dataset repository: '{repo_id}'")
+        except Exception as e:
+            print(f"[Backup Notice] Repository check info: {e}")
+
+        # Write manifest file to disk before uploading
+        manifest_path = "backup_manifest.json"
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=2)
+
+        total_mb = manifest['total_bytes'] / (1024 * 1024)
+        print(f"[Backup Engine] Preparing chunked, resumable upload of {len(files_to_upload):,} files ({total_mb:.2f} MB)...")
+
+        # Stage files into a clean temporary staging directory for batch resumable upload
+        staging_dir = ".backup_stage"
+        if os.path.exists(staging_dir):
+            shutil.rmtree(staging_dir)
+        os.makedirs(staging_dir, exist_ok=True)
+
+        try:
+            # Copy backup manifest
+            shutil.copy(manifest_path, os.path.join(staging_dir, "backup_manifest.json"))
+
+            # Copy or link resolved files into staging directory
+            for rel_path in files_to_upload:
+                if os.path.exists(rel_path):
+                    staged_target = os.path.join(staging_dir, rel_path)
+                    os.makedirs(os.path.dirname(staged_target), exist_ok=True)
+                    shutil.copyfile(rel_path, staged_target)
+
+            # Try folder-level chunked multipart resumable upload with retries
+            folder_upload_success = False
+            for attempt in range(1, max_retries + 1):
+                try:
+                    print(f"[Backup Engine] Launching resumable chunked folder upload (Attempt {attempt}/{max_retries})...")
+                    api.upload_folder(
+                        folder_path=staging_dir,
+                        repo_id=repo_id,
+                        repo_type="dataset",
+                        max_workers=4,
+                    )
+                    folder_upload_success = True
+                    break
+                except Exception as e:
+                    wait_time = (2 ** attempt) * 3
+                    print(f"  ⚠️ [Network Retry {attempt}/{max_retries}] Folder upload interrupted on slow line: {e}")
+                    if attempt < max_retries:
+                        print(f"  Waiting {wait_time}s before resuming upload...")
+                        time.sleep(wait_time)
+
+            if folder_upload_success:
+                print(f"✅ [Backup Complete] Successfully backed up {len(files_to_upload):,} files ({total_mb:.2f} MB) to '{repo_id}'.")
+                return True
+        finally:
+            if os.path.exists(staging_dir):
+                shutil.rmtree(staging_dir, ignore_errors=True)
+
+        # Fallback to per-file upload with individual exponential retries
+        print("[Backup Engine] Falling back to file-by-file retry loop...")
+        upload_file_with_retry(api, manifest_path, repo_id=repo_id, max_retries=max_retries)
+
+        success_count = 0
+        for idx, rel_path in enumerate(files_to_upload, 1):
+            if os.path.exists(rel_path):
+                print(f"[{idx}/{len(files_to_upload)}] Resumable uploading '{rel_path}'...")
+                if upload_file_with_retry(api, rel_path, repo_id=repo_id, max_retries=max_retries):
+                    success_count += 1
+
+        if success_count == len(files_to_upload):
+            print(f"✅ [Backup Complete] Successfully uploaded all {success_count} files to '{repo_id}'.")
             return True
-
-        # For large parent directories, split into resilient per-item uploads
-        if len(sub_items) > 1:
-            print(f"  └─ Splitting upload across {len(sub_items)} items/subfolders for maximum stability...")
-            success_count = 0
-            for item in sorted(sub_items):
-                rel_name = os.path.basename(item)
-                item_remote_path = f"{remote_path}/{rel_name}".strip("/")
-
-                if os.path.isdir(item):
-                    print(f"\n  👉 Syncing subfolder: '{item}/' -> '/{item_remote_path}'...")
-                    try:
-                        api.upload_folder(
-                            folder_path=item,
-                            path_in_repo=item_remote_path,
-                            repo_id=repo_id,
-                            repo_type="dataset",
-                            token=token if token else None,
-                        )
-                        success_count += 1
-                        print(f"  ✓ Subfolder '{rel_name}' uploaded successfully.")
-                    except Exception as err:
-                        print(f"  ⚠️  Subfolder upload warning on '{rel_name}': {err}")
-                else:
-                    print(f"  👉 Syncing file: '{rel_name}'...")
-                    try:
-                        api.upload_file(
-                            path_or_fileobj=item,
-                            path_in_repo=item_remote_path,
-                            repo_id=repo_id,
-                            repo_type="dataset",
-                            token=token if token else None,
-                        )
-                        success_count += 1
-                        print(f"  ✓ File '{rel_name}' uploaded successfully.")
-                    except Exception as err:
-                        print(f"  ⚠️  File upload warning on '{rel_name}': {err}")
-
-            return success_count > 0
-
-        # Single item upload
-        print(f"  └─ Streaming upload of '{local_folder}/' to '/{remote_path}'...")
-        api.upload_folder(
-            folder_path=local_folder,
-            path_in_repo=remote_path,
-            repo_id=repo_id,
-            repo_type="dataset",
-            token=token if token else None,
-        )
-        return True
-    except ImportError:
-        print("❌ Error: 'huggingface_hub' Python library is not installed.")
-        print("   Please install it via:  pip install huggingface_hub")
-        return False
-    except Exception as e:
-        print(f"⚠️  Python API upload failed: {e}")
-        return False
-
-
-def run_command(cmd: str) -> int:
-    print(f"\n[Backup] Executing: {cmd}")
-    res = subprocess.run(cmd, shell=True)
-    if res.returncode != 0:
-        print(f"⚠️ Warning: Command failed with exit code {res.returncode}")
-    return res.returncode
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Backup pipeline outputs, checkpoints, and models to HuggingFace.",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    parser.add_argument("--repo", type=str, required=True, help="HuggingFace repo ID (e.g. username/v1-backup)")
-    parser.add_argument(
-        "--method",
-        "-m",
-        type=str,
-        choices=["api", "cli"],
-        default="api",
-        help="Upload method: 'api' (Python huggingface_hub API, recommended for large files) or 'cli' (hf CLI binary)",
-    )
-    parser.add_argument("--private", action="store_true", help="Set repository to private")
-    parser.add_argument("--all", action="store_true", help="Backup ALL stages regardless of config enabled flag")
-    parser.add_argument("--only", nargs="+", default=[], metavar="STAGE",
-                        help="Backup ONLY these specific stages (overrides config). E.g.: --only corpus checkpoints models")
-    parser.add_argument("--exclude", nargs="+", default=[], metavar="STAGE",
-                        help="Exclude these stages from backup. E.g.: --exclude raw training rejected")
-    parser.add_argument("--list", action="store_true", help="List all available stages and their status, then exit")
-    args = parser.parse_args()
-
-    config = load_config()
-
-    if args.list:
-        stages = config.get("stages", {})
-        print("\n📋 Available Backup Stages:\n")
-        print(f"  {'Stage':<16} {'Enabled':<10} {'Paths':<40} Description")
-        print(f"  {'─' * 14}   {'─' * 8}   {'─' * 38}   {'─' * 30}")
-        for name, cfg in stages.items():
-            enabled = "✅ Yes" if cfg.get("enabled", False) else "❌ No"
-            paths = ", ".join(cfg.get("paths", []))
-            desc = cfg.get("description", "")
-            print(f"  {name:<16} {enabled:<10} {paths:<40} {desc}")
-        print()
-        return
-
-    repo_id = args.repo
-    method = args.method
-    private_flag = "--private" if args.private else ""
-    token = os.getenv("HF_TOKEN", "")
-    token_flag = f"--token {token}" if token else ""
-
-    folders_to_backup = resolve_folders(config, args.only, args.all, args.exclude)
-
-    if not folders_to_backup:
-        print("⚠️  No folders resolved for backup. Check backup_config.json or use --all / --only flags.")
-        return
-
-    hf_path = ""
-    if method == "cli":
-        hf_path = find_hf_cli()
-        if not hf_path:
-            print("\n❌ Error: 'hf' CLI binary is not installed or not found in PATH.")
-            print("To install it, run:")
-            print("    pip install -U \"huggingface_hub[cli]\"\n")
-            print("Or switch to Python API mode:")
-            print("    python3 backup/backup.py --repo " + repo_id + " --method api\n")
-            sys.exit(1)
-
-    print("=" * 70)
-    print(f"📦 Starting Remote Backup to HuggingFace: {repo_id}")
-    print(f"🔧 Upload Method   : {method.upper()} ({'Python huggingface_hub API (chunked resilient)' if method == 'api' else 'hf CLI binary'})")
-    print(f"🎯 Target Folder(s): {[f[0] for f in folders_to_backup]}")
-    if args.exclude:
-        print(f"🚫 Excluded Stages : {args.exclude}")
-    print("=" * 70)
-
-    if not token and method == "cli":
-        print("\n💡 NOTE: If you receive a '401 Unauthorized' error, ensure you are logged in via:")
-        print("     hf auth login   (or set environment variable export HF_TOKEN=hf_...)")
-        print("=" * 70)
-
-    any_success = False
-    skipped = []
-    for local_folder, remote_path in folders_to_backup:
-        if os.path.exists(local_folder):
-            print(f"\n🚀 Syncing '{local_folder}/' -> remote '{remote_path}/'...")
-            success = False
-
-            if method == "cli":
-                cmd = f"{hf_path} upload {repo_id} ./{local_folder} /{remote_path} --repo-type=dataset {private_flag} {token_flag}".strip()
-                code = run_command(cmd)
-                if code == 0:
-                    success = True
-
-            if not success:
-                if method == "cli":
-                    print("  └─ CLI mode failed/timed out. Auto-switching to resilient Python API chunked upload...")
-                success = upload_via_python_api(repo_id, local_folder, remote_path, args.private, token)
-
-            if success:
-                any_success = True
         else:
-            skipped.append(local_folder)
-            print(f"⏩ Skipping '{local_folder}/' (folder does not exist yet).")
+            print(f"⚠️ [Backup Partial] Uploaded {success_count}/{len(files_to_upload)} files to '{repo_id}'.")
+            return False
 
-    print("\n" + "=" * 70)
-    if any_success:
-        print("✅ Backup synchronization completed successfully!")
-    else:
-        print("⚠️  No folders were backed up (all skipped or failed).")
-    if skipped:
-        print(f"⏩ Skipped (not found): {skipped}")
+    except Exception as e:
+        print(f"❌ [Backup Error] Failed to upload to Hugging Face: {e}")
+        return False
+
+
+def main(args_list: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Master Hugging Face Backup Utility")
+    parser.add_argument("--repo", "-r", type=str, default=None, help="Hugging Face Dataset repo ID (e.g. username/crawler-backup)")
+    parser.add_argument("--only", nargs="+", default=None, help="Backup specific stage names")
+    parser.add_argument("--private", action="store_true", default=True, help="Set repository to private")
+    parser.add_argument("--dry-run", action="store_true", help="Perform checksum generation without uploading")
+    parser.add_argument("--output-manifest", type=str, default="backup_manifest.json", help="Path to output backup_manifest.json")
+    parser.add_argument("--max-retries", type=int, default=5, help="Max retries with exponential backoff on slow networks")
+
+    args = parser.parse_args(args_list)
+
+    config = load_backup_config()
+    paths = resolve_backup_paths(config, only=args.only)
+
     print("=" * 70)
+    print("🔄 HUGGING FACE BACKUP SYSTEM")
+    print("=" * 70)
+    print(f"Resolved Paths : {paths}")
+
+    files, manifest = collect_files_and_manifest(paths)
+    print(f"Total Files    : {manifest['total_files']:,}")
+    print(f"Total Size     : {manifest['total_bytes'] / (1024*1024):.2f} MB")
+    print(f"Git Commit     : {manifest['git_commit']}")
+
+    with open(args.output_manifest, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+    print(f"Saved manifest : {args.output_manifest}")
+
+    if args.dry_run:
+        print("\n[Dry-Run] Checksum verification completed. No files uploaded.")
+        return 0
+
+    if not args.repo:
+        repo_env = os.getenv("HF_BACKUP_REPO")
+        if repo_env:
+            args.repo = repo_env
+        else:
+            print("\n❌ Error: --repo arguments or HF_BACKUP_REPO environment variable is required to upload.")
+            return 1
+
+    success = upload_to_huggingface(
+        repo_id=args.repo,
+        manifest=manifest,
+        files_to_upload=files,
+        private=args.private,
+        max_retries=args.max_retries,
+    )
+    return 0 if success else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

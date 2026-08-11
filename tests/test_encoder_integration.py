@@ -6,6 +6,7 @@ import json
 import os
 import struct
 import tempfile
+# pyrefly: ignore [missing-import]
 import pytest
 from cli.encode_corpus import main, validate_inputs
 from llm.encoder.exceptions import (
@@ -50,26 +51,12 @@ def test_metadata_generator_and_sha256():
 
 
 def test_validation_exceptions():
-    with pytest.raises(CorpusNotFoundError):
-        validate_inputs("non_existent_corpus_xyz.txt", "models/tokenizer", "data", 0.95)
+    with pytest.raises(TokenizerNotFoundError):
+        validate_inputs("non_existent_tokenizer_directory", "data")
 
     with pytest.raises(TokenizerNotFoundError):
-        with tempfile.NamedTemporaryFile("w+", delete=False) as tmp:
-            tmp.write("hello")
-            tmp_path = tmp.name
-        try:
-            validate_inputs(tmp_path, "non_existent_tokenizer_dir", "data", 0.95)
-        finally:
-            os.unlink(tmp_path)
-
-    with pytest.raises(InvalidSplitError):
-        with tempfile.NamedTemporaryFile("w+", delete=False) as tmp:
-            tmp.write("hello")
-            tmp_path = tmp.name
-        try:
-            validate_inputs(tmp_path, "models/tokenizer", "data", 1.5)
-        finally:
-            os.unlink(tmp_path)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            validate_inputs(os.path.join(tmp_dir, "empty_tok_dir"), "data")
 
 
 def test_end_to_end_cli_encoding():

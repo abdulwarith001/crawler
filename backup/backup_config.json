@@ -1,74 +1,49 @@
 {
   "stages": {
-    "raw": {
-      "enabled": false,
-      "description": "Raw collected data from all sources",
-      "paths": ["output/raw"]
-    },
-    "extracted": {
-      "enabled": false,
-      "description": "Structured JSONL records from extraction workers",
-      "paths": ["output/extracted"]
-    },
-    "transformed": {
-      "enabled": false,
-      "description": "LLM-ready instruction documents from transformers",
-      "paths": ["output/transformed"]
-    },
-    "validated": {
-      "enabled": false,
-      "description": "Quality-gated validated records",
-      "paths": ["output/validated"]
-    },
-    "deduped": {
-      "enabled": true,
-      "description": "Deduplicated records after SimHash/MinHash filtering",
-      "paths": ["output/deduplicated"]
-    },
-    "corpus": {
-      "enabled": false,
-      "description": "Final merged corpus training file",
-      "paths": ["output/corpus"]
-    },
-    "datasets": {
-      "enabled": false,
-      "description": "Split JSONL and TXT datasets (train, validation, test)",
-      "paths": ["output/datasets"]
-    },
-    "binary_data": {
-      "enabled": false,
-      "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin, test.bin)",
-      "paths": ["data"]
-    },
     "checkpoints": {
-      "enabled": false,
+      "enabled": true,
       "description": "PyTorch training checkpoints and optimizer states",
       "paths": ["checkpoints"]
     },
     "models": {
-      "enabled": false,
+      "enabled": true,
       "description": "Trained model weights and tokenizer files",
       "paths": ["models"]
     },
-    "training": {
-      "enabled": false,
-      "description": "Training logs and TensorBoard events",
-      "paths": ["training"]
+    "binary_data": {
+      "enabled": true,
+      "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin)",
+      "paths": ["data"]
     },
-    "config": {
-      "enabled": false,
-      "description": "Pipeline configuration files",
-      "paths": ["config"]
+    "sft_prepared": {
+      "enabled": true,
+      "description": "Standardized Stage 2 SFT dataset files",
+      "paths": ["data/sft_prepared.jsonl", "data/sft"]
+    },
+    "output": {
+      "enabled": true,
+      "description": "Complete pipeline outputs directory (raw, corpus, datasets, deduplicated)",
+      "paths": ["output"]
+    },
+    "experiments": {
+      "enabled": true,
+      "description": "Experiment configurations, YAML specifications, and historical runs",
+      "paths": ["experiments"]
     },
     "evaluations": {
       "enabled": true,
       "description": "Automated evaluation benchmarks, diagnostic logs, and side-by-side results",
-      "paths": ["evaluations"]
+      "paths": ["evaluations", "evaluation", "evaluation-config"]
     },
-    "rejected": {
-      "enabled": false,
-      "description": "Rejected records from quality gates (usually not needed)",
-      "paths": ["output/rejected"]
+    "training_history": {
+      "enabled": true,
+      "description": "Training logs, TensorBoard events, and historical metrics",
+      "paths": ["training"]
+    },
+    "config": {
+      "enabled": true,
+      "description": "Pipeline YAML and JSON configuration files",
+      "paths": ["config"]
     }
   }
 }

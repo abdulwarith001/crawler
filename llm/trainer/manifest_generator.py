@@ -242,6 +242,7 @@ class ManifestGenerator:
         dataset_dir: str = "data",
         training_results: Optional[Dict[str, Any]] = None,
         test_evaluation: Optional[Dict[str, Any]] = None,
+        resolved_config: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Build the complete model manifest dictionary.
@@ -372,6 +373,7 @@ class ManifestGenerator:
                 "git_commit_sha": git_info["commit_sha"],
                 "git_dirty": git_info["dirty"],
                 "random_seed": trainer_config.seed,
+                "resolved_config": resolved_config or {},
                 "model_config": model_config.to_dict(),
                 "training_config": {
                     "batch_size": trainer_config.batch_size,

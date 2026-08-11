@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """
-CLI GPT Training Execution Entrypoint supporting real binary datasets and synthetic datasets.
+CLI GPT Stage 1 Training Entrypoint with Automatic YAML Configuration Loading & Strict Validation.
 
-Usage example:
-    python train.py --preset tiny --epochs 5 --batch-size 16 --context-length 512 --dataset-dir data
+Usage:
+    # Production Stage 1 training (requires real dataset at dataset_dir/train.bin):
+    PYTHONPATH=. python3 cli/train.py
+
+    # Smoke testing / demo mode with synthetic data:
+    PYTHONPATH=. python3 cli/train.py --demo
 """
 
 import argparse
@@ -15,6 +19,13 @@ import torch
 from torch.utils.data import DataLoader, TensorDataset
 
 from llm.config.defaults import get_preset
+from llm.config.yaml_config import (
+    ConfigurationError,
+    load_yaml_config,
+    merge_cli_args,
+    save_resolved_config,
+    validate_required_config,
+)
 from llm.dataloader.config import TrainingConfig
 from llm.dataloader.datamodule import GPTDataModule
 from llm.gpt.model import GPTModel
@@ -23,19 +34,21 @@ from llm.trainer.trainer import GPTTrainer
 
 
 def run_training(
-    preset_name: str = "tiny",
-    epochs: int = 5,
-    batch_size: int = 4,
-    context_length: int = 512,
-    gradient_accumulation_steps: int = 1,
-    learning_rate: float = 3e-4,
-    dataset_dir: str = "data",
+    preset_name: str,
+    epochs: int,
+    batch_size: int,
+    context_length: int,
+    gradient_accumulation_steps: int,
+    learning_rate: float,
+    dataset_dir: str,
     checkpoint_dir: str = "checkpoints",
-    version: str = None,
+    version: str = "v1_calibrated",
     resume_checkpoint: str = None,
     compile_model: bool = False,
     seed: int = 42,
     max_checkpoints_to_keep: int = 2,
+    resolved_config: dict = None,
+    demo: bool = False,
 ) -> None:
     model_config = get_preset(preset_name, context_length=context_length)
     trainer_config = TrainerConfig(
@@ -66,12 +79,22 @@ def run_training(
         train_loader = datamodule.train_dataloader()
         val_loader = datamodule.val_dataloader() if os.path.exists(os.path.join(dataset_dir, "validation.bin")) else None
         print(f"[Dataset] Successfully loaded {len(train_loader):,} training batches ({len(train_loader)*batch_size*context_length:,} tokens).")
-    else:
-        print(f"[Dataset Warning] Real dataset path '{dataset_dir}' not found. Using synthetic dummy dataset for demo.")
+    elif demo:
+        print(f"[Dataset Notice] Explicit demo/synthetic flag set. Generating synthetic dataset for smoke testing...")
         dummy_x = torch.randint(0, model_config.vocab_size, (64, context_length), dtype=torch.long)
         dummy_y = torch.randint(0, model_config.vocab_size, (64, context_length), dtype=torch.long)
         train_loader = DataLoader(TensorDataset(dummy_x, dummy_y), batch_size=batch_size, shuffle=True)
         val_loader = None
+    else:
+        raise FileNotFoundError(
+            f"\n❌ [Dataset Error] Production dataset file '{train_file}' was not found!\n"
+            f"Please encode your dataset to '{train_file}' before training, "
+            f"or pass '--demo' or '--synthetic' flag explicitly for synthetic smoke testing."
+        )
+
+    if version:
+        run_dir = os.path.join(checkpoint_dir, version)
+        save_resolved_config(resolved_config or {}, os.path.join(run_dir, "resolved_config.yaml"))
 
     trainer = GPTTrainer(
         model=model,
@@ -89,38 +112,55 @@ def run_training(
 
 
 def main(args_list: List[str] = None) -> int:
-    parser = argparse.ArgumentParser(description="CLI GPT Training Execution Entrypoint")
-    parser.add_argument("--preset", "-p", type=str, default="tiny", help="Preset architecture ('tiny', 'small', etc.)")
-    parser.add_argument("--epochs", "-e", type=int, default=5, help="Training epochs (default: 5)")
-    parser.add_argument("--batch-size", "-b", type=int, default=4, help="Micro-batch size (default: 4)")
-    parser.add_argument("--context-length", "-l", type=int, default=512, help="Context length (default: 512)")
-    parser.add_argument("--gradient-accumulation-steps", "-ga", type=int, default=1, help="Gradient accumulation steps")
-    parser.add_argument("--learning-rate", "-lr", type=float, default=3e-4, help="Learning rate (default: 3e-4)")
-    parser.add_argument("--dataset-dir", "-d", type=str, default="data", help="Dataset directory containing train.bin")
-    parser.add_argument("--checkpoint-dir", type=str, default="checkpoints", help="Output base checkpoint directory")
-    parser.add_argument("--version", "-v", type=str, default=None, help="Target model version directory name (e.g. v1, v2). Auto-incremented if omitted.")
-    parser.add_argument("--resume", "--resume-checkpoint", dest="resume", type=str, default=None, help="Checkpoint path to resume training")
-    parser.add_argument("--compile", action="store_true", help="Compile model with torch.compile")
-    parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
-    parser.add_argument("--max-checkpoints", type=int, default=2, help="Maximum periodic step checkpoints to keep (default: 2)")
+    parser = argparse.ArgumentParser(description="CLI GPT Stage 1 Pre-training Execution Entrypoint")
+    parser.add_argument("--config", "-cfg", type=str, default="config/yaml/train.yaml", help="Path to Stage 1 YAML config file")
+    parser.add_argument("--preset", "-p", type=str, default=None, help="Preset architecture ('tiny', 'medium', etc.)")
+    parser.add_argument("--epochs", "-e", type=int, default=None, help="Training epochs")
+    parser.add_argument("--batch-size", "-b", type=int, default=None, help="Micro-batch size")
+    parser.add_argument("--context-length", "-l", type=int, default=None, help="Context length")
+    parser.add_argument("--gradient-accumulation-steps", "-ga", type=int, default=None, help="Gradient accumulation steps")
+    parser.add_argument("--learning-rate", "-lr", type=float, default=None, help="Learning rate")
+    parser.add_argument("--dataset-dir", "-d", type=str, default=None, help="Dataset directory containing train.bin")
+    parser.add_argument("--checkpoint-dir", type=str, default=None, help="Output base checkpoint directory")
+    parser.add_argument("--version", "-v", type=str, default=None, help="Run version directory name")
+    parser.add_argument("--resume", "--resume-checkpoint", type=str, dest="resume_checkpoint", default=None, help="Path to checkpoint file to resume training from")
+    parser.add_argument("--compile", action="store_true", default=None, help="Enable torch.compile()")
+    parser.add_argument("--seed", type=int, default=None, help="Random seed for reproducibility")
+    parser.add_argument("--demo", "--synthetic", action="store_true", default=False, help="Enable synthetic dataset mode for smoke testing")
 
     args = parser.parse_args(args_list)
 
-    run_training(
-        preset_name=args.preset,
-        epochs=args.epochs,
-        batch_size=args.batch_size,
-        context_length=args.context_length,
-        gradient_accumulation_steps=args.gradient_accumulation_steps,
-        learning_rate=args.learning_rate,
-        dataset_dir=args.dataset_dir,
-        checkpoint_dir=args.checkpoint_dir,
-        version=args.version,
-        resume_checkpoint=args.resume,
-        compile_model=args.compile,
-        seed=args.seed,
-        max_checkpoints_to_keep=args.max_checkpoints,
-    )
+    yaml_cfg = load_yaml_config(args.config)
+    resolved = merge_cli_args(yaml_cfg, args, parser=parser, raw_args=args_list)
+
+    # Validate required parameters
+    required = ["preset", "dataset_dir", "batch_size", "context_length", "learning_rate", "epochs"]
+    try:
+        validate_required_config(resolved, required_keys=required, config_path=args.config)
+    except ConfigurationError as err:
+        print(err)
+        return 1
+
+    try:
+        run_training(
+            preset_name=resolved["preset"],
+            epochs=int(resolved["epochs"]),
+            batch_size=int(resolved["batch_size"]),
+            context_length=int(resolved["context_length"]),
+            gradient_accumulation_steps=int(resolved.get("gradient_accumulation_steps", 8)),
+            learning_rate=float(resolved["learning_rate"]),
+            dataset_dir=resolved["dataset_dir"],
+            checkpoint_dir=resolved.get("checkpoint_dir", "checkpoints"),
+            version=resolved.get("version", "v1_calibrated"),
+            resume_checkpoint=resolved.get("resume_checkpoint"),
+            compile_model=bool(resolved.get("compile", False)),
+            seed=int(resolved.get("seed", 42)),
+            resolved_config=resolved,
+            demo=args.demo,
+        )
+    except FileNotFoundError as err:
+        print(err)
+        return 1
     return 0
 
 

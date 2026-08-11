@@ -1,0 +1,20 @@
+checkpoint: checkpoints/v1_calibrated/checkpoint_medium_final.pt
+dataset: output/sft/conversations.jsonl
+tokenizer: models/v1/tokenizer
+preset: medium
+context_length: 1024
+batch_size: 4
+gradient_accumulation_steps: 8
+learning_rate: 2.0e-5
+epochs: 1
+seed: 42
+version: v1_sft
+output_dir: checkpoints
+target_tokens: 20000000
+mixture:
+  ultrachat_ratio: 0.20
+  slimorca_ratio: 0.20
+  codefeedback_ratio: 0.25
+  oasst_ratio: 0.15
+  metamath_ratio: 0.10
+  technical_ratio: 0.10

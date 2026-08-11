@@ -1,0 +1,11 @@
+# Default Evaluation Benchmarks Configuration
+checkpoint: checkpoints/v1_sft/best_checkpoint_medium.pt
+tokenizer: models/v1/tokenizer
+preset: medium
+output: evaluations/sft_eval.json
+temperature: 0
+max_new_tokens: 150
+seed: 42
+top_k: 50
+top_p: 0.9
+repetition_penalty: 1.1
