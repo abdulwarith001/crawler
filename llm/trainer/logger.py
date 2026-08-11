@@ -32,6 +32,6 @@ class TrainerLogger:
         lr = f"{metrics['learning_rate']:.2e}"
         gn = f"{metrics['gradient_norm']:.4f}"
         tps = f"{metrics['tokens_per_sec']:.1f}"
-        eta = f"{int(metrics['eta_seconds'])}s"
+        eta = metrics.get("eta_str", f"{int(metrics['eta_seconds'])}s")
 
         print(f"{step:<8} | {epoch:<5} | {t_loss:<10} | {e_loss:<10} | {ppl:<10} | {lr:<10} | {gn:<10} | {tps:<10} | {eta:<8}", flush=True)

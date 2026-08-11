@@ -23,10 +23,31 @@ class MetricsTracker:
         self.total_steps = max(1, total_steps)
         self.start_time = time.perf_counter()
         self.step_start_time = time.perf_counter()
+        self.start_step: Optional[int] = None
+
+    def set_start_step(self, start_step: int) -> None:
+        """Explicitly set initial starting global step for resumed runs."""
+        self.start_step = start_step
+        self.start_time = time.perf_counter()
 
     def reset_step_timer(self) -> None:
         """Reset single step latency timer."""
         self.step_start_time = time.perf_counter()
+
+    @staticmethod
+    def _format_eta(seconds: float) -> str:
+        if seconds <= 0:
+            return "0s"
+        total_sec = int(seconds)
+        hours = total_sec // 3600
+        minutes = (total_sec % 3600) // 60
+        secs = total_sec % 60
+        if hours > 0:
+            return f"{hours}h {minutes:02d}m"
+        elif minutes > 0:
+            return f"{minutes}m {secs:02d}s"
+        else:
+            return f"{secs}s"
 
     def compute_metrics(
         self,
@@ -55,6 +76,9 @@ class MetricsTracker:
         Returns:
             Dictionary containing metrics.
         """
+        if self.start_step is None:
+            self.start_step = step
+
         elapsed_step_time = max(1e-6, time.perf_counter() - self.step_start_time)
         total_elapsed_time = max(1e-6, time.perf_counter() - self.start_time)
 
@@ -65,9 +89,11 @@ class MetricsTracker:
         perplexity = float(torch.exp(torch.tensor(min(train_loss, 20.0))).item())
         eval_perplexity = float(torch.exp(torch.tensor(min(eval_loss, 20.0))).item()) if eval_loss is not None else None
 
-        avg_step_time = total_elapsed_time / max(1, step)
+        steps_completed_in_run = max(1, step - self.start_step)
+        avg_step_time = total_elapsed_time / steps_completed_in_run
         remaining_steps = max(0, self.total_steps - step)
         eta_seconds = remaining_steps * avg_step_time
+        eta_str = self._format_eta(eta_seconds)
 
         return {
             "step": step,
@@ -79,7 +105,7 @@ class MetricsTracker:
             "learning_rate": round(learning_rate, 8),
             "gradient_norm": round(gradient_norm, 4),
             "tokens_per_sec": round(tokens_per_sec, 2),
-            "examples_per_sec": round(examples_per_sec, 2),
             "elapsed_seconds": round(total_elapsed_time, 2),
             "eta_seconds": round(eta_seconds, 2),
+            "eta_str": eta_str,
         }

@@ -165,12 +165,18 @@ class GPTTrainer:
             self.current_epoch = meta["epoch"]
             self.best_eval_loss = meta["best_loss"]
 
-            # If total epochs requested is <= resumed current_epoch,
-            # interpret --epochs as additional epochs to run beyond current_epoch
-            if self.config.epochs <= self.current_epoch:
-                self.config.epochs = self.current_epoch + max(1, self.config.epochs)
+            additional_epochs = self.config.epochs if self.config.epochs <= self.current_epoch else (self.config.epochs - self.current_epoch)
+            additional_epochs = max(1, additional_epochs)
+            self.config.epochs = self.current_epoch + additional_epochs
 
-            print(f"[Trainer] Successfully resumed training from step {self.global_step} (Epoch {self.current_epoch}, target end epoch: {self.config.epochs})")
+            steps_per_epoch = len(self.train_dataloader) // self.config.gradient_accumulation_steps
+            additional_steps = additional_epochs * steps_per_epoch
+            resumed_total_steps = self.global_step + additional_steps
+
+            self.metrics_tracker.total_steps = max(1, resumed_total_steps)
+            self.metrics_tracker.set_start_step(self.global_step)
+
+            print(f"[Trainer] Successfully resumed training from step {self.global_step} (Epoch {self.current_epoch}, target end epoch: {self.config.epochs}, target total steps: {resumed_total_steps:,})")
 
     def print_model_summary(self) -> None:
         """
