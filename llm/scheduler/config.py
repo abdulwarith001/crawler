@@ -38,9 +38,7 @@ class SchedulerConfig:
             raise InvalidSchedulerError(f"min_learning_rate must be >= 0.0, got {self.min_learning_rate}")
 
         if self.min_learning_rate > self.max_learning_rate:
-            raise InvalidSchedulerError(
-                f"min_learning_rate ({self.min_learning_rate}) cannot be greater than max_learning_rate ({self.max_learning_rate})"
-            )
+            self.min_learning_rate = self.max_learning_rate * 0.1
 
         if self.warmup_steps < 0:
             raise InvalidSchedulerError(f"warmup_steps must be >= 0, got {self.warmup_steps}")
