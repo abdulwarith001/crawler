@@ -105,14 +105,73 @@ def download_raw_sft_datasets(raw_dir: str) -> None:
         print("  ⬇️ Downloading 'oasst' from OpenAssistant/oasst1...")
         try:
             d_path = hf_hub_download(repo_id="OpenAssistant/oasst1", filename="2023-04-12_oasst_ready.messages.jsonl.gz", repo_type="dataset")
+            raw_nodes = {}
             with gzip.open(d_path, "rt", encoding="utf-8") as f_in:
-                with open(oasst_target, "w", encoding="utf-8") as f_out:
-                    shutil.copyfileobj(f_in, f_out)
-            print(f"  ✅ Saved 'oasst.jsonl' ({os.path.getsize(oasst_target):,} bytes) to '{oasst_target}'.")
+                for line in f_in:
+                    line_str = line.strip()
+                    if line_str:
+                        node = json.loads(line_str)
+                        if node.get("lang") == "en" and not node.get("deleted"):
+                            raw_nodes[node["message_id"]] = node
+
+            paired_records = []
+            for m_id, node in raw_nodes.items():
+                if node.get("role") == "assistant" and node.get("parent_id") in raw_nodes:
+                    parent = raw_nodes[node["parent_id"]]
+                    if parent.get("role") == "prompter":
+                        user_text = parent.get("text", "").strip()
+                        asst_text = node.get("text", "").strip()
+                        if user_text and asst_text:
+                            paired_records.append({
+                                "id": f"oasst_{m_id[:8]}",
+                                "messages": [
+                                    {"role": "user", "content": user_text},
+                                    {"role": "assistant", "content": asst_text},
+                                ]
+                            })
+
+            with open(oasst_target, "w", encoding="utf-8") as f_out:
+                for rec in paired_records:
+                    f_out.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+            print(f"  ✅ Saved 'oasst.jsonl' ({len(paired_records):,} paired conversations) to '{oasst_target}'.")
         except Exception as err:
             print(f"  ⚠️ Failed to download 'oasst': {err}")
     else:
-        print(f"  ✅ 'oasst.jsonl' already exists in '{raw_dir}'. Skipping.")
+        # Check if existing oasst.jsonl is unlinked raw tree nodes; if so, process and convert in-place
+        with open(oasst_target, "r", encoding="utf-8") as f_in:
+            first_line = f_in.readline().strip()
+            if first_line and "messages" not in first_line:
+                print("  🔄 Re-formatting unlinked OASST tree nodes into conversation pairs...")
+                raw_nodes = {}
+                with open(oasst_target, "r", encoding="utf-8") as f_re:
+                    for line in f_re:
+                        l_str = line.strip()
+                        if l_str:
+                            n = json.loads(l_str)
+                            if n.get("lang") == "en" and not n.get("deleted") and "message_id" in n:
+                                raw_nodes[n["message_id"]] = n
+
+                paired_records = []
+                for m_id, node in raw_nodes.items():
+                    if node.get("role") == "assistant" and node.get("parent_id") in raw_nodes:
+                        parent = raw_nodes[node["parent_id"]]
+                        if parent.get("role") == "prompter":
+                            user_text = parent.get("text", "").strip()
+                            asst_text = node.get("text", "").strip()
+                            if user_text and asst_text:
+                                paired_records.append({
+                                    "id": f"oasst_{m_id[:8]}",
+                                    "messages": [
+                                        {"role": "user", "content": user_text},
+                                        {"role": "assistant", "content": asst_text},
+                                    ]
+                                })
+
+                with open(oasst_target, "w", encoding="utf-8") as f_out:
+                    for rec in paired_records:
+                        f_out.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                print(f"  ✅ Formatted 'oasst.jsonl' ({len(paired_records):,} paired conversations).")
 
     # 5. MetaMathQA (meta-math/MetaMathQA)
     metamath_target = os.path.join(raw_dir, "metamath.jsonl")
@@ -150,7 +209,7 @@ def generate_synthetic_raw_datasets(raw_dir: str) -> None:
             elif src == "codefeedback":
                 raw_rec = {"messages": [{"role": "user", "content": "Fix this code: print(x"}, {"role": "assistant", "content": "Missing closing parenthesis. Correct code: print(x)"}]}
             elif src == "oasst":
-                raw_rec = {"text": "Explain quantum entanglement simply.", "role": "prompter"}
+                raw_rec = {"messages": [{"role": "user", "content": "Explain quantum entanglement simply."}, {"role": "assistant", "content": "Quantum entanglement is a physical phenomenon where pairs of particles remain connected."}]}
             elif src == "metamath":
                 raw_rec = {"query": "Solve for x: 2x + 6 = 14.", "response": "Subtract 6: 2x = 8. Divide by 2: x = 4."}
             else:
