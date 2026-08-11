@@ -4,6 +4,8 @@ numpy>=1.24.0
 
 # HuggingFace Backup & Dataset Sync
 huggingface_hub[cli]>=0.20.0
+datasets>=2.16.0
+pyarrow>=14.0.0
 click>=8.0.0
 
 # Testing & Utilities

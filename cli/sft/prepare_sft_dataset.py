@@ -3,6 +3,7 @@ CLI Tool for Fetching, Adapting, Filtering, Deduplicating, and Preparing SFT Dat
 """
 
 import argparse
+import gzip
 import json
 import os
 import shutil
@@ -34,46 +35,104 @@ def download_raw_sft_datasets(raw_dir: str) -> None:
     print(f"\n[PrepareSFT] Fetching real open-source SFT datasets from Hugging Face to '{raw_dir}'...")
 
     try:
-        from huggingface_hub import hf_hub_download
+        from huggingface_hub import HfApi, hf_hub_download
     except ImportError:
         print("❌ [PrepareSFT Error] 'huggingface_hub' package is required for downloading raw datasets.")
         print("Please install via: pip install huggingface_hub")
         sys.exit(1)
 
-    dataset_sources = [
-        ("ultrachat", "HuggingFaceH4/ultrachat_200k", "train_sft.jsonl"),
-        ("slimorca", "Open-Orca/SlimOrca", "slimorca.json"),
-        ("codefeedback", "m-a-p/CodeFeedback-Filtered-Instruction", "codefeedback.jsonl"),
-        ("oasst", "OpenAssistant/oasst1", "2023-04-12.oasst.all.trees.jsonl"),
-        ("metamath", "meta-math/MetaMathQA", "MetaMath.json"),
-    ]
+    api = HfApi()
 
-    for name, repo_id, filename in dataset_sources:
-        target_file = os.path.join(raw_dir, f"{name}.jsonl")
-        if os.path.exists(target_file) and os.path.getsize(target_file) > 1000:
-            print(f"  ✅ '{name}.jsonl' already exists in '{raw_dir}'. Skipping download.")
-            continue
-
-        print(f"  ⬇️ Downloading '{name}' from Hugging Face ({repo_id}/{filename})...")
+    # 1. UltraChat 200k (HuggingFaceH4/ultrachat_200k)
+    ultrachat_target = os.path.join(raw_dir, "ultrachat.jsonl")
+    if not (os.path.exists(ultrachat_target) and os.path.getsize(ultrachat_target) > 1000):
+        print("  ⬇️ Downloading 'ultrachat' from HuggingFaceH4/ultrachat_200k...")
         try:
-            downloaded_path = hf_hub_download(repo_id=repo_id, filename=filename, repo_type="dataset")
-            
-            if filename.endswith(".json") and not filename.endswith(".jsonl"):
-                print(f"     Converting JSON array to JSONL for '{name}'...")
-                with open(downloaded_path, "r", encoding="utf-8") as f_in:
-                    data = json.load(f_in)
-                with open(target_file, "w", encoding="utf-8") as f_out:
-                    if isinstance(data, list):
-                        for item in data:
-                            f_out.write(json.dumps(item, ensure_ascii=False) + "\n")
-                    else:
-                        f_out.write(json.dumps(data, ensure_ascii=False) + "\n")
-            else:
-                shutil.copyfile(downloaded_path, target_file)
+            repo_files = api.list_repo_files("HuggingFaceH4/ultrachat_200k", repo_type="dataset")
+            train_sft_files = [f for f in repo_files if f.startswith("data/train_sft") and f.endswith(".parquet")]
+            if not train_sft_files:
+                train_sft_files = [f for f in repo_files if f.endswith(".parquet")]
 
-            print(f"  ✅ Saved '{name}.jsonl' ({os.path.getsize(target_file):,} bytes) to '{target_file}'.")
+            if train_sft_files:
+                p_file = train_sft_files[0]
+                d_path = hf_hub_download(repo_id="HuggingFaceH4/ultrachat_200k", filename=p_file, repo_type="dataset")
+
+                import pyarrow.parquet as pq
+                table = pq.read_table(d_path)
+                df_dict = table.to_pydict()
+                keys = list(df_dict.keys())
+                num_rows = len(df_dict[keys[0]])
+
+                with open(ultrachat_target, "w", encoding="utf-8") as f_out:
+                    for i in range(num_rows):
+                        rec = {k: df_dict[k][i] for k in keys}
+                        f_out.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                print(f"  ✅ Saved 'ultrachat.jsonl' ({os.path.getsize(ultrachat_target):,} bytes) to '{ultrachat_target}'.")
         except Exception as err:
-            print(f"  ⚠️ Failed to download '{name}' from {repo_id}: {err}")
+            print(f"  ⚠️ Failed to download 'ultrachat': {err}")
+    else:
+        print(f"  ✅ 'ultrachat.jsonl' already exists in '{raw_dir}'. Skipping.")
+
+    # 2. SlimOrca (Open-Orca/SlimOrca)
+    slimorca_target = os.path.join(raw_dir, "slimorca.jsonl")
+    if not (os.path.exists(slimorca_target) and os.path.getsize(slimorca_target) > 1000):
+        print("  ⬇️ Downloading 'slimorca' from Open-Orca/SlimOrca...")
+        try:
+            d_path = hf_hub_download(repo_id="Open-Orca/SlimOrca", filename="oo-labeled_correct.gpt4.sharegpt.jsonl", repo_type="dataset")
+            shutil.copyfile(d_path, slimorca_target)
+            print(f"  ✅ Saved 'slimorca.jsonl' ({os.path.getsize(slimorca_target):,} bytes) to '{slimorca_target}'.")
+        except Exception as err:
+            print(f"  ⚠️ Failed to download 'slimorca': {err}")
+    else:
+        print(f"  ✅ 'slimorca.jsonl' already exists in '{raw_dir}'. Skipping.")
+
+    # 3. CodeFeedback (m-a-p/CodeFeedback-Filtered-Instruction)
+    codefeedback_target = os.path.join(raw_dir, "codefeedback.jsonl")
+    if not (os.path.exists(codefeedback_target) and os.path.getsize(codefeedback_target) > 1000):
+        print("  ⬇️ Downloading 'codefeedback' from m-a-p/CodeFeedback-Filtered-Instruction...")
+        try:
+            d_path = hf_hub_download(repo_id="m-a-p/CodeFeedback-Filtered-Instruction", filename="CodeFeedback-Filtered-Instruction.jsonl", repo_type="dataset")
+            shutil.copyfile(d_path, codefeedback_target)
+            print(f"  ✅ Saved 'codefeedback.jsonl' ({os.path.getsize(codefeedback_target):,} bytes) to '{codefeedback_target}'.")
+        except Exception as err:
+            print(f"  ⚠️ Failed to download 'codefeedback': {err}")
+    else:
+        print(f"  ✅ 'codefeedback.jsonl' already exists in '{raw_dir}'. Skipping.")
+
+    # 4. OASST1 (OpenAssistant/oasst1)
+    oasst_target = os.path.join(raw_dir, "oasst.jsonl")
+    if not (os.path.exists(oasst_target) and os.path.getsize(oasst_target) > 1000):
+        print("  ⬇️ Downloading 'oasst' from OpenAssistant/oasst1...")
+        try:
+            d_path = hf_hub_download(repo_id="OpenAssistant/oasst1", filename="2023-04-12_oasst_ready.messages.jsonl.gz", repo_type="dataset")
+            with gzip.open(d_path, "rt", encoding="utf-8") as f_in:
+                with open(oasst_target, "w", encoding="utf-8") as f_out:
+                    shutil.copyfileobj(f_in, f_out)
+            print(f"  ✅ Saved 'oasst.jsonl' ({os.path.getsize(oasst_target):,} bytes) to '{oasst_target}'.")
+        except Exception as err:
+            print(f"  ⚠️ Failed to download 'oasst': {err}")
+    else:
+        print(f"  ✅ 'oasst.jsonl' already exists in '{raw_dir}'. Skipping.")
+
+    # 5. MetaMathQA (meta-math/MetaMathQA)
+    metamath_target = os.path.join(raw_dir, "metamath.jsonl")
+    if not (os.path.exists(metamath_target) and os.path.getsize(metamath_target) > 1000):
+        print("  ⬇️ Downloading 'metamath' from meta-math/MetaMathQA...")
+        try:
+            d_path = hf_hub_download(repo_id="meta-math/MetaMathQA", filename="MetaMathQA-395K.json", repo_type="dataset")
+            with open(d_path, "r", encoding="utf-8") as f_in:
+                data = json.load(f_in)
+            with open(metamath_target, "w", encoding="utf-8") as f_out:
+                if isinstance(data, list):
+                    for item in data:
+                        f_out.write(json.dumps(item, ensure_ascii=False) + "\n")
+                else:
+                    f_out.write(json.dumps(data, ensure_ascii=False) + "\n")
+            print(f"  ✅ Saved 'metamath.jsonl' ({os.path.getsize(metamath_target):,} bytes) to '{metamath_target}'.")
+        except Exception as err:
+            print(f"  ⚠️ Failed to download 'metamath': {err}")
+    else:
+        print(f"  ✅ 'metamath.jsonl' already exists in '{raw_dir}'. Skipping.")
 
 
 def generate_synthetic_raw_datasets(raw_dir: str) -> None:
