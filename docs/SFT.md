@@ -112,7 +112,7 @@ PYTHONPATH=. .venv/bin/python cli/sft/prepare_sft_dataset.py \
 ### Step 3: Run Full Stage 2 SFT Training
 ```bash
 PYTHONPATH=. .venv/bin/python cli/sft/train_sft.py \
-    --checkpoint checkpoints/v1_calibrated/checkpoint_medium_step_22000.pt \
+    --checkpoint checkpoints/v1_calibrated/checkpoint_medium_final.pt \
     --dataset data/sft_prepared.jsonl \
     --preset medium \
     --epochs 1 \

@@ -14,13 +14,13 @@ git clone https://github.com/your-username/crawler.git
 cd crawler
 
 # 2. Bootstrap the environment (Installs system deps, Python 3.10+, PyTorch CUDA, .venv, pip packages)
-bash scripts/bootstrap.sh
+bash bin/bootstrap.sh
 
 # 3. Verify machine readiness (Checks GPU VRAM, free disk space, permissions, PyTorch acceleration)
-bash scripts/doctor.sh
+bash bin/doctor.sh
 
 # 4. Restore datasets, tokenizers, checkpoints & configs from Hugging Face
-bash scripts/restore.sh --repo username/crawler-backup
+bash bin/restore.sh --repo username/crawler-backup
 ```
 
 ---
@@ -29,7 +29,7 @@ bash scripts/restore.sh --repo username/crawler-backup
 
 ### Phase 1: Server Initialization & Verification
 
-#### Step 1: Environment Bootstrap (`scripts/bootstrap.sh`)
+#### Step 1: Environment Bootstrap (`bin/bootstrap.sh`)
 * **When to run**: Immediately after setting up or connecting to a fresh server.
 * **What it does**:
   - Detects operating system (Linux / macOS) and GPU hardware (CUDA / MPS).
@@ -39,10 +39,10 @@ bash scripts/restore.sh --repo username/crawler-backup
   - Confirms PyTorch CUDA availability and verifies project module imports (`import llm`).
 * **Command**:
   ```bash
-  bash scripts/bootstrap.sh
+  bash bin/bootstrap.sh
   ```
 
-#### Step 2: Health Doctor (`scripts/doctor.sh`)
+#### Step 2: Health Doctor (`bin/doctor.sh`)
 * **When to run**: Right after bootstrap and before launching any heavy training.
 * **What it does**:
   - Verifies Python version (3.10+).
@@ -52,12 +52,12 @@ bash scripts/restore.sh --repo username/crawler-backup
   - Performs sanity import checks for `torch`, `yaml`, `huggingface_hub`, and `llm`.
 * **Command**:
   ```bash
-  bash scripts/doctor.sh
+  bash bin/doctor.sh
   ```
 
 ---
 
-### Phase 2: Restoring Artifacts (`scripts/restore.sh` / `backup/restore.py`)
+### Phase 2: Restoring Artifacts (`bin/restore.sh` / `backup/restore.py`)
 
 * **When to run**: Before training when you want to restore previous checkpoints, tokenizers, prepared datasets, or configuration files from your Hugging Face backup.
 * **What it does**:
@@ -68,10 +68,10 @@ bash scripts/restore.sh --repo username/crawler-backup
 * **Commands**:
   ```bash
   # Restore latest snapshot
-  bash scripts/restore.sh --repo username/crawler-backup
+  bash bin/restore.sh --repo username/crawler-backup
 
   # Restore a specific commit revision or tag
-  bash scripts/restore.sh --repo username/crawler-backup --revision a1b2c3d4
+  bash bin/restore.sh --repo username/crawler-backup --revision a1b2c3d4
   ```
 
 ---

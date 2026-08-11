@@ -24,6 +24,9 @@ coverage/
 *.zip
 architectural-improvments/
 training/
+evaluations/
+.ipynb_checkpoints/
+**/.ipynb_checkpoints/
 
 # Data & Pipeline Output (Root Folders Only)
 /output/
