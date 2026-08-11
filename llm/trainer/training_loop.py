@@ -2,7 +2,7 @@
 TrainingLoop module executing single training iterations, gradient accumulation, and AMP mixed-precision.
 """
 
-from typing import Tuple
+from typing import Any, Optional, Tuple
 import torch
 import torch.nn as nn
 
@@ -40,6 +40,34 @@ class TrainingLoop:
         else:
             self.scaler = torch.cuda.amp.GradScaler(enabled=(self.use_amp and self.config.mixed_precision.lower() == "fp16"))
 
+    def _extract_batch(self, batch: Any) -> Tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
+        attn_mask = None
+        if hasattr(batch, "input_ids") and (hasattr(batch, "labels") or hasattr(batch, "targets")):
+            input_ids = batch.input_ids.to(self.device)
+            targets = getattr(batch, "labels", getattr(batch, "targets", None)).to(self.device)
+            if hasattr(batch, "attention_mask"):
+                attn_mask = batch.attention_mask.to(self.device)
+        elif isinstance(batch, (tuple, list)):
+            input_ids, targets = batch[0].to(self.device), batch[1].to(self.device)
+            if len(batch) > 2 and isinstance(batch[2], torch.Tensor):
+                attn_mask = batch[2].to(self.device)
+        elif isinstance(batch, dict):
+            input_ids = batch["input_ids"].to(self.device)
+            targets = batch.get("targets", batch.get("labels", batch["input_ids"])).to(self.device)
+            if "attention_mask" in batch:
+                attn_mask = batch["attention_mask"].to(self.device)
+        else:
+            input_ids = batch.to(self.device)
+            targets = input_ids.clone()
+
+        model_mask = None
+        if attn_mask is not None and (attn_mask == 0).any():
+            seq_len = input_ids.shape[1]
+            causal_2d = torch.tril(torch.ones(seq_len, seq_len, dtype=torch.bool, device=self.device))
+            model_mask = causal_2d.unsqueeze(0).unsqueeze(0) & (attn_mask != 0).unsqueeze(1).unsqueeze(2)
+
+        return input_ids, targets, model_mask
+
     def train_step(
         self,
         model: nn.Module,
@@ -63,26 +91,16 @@ class TrainingLoop:
         Returns:
             Tuple of (loss_float, gradient_norm_float, did_optimizer_step_bool).
         """
-        if hasattr(batch, "input_ids") and (hasattr(batch, "labels") or hasattr(batch, "targets")):
-            input_ids = batch.input_ids.to(self.device)
-            targets = getattr(batch, "labels", getattr(batch, "targets", None)).to(self.device)
-        elif isinstance(batch, (tuple, list)):
-            input_ids, targets = batch[0].to(self.device), batch[1].to(self.device)
-        elif isinstance(batch, dict):
-            input_ids = batch["input_ids"].to(self.device)
-            targets = batch.get("targets", batch.get("labels", batch["input_ids"])).to(self.device)
-        else:
-            input_ids = batch.to(self.device)
-            targets = input_ids.clone()
+        input_ids, targets, model_mask = self._extract_batch(batch)
 
         # 1. Forward Pass under AMP autocast if enabled
         if self.use_amp:
             with torch.cuda.amp.autocast(dtype=self.amp_dtype):
-                logits = model(input_ids)
+                logits = model(input_ids, mask=model_mask)
                 loss = loss_fn(logits, targets)
                 loss = loss / self.config.gradient_accumulation_steps
         else:
-            logits = model(input_ids)
+            logits = model(input_ids, mask=model_mask)
             loss = loss_fn(logits, targets)
             loss = loss / self.config.gradient_accumulation_steps
 

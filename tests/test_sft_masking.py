@@ -40,7 +40,7 @@ def test_sft_masking_assistant_only():
 
     # Verify user and system tokens have -100 target mask
     # Find assistant token index
-    asst_header_tokens = tokenizer.encode("Assistant: ", allowed_special=True)
+    asst_header_tokens = tokenizer.encode("Assistant: X", allowed_special=True)[:-1]
     asst_header_len = len(asst_header_tokens)
 
     # System and user tokens must all be -100

@@ -54,9 +54,9 @@ class SFTMaskingEngine:
             input_ids.extend(turn_tokens)
 
             if role == "assistant":
-                header_text = f"{formatter.ASSISTANT_HEADER} "
-                header_tokens = tokenizer.encode(header_text, allowed_special=True)
-                header_len = len(header_tokens)
+                # Compute header length in context (with dummy trailing token) so trailing space is preserved
+                header_tokens_in_ctx = tokenizer.encode(f"{formatter.ASSISTANT_HEADER} X", allowed_special=True)[:-1]
+                header_len = len(header_tokens_in_ctx)
 
                 # Header tokens get -100 ignore mask
                 asst_targets = [cls.IGNORE_INDEX] * header_len

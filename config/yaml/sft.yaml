@@ -10,7 +10,7 @@ learning_rate: 2.0e-5
 min_learning_rate: 2.0e-6
 epochs: 1
 seed: 42
-version: v1_sft
+version: v2_sft
 output_dir: checkpoints
 target_tokens: 20000000
 mixture:

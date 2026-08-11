@@ -48,19 +48,32 @@ class Evaluator:
                 if i >= max_batches:
                     break
 
+                attn_mask = None
                 if hasattr(batch, "input_ids") and (hasattr(batch, "labels") or hasattr(batch, "targets")):
                     input_ids = batch.input_ids.to(device)
                     targets = getattr(batch, "labels", getattr(batch, "targets", None)).to(device)
+                    if hasattr(batch, "attention_mask"):
+                        attn_mask = batch.attention_mask.to(device)
                 elif isinstance(batch, (tuple, list)):
                     input_ids, targets = batch[0].to(device), batch[1].to(device)
+                    if len(batch) > 2 and isinstance(batch[2], torch.Tensor):
+                        attn_mask = batch[2].to(device)
                 elif isinstance(batch, dict):
                     input_ids = batch["input_ids"].to(device)
                     targets = batch.get("targets", batch.get("labels", batch["input_ids"])).to(device)
+                    if "attention_mask" in batch:
+                        attn_mask = batch["attention_mask"].to(device)
                 else:
                     input_ids = batch.to(device)
                     targets = input_ids.clone()
 
-                logits = model(input_ids)
+                model_mask = None
+                if attn_mask is not None and (attn_mask == 0).any():
+                    seq_len = input_ids.shape[1]
+                    causal_2d = torch.tril(torch.ones(seq_len, seq_len, dtype=torch.bool, device=device))
+                    model_mask = causal_2d.unsqueeze(0).unsqueeze(0) & (attn_mask != 0).unsqueeze(1).unsqueeze(2)
+
+                logits = model(input_ids, mask=model_mask)
                 loss = loss_fn(logits, targets)
 
                 total_loss += float(loss.item())

@@ -145,8 +145,11 @@ def run_sft_training(
         val_dataloader=val_loader,
         config=trainer_config,
         model_config=model_config,
+        loss_fn=loss_fn,
         preset_name=preset_name,
     )
+
+    assert trainer.loss_fn.config.shift_labels is True, "SFT Trainer initialization error: loss_fn.config.shift_labels must be True!"
 
     print("\n[TrainSFT] Starting Stage 2 Supervised Fine-Tuning Execution...")
     summary = trainer.train()

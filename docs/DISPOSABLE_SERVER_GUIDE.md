@@ -109,7 +109,7 @@ PYTHONPATH=. .venv/bin/python cli/sft/train_sft.py \
     --val-dataset data/sft/sft_val.json \
     --preset medium \
     --epochs 1 \
-    --learning-rate 2e-5 \
+    --learning-rate 2e-5 \                      
     --version v1_sft
 
 # 3. Detach from tmux session (keeps running in background):

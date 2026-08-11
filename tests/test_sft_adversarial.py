@@ -66,12 +66,12 @@ def test_adversarial_masking_tokens(tokenizer):
     user_text = SFTFormatter.format_message("user", "Ping")
     user_tokens = tokenizer.encode(user_text, allowed_special=True)
 
-    header_text = f"{SFTFormatter.ASSISTANT_HEADER} "
-    header_tokens = tokenizer.encode(header_text, allowed_special=True)
-
-    sys_len = len(sys_tokens)
+    header_tokens = tokenizer.encode(f"{SFTFormatter.ASSISTANT_HEADER} X", allowed_special=True)[:-1]
+    header_len = len(header_tokens)
     user_len = len(user_tokens)
     header_len = len(header_tokens)
+
+    sys_len = len(sys_tokens)
 
     # System tokens must be -100
     for t in tgt[:sys_len]:
