@@ -1,5 +1,6 @@
 checkpoint: checkpoints/v1_calibrated/checkpoint_medium_final.pt
-dataset: output/sft/conversations.jsonl
+dataset: data/sft/sft_train.json
+val_dataset: data/sft/sft_val.json
 tokenizer: models/v1/tokenizer
 preset: medium
 context_length: 1024

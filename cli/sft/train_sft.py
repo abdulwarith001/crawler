@@ -60,6 +60,7 @@ def sft_collate_fn(batch: List[dict]) -> dict:
 def run_sft_training(
     checkpoint_path: str,
     dataset_path: str,
+    val_dataset_path: Optional[str] = None,
     tokenizer_path: str = "models/v1/tokenizer",
     preset_name: str = "medium",
     epochs: int = 1,
@@ -96,17 +97,30 @@ def run_sft_training(
     ckpt_meta = ckpt_manager.load_checkpoint(checkpoint_path, model=model)
     print(f"[TrainSFT] Successfully loaded model weights from '{checkpoint_path}' (Stage 1 Step: {ckpt_meta.get('step', 0):,}).")
 
-    print(f"[TrainSFT] Loading SFT dataset from '{dataset_path}'...")
-    dataset = SFTDataset(json_or_jsonl_path=dataset_path, tokenizer=tokenizer, max_context_length=context_length)
-    print(f"[TrainSFT] Dataset loaded: {len(dataset):,} conversation samples.")
+    print(f"[TrainSFT] Loading SFT training dataset from '{dataset_path}'...")
+    train_dataset = SFTDataset(json_or_jsonl_path=dataset_path, tokenizer=tokenizer, max_context_length=context_length)
+    print(f"[TrainSFT] Training dataset loaded: {len(train_dataset):,} conversation samples.")
 
-    loader = DataLoader(
-        dataset,
+    train_loader = DataLoader(
+        train_dataset,
         batch_size=batch_size,
         shuffle=True,
         collate_fn=sft_collate_fn,
         drop_last=False,
     )
+
+    val_loader = None
+    if val_dataset_path and os.path.exists(val_dataset_path):
+        print(f"[TrainSFT] Loading SFT validation dataset from '{val_dataset_path}'...")
+        val_dataset = SFTDataset(json_or_jsonl_path=val_dataset_path, tokenizer=tokenizer, max_context_length=context_length)
+        val_loader = DataLoader(
+            val_dataset,
+            batch_size=batch_size,
+            shuffle=False,
+            collate_fn=sft_collate_fn,
+            drop_last=False,
+        )
+        print(f"[TrainSFT] Validation dataset loaded: {len(val_dataset):,} conversation samples.")
 
     trainer_config = TrainerConfig(
         batch_size=batch_size,
@@ -127,8 +141,8 @@ def run_sft_training(
 
     trainer = GPTTrainer(
         model=model,
-        train_dataloader=loader,
-        val_dataloader=None,
+        train_dataloader=train_loader,
+        val_dataloader=val_loader,
         config=trainer_config,
         model_config=model_config,
         preset_name=preset_name,
@@ -144,7 +158,8 @@ def main(args_list: List[str] = None) -> int:
     parser = argparse.ArgumentParser(description="Stage 2 SFT Execution Tool")
     parser.add_argument("--config", "-cfg", type=str, default="config/yaml/sft.yaml", help="Path to SFT YAML config file")
     parser.add_argument("--checkpoint", "-c", type=str, default=None, help="Stage 1 Checkpoint path")
-    parser.add_argument("--dataset", "-d", type=str, default=None, help="Path to SFT JSON/JSONL dataset")
+    parser.add_argument("--dataset", "-d", type=str, default=None, help="Path to SFT JSON/JSONL training dataset")
+    parser.add_argument("--val-dataset", type=str, default=None, help="Path to SFT JSON/JSONL validation dataset")
     parser.add_argument("--tokenizer", "-t", type=str, default=None, help="Tokenizer directory path")
     parser.add_argument("--preset", "-p", type=str, default=None, help="Model preset architecture")
     parser.add_argument("--epochs", "-e", type=int, default=None, help="SFT Epochs")
@@ -171,6 +186,7 @@ def main(args_list: List[str] = None) -> int:
 
     checkpoint_path = resolved["checkpoint"]
     dataset_path = resolved["dataset"]
+    val_dataset_path = resolved.get("val_dataset")
     tokenizer_path = resolved["tokenizer"]
     preset_name = resolved["preset"]
     epochs = int(resolved.get("epochs", 1))
@@ -187,6 +203,7 @@ def main(args_list: List[str] = None) -> int:
     run_sft_training(
         checkpoint_path=checkpoint_path,
         dataset_path=dataset_path,
+        val_dataset_path=val_dataset_path,
         tokenizer_path=tokenizer_path,
         preset_name=preset_name,
         epochs=epochs,

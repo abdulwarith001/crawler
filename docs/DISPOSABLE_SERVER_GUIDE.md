@@ -94,6 +94,33 @@ All CLI entrypoints automatically load zero-argument YAML configurations from `c
 
 ---
 
+### Phase 3.1: Running Long Training Jobs inside `tmux` (SSH Disconnect Protection)
+
+To ensure long-running training jobs continue uninterrupted if your SSH connection drops:
+
+```bash
+# 1. Start a new named tmux session
+tmux new -s sft_training
+
+# 2. Run your training command inside the tmux session
+PYTHONPATH=. .venv/bin/python cli/sft/train_sft.py \
+    --checkpoint checkpoints/v1_calibrated/checkpoint_medium_final.pt \
+    --dataset data/sft/sft_train.json \
+    --val-dataset data/sft/sft_val.json \
+    --preset medium \
+    --epochs 1 \
+    --learning-rate 2e-5 \
+    --version v1_sft
+
+# 3. Detach from tmux session (keeps running in background):
+#    Press: Ctrl + B, then press D
+
+# 4. Re-attach to session anytime:
+tmux attach -t sft_training
+```
+
+---
+
 ### Phase 4: Reliable Resumable Backup (`backup/backup.py`)
 
 * **When to run**: Periodically during training, after SFT completion, or before destroying/stopping a server.
