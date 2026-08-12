@@ -231,12 +231,19 @@ def upload_to_huggingface(
             # Copy backup manifest
             shutil.copy(manifest_path, os.path.join(staging_dir, "backup_manifest.json"))
 
-            # Copy or link resolved files into staging directory
+            # Symlink resolved files into staging directory (zero disk overhead)
             for rel_path in files_to_upload:
                 if os.path.exists(rel_path):
                     staged_target = os.path.join(staging_dir, rel_path)
                     os.makedirs(os.path.dirname(staged_target), exist_ok=True)
-                    shutil.copyfile(rel_path, staged_target)
+                    abs_src = os.path.abspath(rel_path)
+                    try:
+                        os.symlink(abs_src, staged_target)
+                    except Exception:
+                        try:
+                            os.link(abs_src, staged_target)
+                        except Exception:
+                            shutil.copyfile(rel_path, staged_target)
 
             # Try folder-level chunked multipart resumable upload with retries
             folder_upload_success = False
