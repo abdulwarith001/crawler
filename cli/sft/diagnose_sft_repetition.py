@@ -99,7 +99,11 @@ def detect_repeated_ngrams(text: str, n: int = 3) -> List[Tuple[str, int]]:
     return [(ng, cnt) for ng, cnt in counts.most_common() if cnt > 1]
 
 
-def run_diagnostics(dataset_path_override: Optional[str] = None, checkpoint_path_override: Optional[str] = None):
+def run_diagnostics(
+    dataset_path_override: Optional[str] = None,
+    checkpoint_path_override: Optional[str] = None,
+    tokenizer_path_override: Optional[str] = None,
+):
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print("=" * 80)
     print("REMOTE SFT DATASET & GENERATION REPETITION DIAGNOSTIC SUITE")
@@ -109,11 +113,22 @@ def run_diagnostics(dataset_path_override: Optional[str] = None, checkpoint_path
     # -------------------------------------------------------------------------
     # 0. LOCATE TOKENIZER, DATASET, AND CHECKPOINT
     # -------------------------------------------------------------------------
-    tokenizer_path = "models/tokenizer"
-    if not os.path.exists(tokenizer_path):
-        tokenizer_path = "models/v1/tokenizer"
-    if not os.path.exists(tokenizer_path):
-        tokenizer_path = "models/v1_devto/tokenizer"
+    tokenizer_path = tokenizer_path_override
+    if not tokenizer_path:
+        candidate_tokenizer_paths = [
+            "models/v1/tokenizer",
+            "models/v1",
+            "models/tokenizer",
+            "models/v1_devto/tokenizer",
+        ]
+        for path in candidate_tokenizer_paths:
+            if os.path.exists(path):
+                tokenizer_path = path
+                break
+
+    if not tokenizer_path or not os.path.exists(tokenizer_path):
+        print("❌ Error: Tokenizer path not found. Tried candidates, none existed.")
+        return
 
     print(f"\n[0] Loading Tokenizer from '{tokenizer_path}'...")
     tokenizer = Tokenizer.load(tokenizer_path)
@@ -455,9 +470,14 @@ def main():
     parser = argparse.ArgumentParser(description="Remote SFT Repetition Diagnostic Script")
     parser.add_argument("--dataset", "-d", type=str, default=None, help="Path to SFT dataset json/jsonl")
     parser.add_argument("--checkpoint", "-c", type=str, default=None, help="Path to PyTorch model checkpoint (.pt)")
+    parser.add_argument("--tokenizer", "-t", type=str, default=None, help="Path to Tokenizer directory")
 
     args = parser.parse_args()
-    run_diagnostics(dataset_path_override=args.dataset, checkpoint_path_override=args.checkpoint)
+    run_diagnostics(
+        dataset_path_override=args.dataset,
+        checkpoint_path_override=args.checkpoint,
+        tokenizer_path_override=args.tokenizer,
+    )
 
 
 if __name__ == "__main__":
