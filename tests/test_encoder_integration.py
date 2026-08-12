@@ -8,7 +8,7 @@ import struct
 import tempfile
 # pyrefly: ignore [missing-import]
 import pytest
-from cli.encode_corpus import main, validate_inputs
+from cli.pretraining.encode_corpus import main, validate_inputs
 from llm.encoder.exceptions import (
     CorpusNotFoundError,
     InvalidSplitError,

@@ -5,7 +5,7 @@ Unit tests for CLI Stage 1 Training Entrypoint (cli/train.py).
 import os
 import tempfile
 import pytest
-from cli.train import main
+from cli.pretraining.train import main
 
 
 def test_train_cli_missing_dataset_fails_without_demo_flag():

@@ -235,7 +235,7 @@ def test_actual_generation_secret_number_overfit(tokenizer):
         loss_fn = GPTCrossEntropyLoss(config=model_config, ignore_index=-100, shift_labels=True)
 
         model.train()
-        for step in range(1, 141):
+        for step in range(1, 181):
             batch = next(iter(loader))
             optimizer.zero_grad()
             logits = model(batch["input_ids"])

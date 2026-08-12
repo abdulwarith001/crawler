@@ -5,7 +5,7 @@ Unit tests for CLI Text Generation Entrypoint (cli/generate.py).
 import os
 import tempfile
 import pytest
-from cli.generate import main
+from cli.pretraining.generate import main
 
 
 def test_generation_cli_missing_tokenizer_fail():

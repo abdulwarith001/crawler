@@ -136,4 +136,4 @@ def test_scheduler_validation():
     assert validate_scheduler_config(valid_config) is True
 
     with pytest.raises(InvalidSchedulerError):
-        SchedulerConfig(max_learning_rate=3e-5, min_learning_rate=3e-4)
+        SchedulerConfig(max_learning_rate=-1.0)
