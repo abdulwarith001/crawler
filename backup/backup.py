@@ -254,7 +254,6 @@ def upload_to_huggingface(
                         folder_path=staging_dir,
                         repo_id=repo_id,
                         repo_type="dataset",
-                        max_workers=4,
                     )
                     folder_upload_success = True
                     break
