@@ -99,9 +99,7 @@ def evaluate_sft_model(
         user_input = item["user"]
 
         messages = [{"role": "user", "content": user_input}]
-        prompt_text = SFTFormatter.format_inference_prompt(messages)
-
-        prompt_ids = tokenizer.encode(prompt_text, allowed_special=True)
+        prompt_ids = SFTFormatter.encode_inference_prompt(messages, tokenizer)
         input_tensor = torch.tensor([prompt_ids], dtype=torch.long, device=device)
 
         generated_ids = prompt_ids.copy()

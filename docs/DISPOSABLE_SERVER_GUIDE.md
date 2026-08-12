@@ -13,7 +13,7 @@ When you SSH into a fresh Linux or macOS GPU server, execute these commands in o
 git clone https://github.com/your-username/crawler.git
 cd crawler
 
-# 2. Bootstrap the environment (Installs system deps, Python 3.10+, PyTorch CUDA, .venv, pip packages)
+# 2. Bootstrap the environment (Installs system build deps, Node.js, npm, package.json, Python 3.10+, PyTorch CUDA, .venv, pip packages)
 bash bin/bootstrap.sh
 
 # 3. Verify machine readiness (Checks GPU VRAM, free disk space, permissions, PyTorch acceleration)

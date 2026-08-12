@@ -29,6 +29,9 @@ def generate_streaming_reply(
     device: str = "cpu",
 ) -> str:
     prompt_ids = tokenizer.encode(prompt_text, allowed_special=True)
+    space_token_id = tokenizer.encode(" ", allowed_special=True)[0]
+    if prompt_ids and prompt_ids[-1] != space_token_id:
+        prompt_ids.append(space_token_id)
     input_tensor = torch.tensor([prompt_ids], dtype=torch.long, device=device)
     generated_ids = prompt_ids.copy()
     eos_id = getattr(tokenizer.vocab, "_special_token_to_id", {}).get("<eos>", 3)

@@ -184,6 +184,61 @@ class TestSFTGenerationCollapseFix(unittest.TestCase):
         # Assert loss is finite and model runs without error
         self.assertTrue(torch.isfinite(loss))
 
+    def test_inference_prompt_token_sequence_matches_training_prefix(self):
+        """
+        Regression Test:
+        Asserts that the inference prompt's token sequence produced by formatting and tokenization
+        EXACTLY matches the token sequence prefix of a real training example through the space after Assistant:.
+        Verifies that:
+        1. The final token position of the inference prompt matches the space token ID derived from the tokenizer.
+        2. The first assistant target token is supervised from that exact position in SFTMaskingEngine.
+        """
+        tokenizer = Tokenizer.load(self.tokenizer_path)
+
+        # Derive space token ID dynamically from the tokenizer
+        space_token_id = tokenizer.encode(" ", allowed_special=True)[0]
+
+        messages = [
+            {"role": "user", "content": "How do I measure function execution time in Python?"},
+            {"role": "assistant", "content": "You can use the time module in Python."}
+        ]
+
+        # 1. Build training tensors
+        training_tensors = SFTMaskingEngine.build_sft_tensors(
+            messages, tokenizer, SFTFormatter, max_context_length=1024
+        )
+        train_input_ids = training_tensors["input_ids"]
+        train_target_ids = training_tensors["target_ids"]
+
+        # Header tokens in context: f"{ASSISTANT_HEADER} X"
+        asst_header_tokens = tokenizer.encode(f"{SFTFormatter.ASSISTANT_HEADER} X", allowed_special=True)[:-1]
+        user_turn_text = SFTFormatter.format_message("user", messages[0]["content"])
+        user_turn_tokens = tokenizer.encode(user_turn_text, allowed_special=True)
+
+        space_pos = len(user_turn_tokens) + len(asst_header_tokens) - 1
+
+        # Assert token at space_pos in training input sequence is the derived space token ID
+        self.assertEqual(train_input_ids[space_pos], space_token_id)
+
+        # Assert that the first assistant target token ('You') is supervised from that exact position
+        # Under shift_labels=True, shift_targets[space_pos] corresponds to train_target_ids[space_pos + 1]
+        first_asst_target = train_target_ids[space_pos + 1]
+        self.assertNotEqual(first_asst_target, -100)
+        self.assertEqual(tokenizer.decode([first_asst_target]).strip(), "You")
+
+        # 2. Build inference prompt using encode_inference_prompt
+        inference_messages = [{"role": "user", "content": messages[0]["content"]}]
+        inference_input_ids = SFTFormatter.encode_inference_prompt(inference_messages, tokenizer)
+
+        # Assert inference input_ids EXACTLY matches training prefix up through space_pos
+        expected_prefix = train_input_ids[:space_pos + 1]
+        self.assertEqual(
+            inference_input_ids,
+            expected_prefix,
+            f"Inference prompt tokens {inference_input_ids} do not match training prefix {expected_prefix}"
+        )
+        self.assertEqual(inference_input_ids[-1], space_token_id)
+
 
 if __name__ == "__main__":
     unittest.main()

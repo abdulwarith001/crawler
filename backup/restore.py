@@ -111,12 +111,13 @@ def download_and_restore(
     print(f"Destination     : {abs_target}")
     print("=" * 70)
 
+    hf_token = os.getenv("HF_TOKEN")
     downloaded_path = snapshot_download(
         repo_id=repo_id,
         repo_type="dataset",
         revision=revision,
         local_dir=abs_target,
-        resume_download=True,
+        token=hf_token if hf_token else True,
     )
     print(f"✅ Download completed to '{downloaded_path}'.")
 

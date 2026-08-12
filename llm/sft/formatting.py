@@ -6,7 +6,7 @@ Does NOT invent non-existent ChatML special tokens (<|im_start|>, <|im_end|>).
 Uses clean role headers (System:, User:, Assistant:) with <eos> turn boundaries.
 """
 
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 SYSTEM_HEADER = "System:"
 USER_HEADER = "User:"
@@ -100,3 +100,18 @@ class SFTFormatter:
         # Append trailing Assistant header for continuation
         formatted_parts.append(f"{ASSISTANT_HEADER} ")
         return "".join(formatted_parts)
+
+    @classmethod
+    def encode_inference_prompt(cls, messages: List[Dict[str, str]], tokenizer: Any) -> List[int]:
+        """
+        Encode an inference conversation into token IDs ensuring the prompt token boundary
+        matches the exact training sequence prefix through the space token after Assistant:.
+        """
+        prompt_text = cls.format_inference_prompt(messages)
+        prompt_ids = tokenizer.encode(prompt_text, allowed_special=True)
+
+        space_token_id = tokenizer.encode(" ", allowed_special=True)[0]
+        if prompt_ids and prompt_ids[-1] != space_token_id:
+            prompt_ids.append(space_token_id)
+
+        return prompt_ids
