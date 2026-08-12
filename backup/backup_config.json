@@ -21,7 +21,7 @@
       "paths": ["data/sft_prepared.jsonl", "data/sft"]
     },
     "output": {
-      "enabled": true,
+      "enabled": false,
       "description": "Complete pipeline outputs directory (raw, corpus, datasets, deduplicated)",
       "paths": ["output"]
     },
@@ -41,7 +41,7 @@
       "paths": ["training"]
     },
     "config": {
-      "enabled": true,
+      "enabled": false,
       "description": "Pipeline YAML and JSON configuration files",
       "paths": ["config"]
     }
