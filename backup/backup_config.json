@@ -16,7 +16,7 @@
       "paths": ["data"]
     },
     "sft_prepared": {
-      "enabled": true,
+      "enabled": false,
       "description": "Standardized Stage 2 SFT dataset files",
       "paths": ["data/sft_prepared.jsonl", "data/sft"]
     },
