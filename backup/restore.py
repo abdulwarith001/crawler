@@ -14,6 +14,7 @@ Usage:
 """
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -25,6 +26,8 @@ try:
 except ImportError:
     snapshot_download = None
 
+RESTORE_CONFIG_PATH = os.path.join(os.path.dirname(__file__), "restore_config.json")
+
 
 def compute_file_sha256(filepath: str, block_size: int = 65536) -> str:
     sha = hashlib.sha256()
@@ -34,7 +37,93 @@ def compute_file_sha256(filepath: str, block_size: int = 65536) -> str:
     return sha.hexdigest()
 
 
-def verify_manifest_checksums(target_dir: str) -> Tuple[bool, List[str]]:
+def load_restore_config(config_path: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Load restore configuration JSON.
+    """
+    path = config_path or RESTORE_CONFIG_PATH
+    if not os.path.exists(path):
+        return {"stages": {}}
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def resolve_restore_patterns(
+    config: Dict[str, Any],
+    only_stages: Optional[List[str]] = None,
+    include_patterns: Optional[List[str]] = None,
+    exclude_patterns: Optional[List[str]] = None,
+) -> Tuple[Optional[List[str]], Optional[List[str]]]:
+    """
+    Resolve Hugging Face allow_patterns and ignore_patterns from stage selections and CLI filters.
+    """
+    allow_patterns: List[str] = []
+    ignore_patterns: List[str] = exclude_patterns.copy() if exclude_patterns else []
+
+    stages = config.get("stages", {})
+
+    if only_stages or include_patterns:
+        if only_stages:
+            for st in only_stages:
+                if st in stages:
+                    allow_patterns.extend(stages[st].get("paths", []))
+                else:
+                    allow_patterns.append(st)
+                    allow_patterns.append(f"{st}/*")
+
+        if include_patterns:
+            allow_patterns.extend(include_patterns)
+
+        if "backup_manifest.json" not in allow_patterns:
+            allow_patterns.append("backup_manifest.json")
+    else:
+        enabled_paths = []
+        for st_name, st_info in stages.items():
+            if st_info.get("enabled", False):
+                enabled_paths.extend(st_info.get("paths", []))
+        if enabled_paths:
+            allow_patterns.extend(enabled_paths)
+            if "backup_manifest.json" not in allow_patterns:
+                allow_patterns.append("backup_manifest.json")
+
+    final_allow = sorted(list(set(allow_patterns))) if allow_patterns else None
+    final_ignore = sorted(list(set(ignore_patterns))) if ignore_patterns else None
+
+    return final_allow, final_ignore
+
+
+def is_path_matching_patterns(
+    rel_path: str,
+    allow_patterns: Optional[List[str]],
+    ignore_patterns: Optional[List[str]],
+) -> bool:
+    """
+    Check if a relative file path matches the active allow and ignore patterns.
+    """
+    if ignore_patterns:
+        for pat in ignore_patterns:
+            if fnmatch.fnmatch(rel_path, pat) or fnmatch.fnmatch(rel_path, f"*/{pat}"):
+                return False
+
+    if not allow_patterns:
+        return True
+
+    for pat in allow_patterns:
+        if (
+            fnmatch.fnmatch(rel_path, pat)
+            or fnmatch.fnmatch(rel_path, f"*/{pat}")
+            or rel_path.startswith(pat.rstrip("*").rstrip("/"))
+        ):
+            return True
+
+    return False
+
+
+def verify_manifest_checksums(
+    target_dir: str,
+    allow_patterns: Optional[List[str]] = None,
+    ignore_patterns: Optional[List[str]] = None,
+) -> Tuple[bool, List[str]]:
     manifest_path = os.path.join(target_dir, "backup_manifest.json")
     if not os.path.exists(manifest_path):
         print(f"⚠️ Warning: No backup_manifest.json found in '{target_dir}'. Skipping checksum verification.")
@@ -44,11 +133,16 @@ def verify_manifest_checksums(target_dir: str) -> Tuple[bool, List[str]]:
         manifest = json.load(f)
 
     files_info = manifest.get("files", [])
+
+    filtered_files = [
+        item for item in files_info
+        if is_path_matching_patterns(item["path"], allow_patterns, ignore_patterns)
+    ]
+
+    print(f"\n[Restore] Verifying SHA-256 checksums for {len(filtered_files):,} matching files (out of {len(files_info):,} total manifest entries)...")
     errors = []
 
-    print(f"\n[Restore] Verifying SHA-256 checksums for {len(files_info):,} files...")
-
-    for item in files_info:
+    for item in filtered_files:
         rel_path = item["path"]
         expected_sha = item["sha256"]
         full_path = os.path.join(target_dir, rel_path)
@@ -98,6 +192,8 @@ def download_and_restore(
     repo_id: str,
     revision: Optional[str] = None,
     target_dir: str = ".",
+    allow_patterns: Optional[List[str]] = None,
+    ignore_patterns: Optional[List[str]] = None,
 ) -> bool:
     if snapshot_download is None:
         raise RuntimeError("huggingface_hub is not installed. Run `pip install huggingface_hub`.")
@@ -109,20 +205,35 @@ def download_and_restore(
     print(f"Repository      : {repo_id}")
     print(f"Revision / Tag  : {revision or 'latest (main)'}")
     print(f"Destination     : {abs_target}")
+    if allow_patterns:
+        print(f"Allow Patterns  : {allow_patterns}")
+    if ignore_patterns:
+        print(f"Ignore Patterns : {ignore_patterns}")
     print("=" * 70)
 
     hf_token = os.getenv("HF_TOKEN")
-    downloaded_path = snapshot_download(
-        repo_id=repo_id,
-        repo_type="dataset",
-        revision=revision,
-        local_dir=abs_target,
-        token=hf_token if hf_token else True,
-    )
+
+    kwargs: Dict[str, Any] = {
+        "repo_id": repo_id,
+        "repo_type": "dataset",
+        "revision": revision,
+        "local_dir": abs_target,
+        "token": hf_token if hf_token else True,
+    }
+    if allow_patterns:
+        kwargs["allow_patterns"] = allow_patterns
+    if ignore_patterns:
+        kwargs["ignore_patterns"] = ignore_patterns
+
+    downloaded_path = snapshot_download(**kwargs)
     print(f"✅ Download completed to '{downloaded_path}'.")
 
     # Verify Checksums
-    valid_sha, sha_errors = verify_manifest_checksums(abs_target)
+    valid_sha, sha_errors = verify_manifest_checksums(
+        abs_target,
+        allow_patterns=allow_patterns,
+        ignore_patterns=ignore_patterns,
+    )
     if not valid_sha:
         print("\n❌ SHA-256 Checksum Errors Detected:")
         for err in sha_errors:
@@ -146,12 +257,24 @@ def main(args_list: Optional[List[str]] = None) -> int:
     parser.add_argument("--repo", "-r", type=str, required=False, default=None, help="Hugging Face Dataset repo ID")
     parser.add_argument("--revision", "--version", type=str, default=None, help="Optional git commit SHA / tag / revision")
     parser.add_argument("--target", "-t", type=str, default=".", help="Local destination directory (default: current directory)")
+    parser.add_argument("--config", type=str, default=None, help="Path to restore_config.json")
+    parser.add_argument("--only", "--stages", nargs="+", default=None, help="Restore specific stage names or path prefixes (e.g., checkpoints models)")
+    parser.add_argument("--include", "--files", nargs="+", default=None, help="Specific file patterns/globs to include (e.g., 'checkpoints/*.pt')")
+    parser.add_argument("--exclude", "--ignore", nargs="+", default=None, help="Specific file patterns/globs to exclude")
     parser.add_argument("--verify-checksums", action="store_true", help="Run checksum verification on existing directory")
 
     args = parser.parse_args(args_list)
 
+    config = load_restore_config(args.config)
+    allow_patterns, ignore_patterns = resolve_restore_patterns(
+        config=config,
+        only_stages=args.only,
+        include_patterns=args.include,
+        exclude_patterns=args.exclude,
+    )
+
     if args.verify_checksums:
-        ok, errs = verify_manifest_checksums(args.target)
+        ok, errs = verify_manifest_checksums(args.target, allow_patterns=allow_patterns, ignore_patterns=ignore_patterns)
         if ok:
             print("✅ All checksums verified.")
             return 0
@@ -164,9 +287,16 @@ def main(args_list: Optional[List[str]] = None) -> int:
         print("❌ Error: --repo arguments or HF_BACKUP_REPO environment variable is required.")
         return 1
 
-    success = download_and_restore(repo_id=repo, revision=args.revision, target_dir=args.target)
+    success = download_and_restore(
+        repo_id=repo,
+        revision=args.revision,
+        target_dir=args.target,
+        allow_patterns=allow_patterns,
+        ignore_patterns=ignore_patterns,
+    )
     return 0 if success else 1
 
 
 if __name__ == "__main__":
     sys.exit(main())
+

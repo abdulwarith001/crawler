@@ -1,0 +1,49 @@
+{
+  "stages": {
+    "checkpoints": {
+      "enabled": true,
+      "description": "PyTorch training checkpoints and optimizer states",
+      "paths": ["checkpoints", "checkpoints/*"]
+    },
+    "models": {
+      "enabled": true,
+      "description": "Trained model weights and tokenizer files",
+      "paths": ["models", "models/*"]
+    },
+    "binary_data": {
+      "enabled": true,
+      "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin)",
+      "paths": ["data", "data/*.bin"]
+    },
+    "sft_prepared": {
+      "enabled": false,
+      "description": "Standardized Stage 2 SFT dataset files",
+      "paths": ["data/sft_prepared.jsonl", "data/sft", "data/sft/*"]
+    },
+    "output": {
+      "enabled": false,
+      "description": "Complete pipeline outputs directory (raw, corpus, datasets, deduplicated)",
+      "paths": ["output", "output/*"]
+    },
+    "experiments": {
+      "enabled": true,
+      "description": "Experiment configurations, YAML specifications, and historical runs",
+      "paths": ["experiments", "experiments/*"]
+    },
+    "evaluations": {
+      "enabled": true,
+      "description": "Automated evaluation benchmarks, diagnostic logs, and side-by-side results",
+      "paths": ["evaluations", "evaluations/*", "evaluation", "evaluation/*", "evaluation-config", "evaluation-config/*"]
+    },
+    "training_history": {
+      "enabled": true,
+      "description": "Training logs, TensorBoard events, and historical metrics",
+      "paths": ["training", "training/*"]
+    },
+    "config": {
+      "enabled": false,
+      "description": "Pipeline YAML and JSON configuration files",
+      "paths": ["config", "config/*"]
+    }
+  }
+}
