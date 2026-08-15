@@ -122,12 +122,17 @@ def run_sft_training(
         )
         print(f"[TrainSFT] Validation dataset loaded: {len(val_dataset):,} conversation samples.")
 
+    eval_interval = int((resolved_config or {}).get("eval_interval", 500))
+    checkpoint_interval = int((resolved_config or {}).get("checkpoint_interval", 1000))
+
     trainer_config = TrainerConfig(
         batch_size=batch_size,
         gradient_accumulation_steps=gradient_accumulation_steps,
         epochs=epochs,
         max_steps=max_steps,
         learning_rate=learning_rate,
+        eval_interval=eval_interval,
+        checkpoint_interval=checkpoint_interval,
         output_directory=output_dir,
         version=version,
         seed=seed,
