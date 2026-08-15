@@ -12,11 +12,3 @@ epochs: 1
 seed: 42
 version: v2_sft
 output_dir: checkpoints
-target_tokens: 20000000
-mixture:
-  ultrachat_ratio: 0.20
-  slimorca_ratio: 0.20
-  codefeedback_ratio: 0.25
-  oasst_ratio: 0.15
-  metamath_ratio: 0.10
-  technical_ratio: 0.10

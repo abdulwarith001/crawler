@@ -22,6 +22,7 @@
     "dedup": "tsx src/cli/runDedup.ts",
     "split:dataset": "tsx src/cli/runDatasetSplit.ts",
     "pipeline": "tsx src/cli/runPipeline.ts",
+    "export:sft": "tsx src/cli/exportSftDataset.ts",
     "build": "tsc",
     "test": "vitest run",
     "test:watch": "vitest"

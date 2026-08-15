@@ -194,6 +194,7 @@ def download_and_restore(
     target_dir: str = ".",
     allow_patterns: Optional[List[str]] = None,
     ignore_patterns: Optional[List[str]] = None,
+    token: Optional[str] = None,
 ) -> bool:
     if snapshot_download is None:
         raise RuntimeError("huggingface_hub is not installed. Run `pip install huggingface_hub`.")
@@ -211,15 +212,17 @@ def download_and_restore(
         print(f"Ignore Patterns : {ignore_patterns}")
     print("=" * 70)
 
-    hf_token = os.getenv("HF_TOKEN")
+    hf_token = token or os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_TOKEN")
 
     kwargs: Dict[str, Any] = {
         "repo_id": repo_id,
         "repo_type": "dataset",
         "revision": revision,
         "local_dir": abs_target,
-        "token": hf_token if hf_token else True,
     }
+    if hf_token:
+        kwargs["token"] = hf_token
+
     if allow_patterns:
         kwargs["allow_patterns"] = allow_patterns
     if ignore_patterns:
@@ -261,6 +264,7 @@ def main(args_list: Optional[List[str]] = None) -> int:
     parser.add_argument("--only", "--stages", nargs="+", default=None, help="Restore specific stage names or path prefixes (e.g., checkpoints models)")
     parser.add_argument("--include", "--files", nargs="+", default=None, help="Specific file patterns/globs to include (e.g., 'checkpoints/*.pt')")
     parser.add_argument("--exclude", "--ignore", nargs="+", default=None, help="Specific file patterns/globs to exclude")
+    parser.add_argument("--token", type=str, default=None, help="Hugging Face API Token")
     parser.add_argument("--verify-checksums", action="store_true", help="Run checksum verification on existing directory")
 
     args = parser.parse_args(args_list)
@@ -293,6 +297,7 @@ def main(args_list: Optional[List[str]] = None) -> int:
         target_dir=args.target,
         allow_patterns=allow_patterns,
         ignore_patterns=ignore_patterns,
+        token=args.token,
     )
     return 0 if success else 1
 

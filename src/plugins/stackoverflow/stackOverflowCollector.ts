@@ -72,6 +72,10 @@ export class StackOverflowCollector {
       if (checkpoint) {
         page = checkpoint.currentPage;
         hasMore = checkpoint.hasMore;
+        if (!hasMore && checkpoint.collectedCount < config.maxQuestions) {
+          hasMore = true;
+          page = 1;
+        }
         log(`[Resume Mode] Restoring checkpoint for tag "${tag}" at page ${page}...`);
       }
 

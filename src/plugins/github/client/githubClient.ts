@@ -24,10 +24,12 @@ export class GitHubClient implements IGitHubClient {
 
     if (config.githubToken) {
       const rawToken = config.githubToken.trim();
-      const authHeader = rawToken.startsWith('Bearer ') || rawToken.startsWith('token ')
-        ? rawToken
-        : `Bearer ${rawToken}`;
-      headers.Authorization = authHeader;
+      if (rawToken && rawToken !== 'undefined') {
+        const authHeader = rawToken.startsWith('Bearer ') || rawToken.startsWith('token ')
+          ? rawToken
+          : `Bearer ${rawToken}`;
+        headers.Authorization = authHeader;
+      }
     }
 
     this.client = axios.create({
@@ -90,12 +92,41 @@ export class GitHubClient implements IGitHubClient {
     return String(response.data || '');
   }
 
+  public async getClosedIssues(owner: string, repo: string, perPage: number = 50): Promise<any[]> {
+    return this.executeWithRetry(async () => {
+      const res = await this.client.get(`/repos/${owner}/${repo}/issues`, {
+        params: {
+          state: 'closed',
+          sort: 'comments',
+          direction: 'desc',
+          per_page: Math.min(perPage, 100),
+        },
+      });
+      return res.data || [];
+    });
+  }
+
+  public async getIssueComments(owner: string, repo: string, issueNumber: number): Promise<any[]> {
+    return this.executeWithRetry(async () => {
+      const res = await this.client.get(`/repos/${owner}/${repo}/issues/${issueNumber}/comments`, {
+        params: { per_page: 30 },
+      });
+      return res.data || [];
+    });
+  }
+
   private async executeWithRetry<T>(fn: () => Promise<T>, attemptsLeft = this.retryCount): Promise<T> {
     try {
       return await fn();
     } catch (err) {
       const axiosErr = err as AxiosError;
       const status = axiosErr.response?.status;
+
+      if (status === 401 && this.client.defaults.headers['Authorization']) {
+        console.warn(`[GitHubClient] Provided GITHUB_TOKEN in .env is invalid/expired (401). Retrying request unauthenticated...`);
+        delete this.client.defaults.headers['Authorization'];
+        return this.executeWithRetry(fn, attemptsLeft);
+      }
 
       if (attemptsLeft > 0 && this.isRetryableError(axiosErr)) {
         let backoffMs = Math.pow(2, this.retryCount - attemptsLeft + 1) * 1000;

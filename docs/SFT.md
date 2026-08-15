@@ -7,19 +7,13 @@ This guide documents the Stage 2 Supervised Fine-Tuning (SFT) pipeline for conve
 ## 1. Pipeline Overview
 
 ```text
-[Hugging Face Hub] (UltraChat, SlimOrca, CodeFeedback, OASST1, MetaMathQA)
+[Stack Overflow API v2.3 / Real Technical Sources]
       │
-      ▼ (cli/sft/prepare_sft_dataset.py --download-raw)
-[Raw Datasets] ──► data/raw_sft/ (ultrachat.jsonl, slimorca.jsonl, codefeedback.jsonl, oasst.jsonl, metamath.jsonl)
-      │
-      ▼
-[Dataset Adapters] ──► llm/sft/adapters/ (base, ultrachat, slimorca, codefeedback, oasst, metamath)
+      ▼ (npm run export:sft)
+[TypeScript SFT Data Pipeline] ──► src/sft/ (normalizer.ts, filter.ts, dedup.ts, exporter.ts)
       │
       ▼
-[Quality & Deduplication Engine] ──► llm/sft/quality.py, mixture.py (SHA-256 & MinHash LSH)
-      │
-      ▼
-[Standardized JSONL Builder] ──► cli/sft/prepare_sft_dataset.py (writes sft_prepared.jsonl)
+[Curated SFT JSONL Output] ──► data/sft_prepared.jsonl (sft/raw/, sft/curated/, sft/preview.jsonl)
       │
       ▼
 [Formatter & Loss Masking Engine] ──► llm/sft/formatting.py, masking.py (Assistant-only loss mask = -100)
@@ -39,34 +33,31 @@ This guide documents the Stage 2 Supervised Fine-Tuning (SFT) pipeline for conve
 
 ---
 
-## 2. Real Open-Source Datasets & Mixture Ratios
+## 2. Real Technical Sources & Curation
 
-We use 5 curated real-world open-source datasets from Hugging Face Hub to balance general conversation, multi-turn reasoning, programming code feedback, instruction following, and mathematical step-by-step problem solving:
+We use real-world technical sources (starting with Stack Overflow) to teach technical reasoning, code debugging, troubleshooting, and explanations:
 
-| Dataset Source | Hugging Face Repo ID | File Name | Target Mixture Ratio | Target Tokens (20M Total) |
-| :--- | :--- | :--- | :--- | :--- |
-| **UltraChat 200k** | `HuggingFaceH4/ultrachat_200k` | `train_sft.jsonl` | **20%** | 4,000,000 |
-| **SlimOrca** | `Open-Orca/SlimOrca` | `slimorca.json` | **20%** | 4,000,000 |
-| **CodeFeedback** | `m-a-p/CodeFeedback-Filtered-Instruction` | `codefeedback.jsonl` | **25%** | 5,000,000 |
-| **OASST1** | `OpenAssistant/oasst1` | `2023-04-12.oasst.all.trees.jsonl` | **15%** | 3,000,000 |
-| **MetaMathQA** | `meta-math/MetaMathQA` | `MetaMath.json` | **10%** | 2,000,000 |
+| Source | Collection Command | Normalizer / Filter | Target Output File |
+| :--- | :--- | :--- | :--- |
+| **Stack Overflow** | `npm run export:sft` | `src/sft/normalizer.ts`, `src/sft/filter.ts` | `data/sft_prepared.jsonl` |
 
 ---
 
-## 3. How to Obtain the Real SFT Datasets
+## 3. How to Obtain and Prepare the SFT Dataset
 
-You do **not** need to manually download or format files. We provide an automated downloader built directly into the preparation CLI.
+Data acquisition is managed by the TypeScript pipeline.
 
-### Command to Download Real Datasets from Hugging Face:
+### Command to Collect & Prepare the SFT Dataset:
 ```bash
-PYTHONPATH=. .venv/bin/python cli/sft/prepare_sft_dataset.py --download-raw
+npm run export:sft
 ```
 
 What this command does:
-1. Connects to Hugging Face Hub.
-2. Downloads `ultrachat_200k`, `SlimOrca`, `CodeFeedback`, `OASST1`, and `MetaMathQA`.
-3. Converts JSON arrays to JSONL files where necessary.
-4. Places all 5 raw dataset files into `data/raw_sft/`.
+1. Queries Stack Overflow API v2.3 for top technical Q&As.
+2. Converts raw HTML into clean Markdown while preserving triple-backtick (```) code blocks and original human answers.
+3. Applies deterministic quality filtering (accepted answers or score $\ge 2$, minimum length requirements, rejection of link-only/spam answers).
+4. Runs exact SHA-256 and normalized string hash deduplication.
+5. Writes the curated dataset directly to `data/sft_prepared.jsonl`.
 
 ---
 
@@ -98,60 +89,28 @@ To ensure the model learns to **generate assistant responses** rather than repro
 - `System:` text & headers ➔ Target token ID set to **`-100`**
 - `User:` text & headers ➔ Target token ID set to **`-100`**
 - `Assistant:` header string (`"Assistant: "`) ➔ Target token ID set to **`-100`**
-- `Assistant:` response text + `<eos>` ➔ Target token ID set to **actual target token IDs**
-
-Verify loss masking visually at any time:
-```bash
-PYTHONPATH=. .venv/bin/python cli/sft/inspect_sft_sample.py --fixture tests/fixtures/sft_tiny.jsonl --index 0
-```
+- `Assistant:` response text + `<eos>` ➔ Evaluated for loss computation.
 
 ---
 
-## 6. End-to-End Execution Guide
+## 6. End-to-End Execution Commands
 
-### Step 1: Download Real SFT Datasets from Hugging Face
+### 1. Generate SFT Dataset (TypeScript)
 ```bash
-PYTHONPATH=. .venv/bin/python cli/sft/prepare_sft_dataset.py --download-raw
+npm run export:sft
 ```
 
-### Step 2: Prepare & Filter SFT Dataset (20M Tokens Target)
+### 2. Encode Dataset into PyTorch Tensors (Python)
 ```bash
-PYTHONPATH=. .venv/bin/python cli/sft/prepare_sft_dataset.py \
-    --output data/sft_prepared.jsonl \
-    --target-tokens 20000000 \
-    --ultrachat-ratio 0.20 \
-    --slimorca-ratio 0.20 \
-    --codefeedback-ratio 0.25 \
-    --oasst-ratio 0.15 \
-    --metamath-ratio 0.10
+PYTHONPATH=. .venv/bin/python cli/sft/encode_sft_corpus.py --input data/sft_prepared.jsonl --output-dir data/sft
 ```
 
-### Step 3: Encode SFT JSONL into Training Tensors
+### 3. Run SFT Training (Python)
 ```bash
-PYTHONPATH=. .venv/bin/python cli/sft/encode_sft_corpus.py \
-    --input data/sft_prepared.jsonl \
-    --output-dir data/sft \
-    --val-split 0.05 \
-    --seed 42
+PYTHONPATH=. .venv/bin/python cli/sft/train_sft.py --config config/yaml/sft.yaml
 ```
 
-### Step 4: Run Full Stage 2 SFT Training
+### 4. Interactive Chat REPL (Python)
 ```bash
-PYTHONPATH=. .venv/bin/python cli/sft/train_sft.py \
-    --checkpoint checkpoints/v1_calibrated/checkpoint_medium_final.pt \
-    --dataset data/sft/sft_train.json \
-    --val-dataset data/sft/sft_val.json \
-    --preset medium \
-    --epochs 1 \
-    --learning-rate 2e-5 \
-    --version v1_sft
-```
-
-### Step 5: Benchmark Evaluation & Interactive Chat REPL
-```bash
-# Run benchmark evaluation
-PYTHONPATH=. .venv/bin/python cli/sft/evaluate_sft.py --checkpoint checkpoints/v1_sft/best_checkpoint_medium.pt
-
-# Launch interactive streaming chat REPL
-PYTHONPATH=. .venv/bin/python cli/sft/chat.py --checkpoint checkpoints/v1_sft/best_checkpoint_medium.pt
+PYTHONPATH=. .venv/bin/python cli/sft/chat.py
 ```

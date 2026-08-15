@@ -23,7 +23,6 @@ from llm.optimizer.adamw import GPTAdamW
 from llm.sft.dataset import SFTDataset
 from llm.sft.formatting import SFTFormatter
 from llm.sft.masking import SFTMaskingEngine
-from llm.sft.quality import SFTQualityFilter
 from llm.tokenizer.tokenizer import Tokenizer
 from llm.trainer.checkpoint_manager import CheckpointManager
 
@@ -111,37 +110,6 @@ def test_causal_shift_alignment_math(tokenizer):
     # Position 8 of shift_targets is targets[9] = 100
     assert shift_targets[0, 8].item() == 100
 
-
-def test_aggressive_truncation_edge_cases(tokenizer):
-    """
-    Test truncation behavior under short, exact, L+1, and extremely long assistant messages.
-    """
-    q_filter = SFTQualityFilter()
-
-    # Short message
-    msg_short = [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}]
-    msgs_trunc, tok_cnt, asst_cnt, hit_limit = q_filter.truncate_preserving_turns(msg_short, tokenizer, SFTFormatter, max_context_length=100)
-    assert len(msgs_trunc) == 2
-    assert not hit_limit
-
-    # Long assistant message exceeding window
-    msg_huge = [{"role": "user", "content": "Write a story"}, {"role": "assistant", "content": "A " * 500}]
-    msgs_trunc, tok_cnt, asst_cnt, hit_limit = q_filter.truncate_preserving_turns(msg_huge, tokenizer, SFTFormatter, max_context_length=50)
-    # Must be explicitly rejected cleanly (empty kept_messages) rather than returning a half-cut turn
-    assert len(msgs_trunc) == 0
-    assert hit_limit
-
-
-def test_zero_supervision_rejection(tokenizer):
-    """
-    Verify system-only, user-only, or missing assistant messages raise ValueError or return 0 tokens.
-    """
-    msg_user_only = [{"role": "user", "content": "Just user text"}]
-
-    # SFTQualityFilter must invalidate
-    is_valid, reason = SFTQualityFilter().validate_conversation(msg_user_only)
-    assert not is_valid
-    assert reason in ("does_not_end_with_assistant", "missing_assistant_message")
 
 
 def test_padding_and_attention_mask_collation(tokenizer):

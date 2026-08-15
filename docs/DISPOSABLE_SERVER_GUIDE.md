@@ -83,7 +83,8 @@ All CLI entrypoints automatically load zero-argument YAML configurations from `c
 | Pipeline Action | Command | Default Config Loaded |
 | :--- | :--- | :--- |
 | **Stage 1 Pre-training** | `PYTHONPATH=. python3 cli/train.py` | `config/yaml/train.yaml` |
-| **Stage 2 Dataset Prep** | `PYTHONPATH=. python3 cli/sft/prepare_sft_dataset.py` | `config/yaml/sft.yaml` |
+| **Stage 2 Dataset Prep (TS)** | `npm run export:sft` | `src/cli/exportSftDataset.ts` |
+| **Stage 2 SFT Tensor Encoder** | `PYTHONPATH=. python3 cli/sft/encode_sft_corpus.py` | `config/yaml/sft.yaml` |
 | **Stage 2 SFT Training** | `PYTHONPATH=. python3 cli/sft/train_sft.py` | `config/yaml/sft.yaml` |
 | **SFT Visual Inspector** | `PYTHONPATH=. python3 cli/sft/inspect_sft_sample.py` | `tests/fixtures/sft_tiny.jsonl` |
 | **Interactive Text Generation** | `PYTHONPATH=. python3 cli/generate.py` | `config/yaml/generation.yaml` |
