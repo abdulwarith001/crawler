@@ -74,6 +74,8 @@ def generate_streaming_reply(
             generated_tokens_list.append(next_id)
 
             piece = tokenizer.decode([next_id], skip_special_tokens=False)
+            if len(generated_tokens_list) == 1 and piece.startswith(" "):
+                piece = piece.lstrip(" ")
             print(piece, end="", flush=True)
 
             input_tensor = torch.cat((input_tensor, torch.tensor([[next_id]], device=device)), dim=1)

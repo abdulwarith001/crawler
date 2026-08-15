@@ -16,12 +16,12 @@
       "paths": ["data"]
     },
     "sft_prepared": {
-      "enabled": false,
+      "enabled": true,
       "description": "Standardized Stage 2 SFT dataset files",
-      "paths": ["data/sft_prepared.jsonl", "data/sft"]
+      "paths": ["output/sft"]
     },
     "output": {
-      "enabled": false,
+      "enabled": true,
       "description": "Complete pipeline outputs directory (raw, corpus, datasets, deduplicated)",
       "paths": ["output"]
     },
@@ -41,7 +41,7 @@
       "paths": ["training"]
     },
     "config": {
-      "enabled": false,
+      "enabled": true,
       "description": "Pipeline YAML and JSON configuration files",
       "paths": ["config"]
     }

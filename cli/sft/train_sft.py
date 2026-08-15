@@ -122,8 +122,15 @@ def run_sft_training(
         )
         print(f"[TrainSFT] Validation dataset loaded: {len(val_dataset):,} conversation samples.")
 
-    eval_interval = int((resolved_config or {}).get("eval_interval", 500))
-    checkpoint_interval = int((resolved_config or {}).get("checkpoint_interval", 1000))
+    cfg = resolved_config or {}
+    eval_interval = int(cfg.get("eval_interval", 500))
+    checkpoint_interval = int(cfg.get("checkpoint_interval", 1000))
+    min_lr = float(cfg.get("min_learning_rate", 4e-6))
+    w_decay = float(cfg.get("weight_decay", 0.1))
+    w_steps = int(cfg.get("warmup_steps", 50))
+    max_ckpts = int(cfg.get("max_checkpoints_to_keep", 2))
+    log_int = int(cfg.get("log_interval", 10))
+    grad_clip = float(cfg.get("gradient_clipping", 1.0))
 
     trainer_config = TrainerConfig(
         batch_size=batch_size,
@@ -131,8 +138,14 @@ def run_sft_training(
         epochs=epochs,
         max_steps=max_steps,
         learning_rate=learning_rate,
+        min_learning_rate=min_lr,
+        weight_decay=w_decay,
+        warmup_steps=w_steps,
         eval_interval=eval_interval,
         checkpoint_interval=checkpoint_interval,
+        max_checkpoints_to_keep=max_ckpts,
+        log_interval=log_int,
+        gradient_clipping=grad_clip,
         output_directory=output_dir,
         version=version,
         seed=seed,

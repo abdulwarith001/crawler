@@ -1,17 +1,30 @@
-checkpoint: checkpoints/v1_calibrated/checkpoint_medium_final.pt
-dataset: data/sft/sft_train.json
-val_dataset: data/sft/sft_val.json
-tokenizer: models/v1/tokenizer
-preset: medium
-context_length: 1024
-batch_size: 2
-gradient_accumulation_steps: 16
-gradient_checkpointing: true
-learning_rate: 4.0e-5
-min_learning_rate: 4.0e-6
-epochs: 5
-eval_interval: 50
-checkpoint_interval: 100
-seed: 42
-version: v3_sft_5epoch
-output_dir: checkpoints
+# ==============================================================================
+# Master Stage 2 Supervised Fine-Tuning (SFT) Configuration File
+# ==============================================================================
+
+# --- Model & Checkpoint Settings ---
+checkpoint: checkpoints/v1_calibrated/checkpoint_medium_final.pt  # Initial Stage 1 base checkpoint path
+preset: medium                                                     # Model preset architecture ('tiny', 'small', 'medium', 'large')
+tokenizer: models/v1/tokenizer                                     # Path to saved tokenizer directory
+context_length: 1024                                               # Maximum token context window size
+
+# --- Dataset Paths ---
+dataset: data/sft/sft_train.json                                   # Encoded SFT training dataset JSON
+val_dataset: data/sft/sft_val.json                                 # Encoded SFT validation dataset JSON
+
+# --- Memory & Batch Size Optimization ---
+batch_size: 2                                                      # Micro-batch size per device (Keeps VRAM low)
+gradient_accumulation_steps: 16                                    # Number of micro-batches to accumulate before weight update
+gradient_checkpointing: true                                       # Saves ~60% VRAM by recomputing activations during backward pass
+
+# --- Training Execution & Intervals ---
+epochs: 5                                                          # Total training epochs
+eval_interval: 50                                                  # Run validation evaluation pass every N optimizer steps
+checkpoint_interval: 100                                           # Save intermediate step checkpoint every N optimizer steps
+log_interval: 10                                                   # Print metric logs every N optimizer steps
+max_checkpoints_to_keep: 2                                         # Maximum periodic step checkpoints retained on disk
+
+# --- Output & Versioning ---
+seed: 42                                                           # Deterministic random seed
+version: v3_sft_5epoch                                             # Run version name identifier
+output_dir: checkpoints                                            # Target output directory for saved checkpoints & manifests
