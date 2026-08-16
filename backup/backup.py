@@ -335,11 +335,15 @@ def main(args_list: Optional[List[str]] = None) -> int:
             print("\n❌ Error: --repo arguments or HF_BACKUP_REPO environment variable is required to upload.")
             return 1
 
+    is_private = True if args.private else False
+    if args.public:
+        is_private = False
+
     success = upload_to_huggingface(
         repo_id=args.repo,
         manifest=manifest,
         files_to_upload=files,
-        private=args.private,
+        private=is_private,
         max_retries=args.max_retries,
     )
     return 0 if success else 1
