@@ -16,5 +16,5 @@
   "documentsPerShard": 25000,
   "maxShardSizeMB": 250,
   "requestTimeoutMs": 30000,
-  "outputDir": "output/raw/commoncrawl"
+  "outputDir": "output/transformed/commoncrawl"
 }

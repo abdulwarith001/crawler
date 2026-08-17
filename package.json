@@ -10,6 +10,7 @@
     "collect:devdocs": "NODE_OPTIONS='--max-old-space-size=16384' tsx src/cli/runDevdocsCollect.ts",
     "collect:stack": "tsx src/cli/runStackCollect.ts",
     "collect:wiki": "NODE_OPTIONS='--max-old-space-size=4096' tsx src/cli/runWikiCollect.ts",
+    "collect:wiki:dump": "NODE_OPTIONS='--max-old-space-size=16384' tsx src/cli/runWikiDumpCollect.ts",
     "collect:books": "tsx src/cli/runBooksCollect.ts",
     "collect:reddit": "tsx src/cli/runRedditCollect.ts",
     "collect:cc": "tsx src/cli/runCommonCrawlCollect.ts",
@@ -53,12 +54,14 @@
     "p-limit": "^6.0.0",
     "pdf-parse": "^2.4.5",
     "tar": "^7.5.22",
+    "unbzip2-stream": "^1.4.3",
     "zod": "^3.24.1"
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.8",
     "@types/node": "^22.10.10",
     "@types/pdf-parse": "^1.1.5",
+    "@types/unbzip2-stream": "^1.4.3",
     "tsx": "^4.23.5",
     "typescript": "^5.7.3",
     "vitest": "^3.0.4"

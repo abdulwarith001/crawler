@@ -67,12 +67,14 @@ export class Validator {
 
     this.registry.registerPlugin('documentation', new DocNavigationRule());
     this.registry.registerPlugin('doc', new DocNavigationRule());
+    this.registry.registerPlugin('devdocs', new DocNavigationRule());
 
     this.registry.registerPlugin('stackoverflow', new StackScoreRule());
     this.registry.registerPlugin('stack', new StackScoreRule());
 
     this.registry.registerPlugin('wikipedia', new WikiRedirectRule());
     this.registry.registerPlugin('wiki', new WikiRedirectRule());
+    this.registry.registerPlugin('wikipedia_dump', new WikiRedirectRule());
 
     this.registry.registerPlugin('reddit', new RedditQualityRule());
 
@@ -145,16 +147,16 @@ export class Validator {
       const results: string[] = [];
       try {
         const items = await fs.readdir(dir, { withFileTypes: true });
-        const hasSubdirs = items.some((i) => i.isDirectory());
+        const subdirs = new Set(items.filter((i) => i.isDirectory()).map((i) => i.name));
 
         for (const item of items) {
           const fullPath = path.join(dir, item.name);
           if (item.isDirectory()) {
             results.push(...(await getAllJsonlFiles(fullPath)));
           } else if (item.isFile() && item.name.endsWith('.jsonl')) {
-            // Ignore top-level master consolidated files (e.g. output/transformed/documentation.jsonl)
-            // if dataset subdirectories exist to avoid double-validating
-            if (!hasSubdirs || dir !== transformedDir) {
+            const baseName = item.name.replace(/\.jsonl$/i, '');
+            // Only skip a top-level file if an exact matching subdirectory exists (e.g. documentation.jsonl when documentation/ directory exists)
+            if (dir !== transformedDir || !subdirs.has(baseName)) {
               results.push(fullPath);
             }
           }

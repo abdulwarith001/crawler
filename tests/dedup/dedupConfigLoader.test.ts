@@ -9,8 +9,8 @@ describe('DedupConfigLoader Subsystem', () => {
     expect(config.corpusInputPath).toBe('output/validated');
     expect(config.deduplicatedOutputPath).toBe('output/deduplicated/deduplicated.jsonl');
     expect(config.reportOutputPath).toBe('output/deduplicated/duplicates_removed.json');
-    expect(config.simHashMaxHammingDistance).toBe(8);
-    expect(config.minHashJaccardThreshold).toBe(0.8);
+    expect(config.simHashMaxHammingDistance).toBe(4);
+    expect(config.minHashJaccardThreshold).toBe(0.85);
     expect(config.shingleSize).toBe(5);
   });
 

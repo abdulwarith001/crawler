@@ -69,6 +69,7 @@ describe('DedupOrchestrator Master Orchestrator Integration Tests', () => {
       corpusInputPath: inputCorpusPath,
       deduplicatedOutputPath: outputDedupPath,
       reportOutputPath: outputReportPath,
+      simHashMaxHammingDistance: 6,
     });
 
     const logs: string[] = [];

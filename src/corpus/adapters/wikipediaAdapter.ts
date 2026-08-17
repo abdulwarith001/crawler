@@ -10,7 +10,7 @@ export class WikipediaAdapter implements CorpusAdapter {
 
   public supports(record: any): boolean {
     const src = (record?.source || record?.plugin || '').toLowerCase();
-    return src === 'wikipedia' || src === 'wiki';
+    return src === 'wikipedia' || src === 'wiki' || src === 'wikipedia_dump';
   }
 
   public transform(record: any): CorpusDocument {

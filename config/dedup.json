@@ -1,0 +1,9 @@
+{
+  "corpusInputPath": "output/validated",
+  "deduplicatedOutputPath": "output/deduplicated/deduplicated.jsonl",
+  "reportOutputPath": "output/deduplicated/duplicates_removed.json",
+  "simHashMaxHammingDistance": 4,
+  "minHashJaccardThreshold": 0.85,
+  "shingleSize": 5,
+  "numHashes": 64
+}

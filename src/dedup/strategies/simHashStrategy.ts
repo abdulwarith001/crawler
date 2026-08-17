@@ -12,18 +12,17 @@ export class SimHashStrategy implements DedupStrategy {
   public readonly stage = 3;
 
   // 4 Multi-Index 16-bit Block Hash Tables: blockIndex (0..3) -> Map<16-bit blockValue, Set<docId>>
-  private readonly blockTables: Array<Map<number, Set<string>>> = [
-    new Map(),
-    new Map(),
-    new Map(),
-    new Map(),
-  ];
+  // 8 Multi-Index 8-bit Block Hash Tables: blockIndex (0..7) -> Map<8-bit blockValue, Set<docId>>
+  private readonly blockTables: Array<Map<number, Set<string>>> = Array.from(
+    { length: 8 },
+    () => new Map()
+  );
 
   // Map of indexed document fingerprints: docId -> fingerprint
   private readonly docFingerprints = new Map<string, bigint>();
 
   constructor(
-    private readonly maxHammingDistance = 6,
+    private readonly maxHammingDistance = 3,
     private readonly shingleSize = 5
   ) {}
 
@@ -42,14 +41,18 @@ export class SimHashStrategy implements DedupStrategy {
   }
 
   /**
-   * Extracts four 16-bit block partition values from a 64-bit SimHash.
+   * Extracts eight 8-bit block partition values from a 64-bit SimHash.
    */
-  private extractBlocks(fp: bigint): [number, number, number, number] {
+  private extractBlocks(fp: bigint): number[] {
     return [
-      Number((fp >> 48n) & 0xffffn),
-      Number((fp >> 32n) & 0xffffn),
-      Number((fp >> 16n) & 0xffffn),
-      Number(fp & 0xffffn),
+      Number((fp >> 56n) & 0xffn),
+      Number((fp >> 48n) & 0xffn),
+      Number((fp >> 40n) & 0xffn),
+      Number((fp >> 32n) & 0xffn),
+      Number((fp >> 24n) & 0xffn),
+      Number((fp >> 16n) & 0xffn),
+      Number((fp >> 8n) & 0xffn),
+      Number(fp & 0xffn),
     ];
   }
 
@@ -124,8 +127,8 @@ export class SimHashStrategy implements DedupStrategy {
     const blocks = this.extractBlocks(fp);
     const candidates = new Set<string>();
 
-    // Query 4 multi-index block hash tables
-    for (let b = 0; b < 4; b++) {
+    // Query 8 multi-index block hash tables
+    for (let b = 0; b < this.blockTables.length; b++) {
       const docsInBlock = this.blockTables[b].get(blocks[b]);
       if (docsInBlock) {
         for (const candidateId of docsInBlock) {
@@ -152,9 +155,9 @@ export class SimHashStrategy implements DedupStrategy {
       }
     }
 
-    // Index unique document across the 4 block tables
+    // Index unique document across the 8 block tables
     this.docFingerprints.set(doc.id, fp);
-    for (let b = 0; b < 4; b++) {
+    for (let b = 0; b < this.blockTables.length; b++) {
       let bucket = this.blockTables[b].get(blocks[b]);
       if (!bucket) {
         bucket = new Set<string>();
@@ -167,7 +170,7 @@ export class SimHashStrategy implements DedupStrategy {
   }
 
   public clear(): void {
-    for (let b = 0; b < 4; b++) {
+    for (let b = 0; b < this.blockTables.length; b++) {
       this.blockTables[b].clear();
     }
     this.docFingerprints.clear();

@@ -101,12 +101,28 @@ npm run collect:wiki -- "Artificial intelligence" 1000 3 --fresh
 ```bash
 npm run collect:wiki -- <seeds> [maxPages] [maxDepth] [--fresh]
 ```
-* **Central Seeds List**: Edit [`src/plugins/wikipedia/seeds.json`](file:///Users/engmare/personal-projects/crawler/src/plugins/wikipedia/seeds.json) to configure default seed topics.
+* **Central Seeds List**: Edit [`config/wikipedia.json`](file:///Users/engmare/personal-projects/crawler/config/wikipedia.json) to configure default seed topics.
 * **`seeds`**: Comma-separated list of Wikipedia seed topics or URLs, or path to custom JSON file.
 * **`maxPages`**: Maximum articles to collect per seed (default `50`).
 * **`maxDepth`**: BFS link hop depth limit (default `3`).
 * **`--fresh`**: Ignores cached checkpoints and starts a clean crawl.
-* **Output Location**: Saved to `output/wikipedia/{seed}.json`.
+* **Output Location**: Saved to `output/raw/wikipedia/{seed}.json`.
+
+### 4.1. ⚡ Wikipedia Bulk Dump Streamer (`collect:wiki:dump`)
+
+Streams and extracts the official Wikimedia XML Dump (`enwiki-latest-pages-articles.xml.bz2`) in real-time RAM chunks without requiring 100 GB of local disk decompression.
+
+```bash
+# Stream and filter STEM & technical Wikipedia articles:
+npm run collect:wiki:dump
+```
+
+* **Configuration**: [`config/wikipedia_dump.json`](file:///Users/engmare/personal-projects/crawler/config/wikipedia_dump.json).
+* **Key Features**:
+  * **Streaming BZ2 & XML Parser**: Parses `<page>` XML blocks incrementally without memory bloat.
+  * **STEM Category Filter**: Automatically prioritizes Computer Science, Mathematics, Physics, Engineering, Cryptography, and AI while stripping pop culture, sports, and trivia.
+  * **Wikitext-to-Markdown Cleaner**: Converts wikitext headers, strips infoboxes/templates, cleans `<ref>` citations, and injects Line 1 provenance headers (`// wikipedia/Computer_science.md`).
+* **Output Location**: Saved to rolling shards `output/raw/wikipedia_dump/wiki_shard_00001.jsonl`.
 
 ---
 
