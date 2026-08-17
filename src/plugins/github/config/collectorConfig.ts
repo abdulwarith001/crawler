@@ -95,7 +95,7 @@ export const CollectorConfigSchema = z.object({
   concurrency: z.number().int().positive().default(5),
 
   // --- New: Download strategy ---
-  downloadStrategy: z.enum(['api', 'git']).default('api'),
+  downloadStrategy: z.enum(['api', 'git', 'tarball']).default('api'),
   cloneDepth: z.number().int().positive().default(1),
   updateRepositories: z.boolean().default(true),
   forceRefresh: z.boolean().default(false),

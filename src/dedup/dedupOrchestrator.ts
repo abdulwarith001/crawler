@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { DedupConfig, DedupConfigInput } from './config/dedupConfig.js';
 import { DedupConfigLoader } from './config/dedupConfigLoader.js';
 import { StrategyRegistry } from './strategies/strategyRegistry.js';
@@ -102,6 +104,21 @@ export class DedupOrchestrator {
     let buffer: CorpusDocument[] = [];
     const batchSize = 500;
 
+    let totalEstimatedDocuments: number | null = null;
+    try {
+      const reportPathCandidate = path.join(corpusInputPath, 'validation-report.json');
+      if (fs.existsSync(reportPathCandidate)) {
+        const reportData = JSON.parse(await fs.promises.readFile(reportPathCandidate, 'utf-8'));
+        if (typeof reportData.acceptedCount === 'number') {
+          totalEstimatedDocuments = reportData.acceptedCount;
+        } else if (typeof reportData.totalEvaluated === 'number') {
+          totalEstimatedDocuments = reportData.totalEvaluated;
+        }
+      }
+    } catch {
+      // Non-blocking fallback
+    }
+
     for await (const doc of this.pipeline.stream(corpusInputPath)) {
       documentsProcessed++;
       const result = this.engine.processDocument(doc);
@@ -126,7 +143,12 @@ export class DedupOrchestrator {
       }
 
       if (documentsProcessed % 1000 === 0) {
-        log(`Processed ${documentsProcessed} documents... (${uniqueDocuments} unique, ${exactDuplicates + nearDuplicates} duplicates removed)`);
+        if (totalEstimatedDocuments && totalEstimatedDocuments > 0) {
+          const pct = ((documentsProcessed / totalEstimatedDocuments) * 100).toFixed(1);
+          log(`Processed ${documentsProcessed.toLocaleString()} / ${totalEstimatedDocuments.toLocaleString()} (${pct}%) documents... (${uniqueDocuments.toLocaleString()} unique, ${(exactDuplicates + nearDuplicates).toLocaleString()} duplicates removed)`);
+        } else {
+          log(`Processed ${documentsProcessed.toLocaleString()} documents... (${uniqueDocuments.toLocaleString()} unique, ${(exactDuplicates + nearDuplicates).toLocaleString()} duplicates removed)`);
+        }
       }
     }
 

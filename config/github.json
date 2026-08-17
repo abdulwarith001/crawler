@@ -68,40 +68,133 @@
     "webpack/webpack",
     "biomejs/biome",
     "eslint/eslint",
-    "prettier/prettier"
+    "prettier/prettier",
+    "ChatGPTNextWeb/NextChat",
+    "pytorch/pytorch",
+    "scikit-learn/scikit-learn",
+    "huggingface/transformers",
+    "rust-lang/rust",
+    "golang/go",
+    "kubernetes/kubernetes",
+    "moby/moby",
+    "prometheus/prometheus",
+    "gin-gonic/gin",
+    "opencv/opencv",
+    "protocolbuffers/protobuf",
+    "redis/redis",
+    "spring-projects/spring-boot",
+    "JetBrains/kotlin",
+    "BurntSushi/ripgrep",
+    "square/okhttp",
+    "pandas-dev/pandas",
+    "square/retrofit",
+    "hashicorp/terraform",
+    "grpc/grpc",
+    "bevyengine/bevy",
+    "curl/curl",
+    "dotnet/aspnetcore",
+    "pola-rs/polars",
+    "llvm/llvm-project",
+    "numpy/numpy",
+    "tokio-rs/tokio",
+    "tokio-rs/axum",
+    "dotnet/roslyn",
+    "TheAlgorithms/Python",
+    "dotnet/runtime",
+    "tw93/Pake",
+    "AUTOMATIC1111/stable-diffusion-webui",
+    "serde-rs/serde",
+    "rust-lang/rustlings",
+    "EbookFoundation/free-programming-books",
+    "vuejs/vue",
+    "donnemartin/system-design-primer",
+    "rustdesk/rustdesk",
+    "practical-tutorials/project-based-learning",
+    "yangshun/tech-interview-handbook",
+    "Comfy-Org/ComfyUI",
+    "public-apis/public-apis",
+    "clash-verge-rev/clash-verge-rev",
+    "vinta/awesome-python",
+    "yt-dlp/yt-dlp",
+    "521xueweihan/HelloGitHub",
+    "lencx/ChatGPT",
+    "alacritty/alacritty",
+    "rust-unofficial/awesome-rust",
+    "ant-design/ant-design",
+    "dani-garcia/vaultwarden",
+    "starship/starship",
+    "meilisearch/meilisearch",
+    "ultraworkers/claw-code",
+    "sharkdp/bat",
+    "browser-use/browser-use",
+    "n8n-io/n8n",
+    "microsoft/markitdown",
+    "farion1231/cc-switch",
+    "anthropics/skills",
+    "Significant-Gravitas/AutoGPT",
+    "nextlevelbuilder/ui-ux-pro-max-skill",
+    "openai/whisper",
+    "github/spec-kit",
+    "Graphify-Labs/graphify",
+    "ytdl-org/youtube-dl",
+    "rtk-ai/rtk",
+    "anthropics/claude-code",
+    "modelcontextprotocol/servers",
+    "earendil-works/pi",
+    "langchain-ai/langchain",
+    "langgenius/dify",
+    "harry0703/MoneyPrinterTurbo",
+    "open-webui/open-webui",
+    "Shubhamsaboo/awesome-llm-apps",
+    "NousResearch/hermes-agent",
+    "nilbuild/developer-roadmap",
+    "excalidraw/excalidraw",
+    "storybookjs/storybook",
+    "zed-industries/zed",
+    "freeCodeCamp/freeCodeCamp",
+    "firecrawl/firecrawl",
+    "puppeteer/puppeteer",
+    "mermaid-js/mermaid",
+    "langflow-ai/langflow",
+    "iptv-org/iptv",
+    "immich-app/immich",
+    "openinterpreter/openinterpreter",
+    "warpdotdev/warp",
+    "FuelLabs/sway",
+    "oven-sh/bun",
+    "openclaw/openclaw",
+    "tauri-apps/tauri",
+    "unionlabs/union",
+    "microsoft/vscode",
+    "google-gemini/gemini-cli",
+    "astral-sh/uv",
+    "ruvnet/RuView",
+    "FuelLabs/fuel-core",
+    "deepseek-ai/DeepSeek-V3",
+    "astral-sh/ruff",
+    "typst/typst",
+    "aaif-goose/goose",
+    "deepseek-ai/deepseek-harness",
+    "openai/codex",
+    "anomalyco/opencode",
+    "garrytan/gstack"
   ],
   "githubToken": "",
-
-  "concurrency": 10,
-
+  "concurrency": 16,
   "maxFileSizeBytes": 2097152,
-
   "requestTimeoutMs": 60000,
-
   "retryCount": 3,
-
   "outputDir": "output/raw/github",
-
-  "downloadStrategy": "git",
-
+  "downloadStrategy": "tarball",
   "cloneDepth": 1,
-
   "updateRepositories": true,
-
   "forceRefresh": false,
-
   "cleanupRepositoryAfterProcessing": true,
-
-  "parallelDownloads": 3,
-
-  "parallelReaders": 10,
-
-  "parallelScanners": 5,
-
+  "parallelDownloads": 8,
+  "parallelReaders": 16,
+  "parallelScanners": 8,
   "respectGitIgnore": true,
-
   "skipBinaryFiles": true,
-
   "ignoredDirectories": [
     ".git",
     ".gitlab",
@@ -114,14 +207,12 @@
     "CODE_OF_CONDUCT.md",
     "FUNDING.yml",
     "dependabot.yml",
-
     "node_modules",
     "vendor",
     "third_party",
     "third-party",
     "external",
     "deps",
-
     "dist",
     "build",
     "out",
@@ -130,13 +221,11 @@
     ".nuxt",
     ".turbo",
     ".parcel-cache",
-
     "target",
     "bin",
     "obj",
     "cmake-build-debug",
     "cmake-build-release",
-
     "__pycache__",
     ".venv",
     "venv",
@@ -146,11 +235,9 @@
     ".pytest_cache",
     "site-packages",
     ".eggs",
-
     "coverage",
     ".nyc_output",
     ".cache",
-
     "assets",
     "images",
     "icons",
@@ -159,7 +246,6 @@
     "public",
     "media"
   ],
-
   "ignoredExtensions": [
     "png",
     "jpg",
@@ -171,7 +257,6 @@
     "bmp",
     "tiff",
     "tif",
-
     "pdf",
     "doc",
     "docx",
@@ -179,7 +264,6 @@
     "xlsx",
     "ppt",
     "pptx",
-
     "zip",
     "tar",
     "gz",
@@ -189,7 +273,6 @@
     "7z",
     "lz4",
     "zst",
-
     "exe",
     "dll",
     "so",
@@ -198,23 +281,19 @@
     "o",
     "obj",
     "lib",
-
     "class",
     "jar",
     "war",
     "ear",
-
     "pyc",
     "pyo",
     "pyd",
     "whl",
-
     "ttf",
     "woff",
     "woff2",
     "eot",
     "otf",
-
     "mp4",
     "mov",
     "avi",
@@ -222,35 +301,29 @@
     "flv",
     "wmv",
     "webm",
-
     "mp3",
     "wav",
     "flac",
     "aac",
     "ogg",
     "wma",
-
     "db",
     "sqlite",
     "sqlite3",
-
     "bin",
     "dat",
     "img",
     "iso",
     "dmg",
-
     "lock",
     "min.js",
     "min.css",
     "map",
-
     "DS_Store",
     "pbxproj",
     "patch",
     "diff"
   ],
-
   "excludedGlobs": [
     "**/generated/**",
     "**/testdata/**",
@@ -258,13 +331,11 @@
     "**/__fixtures__/**",
     "**/__snapshots__/**",
     "**/__mocks__/**",
-
     "**/*.d.ts",
     "**/*.pb.go",
     "**/*.pb.cc",
     "**/*.generated.*",
     "**/*.min.*",
-
     "**/package-lock.json",
     "**/yarn.lock",
     "**/pnpm-lock.yaml",
@@ -274,13 +345,10 @@
     "**/Pipfile.lock",
     "**/Gemfile.lock",
     "**/composer.lock",
-
     "**/*.snap",
-
     "**/CHANGELOG*",
     "**/LICENSE*",
     "**/CONTRIBUTORS*"
   ],
-
   "excludedRegex": []
 }

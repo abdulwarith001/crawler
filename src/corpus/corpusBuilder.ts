@@ -198,6 +198,7 @@ export class CorpusBuilder {
 
     const sha256Hex = hash.digest('hex');
     const outputDir = path.dirname(outputPath);
+    const totalEstimatedTokens = Math.ceil(totalChars / 4);
 
     // Emit official release metadata bundle
     await this.writer.writeManifest(
@@ -206,6 +207,7 @@ export class CorpusBuilder {
         releaseTimestamp: new Date().toISOString(),
         corpusFile: path.basename(outputPath),
         totalDocuments: totalDocumentsConverted,
+        totalEstimatedTokens,
         sha256: sha256Hex,
         status: 'IMMUTABLE_RELEASE',
       },
@@ -217,8 +219,10 @@ export class CorpusBuilder {
         totalDocuments: totalDocumentsConverted,
         totalCharacters: totalChars,
         totalWords: totalWords,
+        totalEstimatedTokens,
         averageDocumentCharacters: totalDocumentsConverted > 0 ? Math.round(totalChars / totalDocumentsConverted) : 0,
         averageDocumentWords: totalDocumentsConverted > 0 ? Math.round(totalWords / totalDocumentsConverted) : 0,
+        averageDocumentTokens: totalDocumentsConverted > 0 ? Math.round(totalEstimatedTokens / totalDocumentsConverted) : 0,
       },
       outputDir
     );
@@ -238,10 +242,13 @@ export class CorpusBuilder {
 
     const durationMs = Date.now() - startTime;
     log(`\nCorpus Release Complete:`);
-    log(`Total Documents : ${totalDocumentsConverted}`);
-    log(`Corpus File     : "${outputPath}"`);
-    log(`SHA-256 Hash    : ${sha256Hex}`);
-    log(`Release Bundle  : "${outputDir}" (manifest.json, statistics.json, source_breakdown.json, license_report.json, corpus_hash.txt)`);
+    log(`Total Documents        : ${totalDocumentsConverted.toLocaleString()}`);
+    log(`Total Characters       : ${totalChars.toLocaleString()}`);
+    log(`Total Words            : ${totalWords.toLocaleString()}`);
+    log(`Total Estimated Tokens : ~${(totalEstimatedTokens / 1_000_000).toFixed(2)} Million tokens (~${totalEstimatedTokens.toLocaleString()})`);
+    log(`Corpus File            : "${outputPath}"`);
+    log(`SHA-256 Hash           : ${sha256Hex}`);
+    log(`Release Bundle         : "${outputDir}" (manifest.json, statistics.json, source_breakdown.json, license_report.json, corpus_hash.txt)`);
 
     return {
       totalRecordsRead,

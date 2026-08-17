@@ -53,6 +53,10 @@ export class GitHubTransformer {
 
     const transformedDocs: TransformedDocument[] = [];
     let grandTotalDocuments = 0;
+    let grandTotalChars = 0;
+    let grandTotalWords = 0;
+    let grandTotalEstimatedTokens = 0;
+    const languageStats: Record<string, { docs: number; tokens: number }> = {};
 
     for (const filename of rawFiles) {
       if (!config.overwrite && (await writer.isDatasetTransformed(filename))) {
@@ -66,11 +70,29 @@ export class GitHubTransformer {
         const batchDocs: TransformedDocument[] = [];
 
         for (const item of itemsChunk) {
-          const doc = this.documentBuilder.buildDocument(item);
-          batchDocs.push(doc);
+          const docs = this.documentBuilder.buildDocuments(item);
+          for (const doc of docs) {
+            batchDocs.push(doc);
 
-          if (transformedDocs.length < 500) {
-            transformedDocs.push(doc);
+            const text = doc.text || '';
+            const charCount = text.length;
+            const wordCount = text.split(/\s+/).filter(Boolean).length;
+            const tokens = doc.metadata?.estimatedTokens || Math.ceil(charCount / 4);
+
+            grandTotalChars += charCount;
+            grandTotalWords += wordCount;
+            grandTotalEstimatedTokens += tokens;
+
+            const lang = doc.language || 'Unknown';
+            if (!languageStats[lang]) {
+              languageStats[lang] = { docs: 0, tokens: 0 };
+            }
+            languageStats[lang].docs++;
+            languageStats[lang].tokens += tokens;
+
+            if (transformedDocs.length < 500) {
+              transformedDocs.push(doc);
+            }
           }
         }
 
@@ -82,16 +104,28 @@ export class GitHubTransformer {
       });
 
       if (datasetCount > 0) {
-        log(`  ✅ Transformed ${datasetCount.toLocaleString()} repos/records from "${filename}".`);
+        log(`  ✅ Transformed ${datasetCount.toLocaleString()} file documents from "${filename}".`);
       }
     }
 
-    log(`\n========================================`);
-    log(`  GitHub Transformation Summary`);
-    log(`========================================`);
-    log(`  Datasets Processed    : ${rawFiles.length}`);
-    log(`  Transformed Documents : ${grandTotalDocuments.toLocaleString()}`);
-    log(`========================================\n`);
+    log(`\n======================================================================`);
+    log(`                📊 GITHUB TRANSFORMATION SUMMARY REPORT               `);
+    log(`======================================================================`);
+    log(`Language        | Transformed Docs | Est. Code Tokens                `);
+    log(`----------------+------------------+----------------------------------`);
+    for (const [lang, stats] of Object.entries(languageStats)) {
+      const l = lang.padEnd(15);
+      const d = String(stats.docs).padStart(16);
+      const t = `~${(stats.tokens / 1_000_000).toFixed(2)}M tokens`.padStart(32);
+      log(`${l} | ${d} | ${t}`);
+    }
+    log(`----------------------------------------------------------------------`);
+    log(`Datasets Processed     : ${rawFiles.length}`);
+    log(`Transformed Documents  : ${grandTotalDocuments.toLocaleString()} files`);
+    log(`Total Characters       : ${grandTotalChars.toLocaleString()} chars`);
+    log(`Total Words            : ${grandTotalWords.toLocaleString()} words`);
+    log(`Total Estimated Tokens : ~${(grandTotalEstimatedTokens / 1_000_000).toFixed(2)} Million tokens (~${grandTotalEstimatedTokens.toLocaleString()} tokens)`);
+    log(`======================================================================\n`);
 
     return transformedDocs;
   }

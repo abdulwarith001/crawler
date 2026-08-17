@@ -36,7 +36,9 @@ NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki
 # Documentation — crawls official docs sites (React, Python, MDN, etc.)
 NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc
 
-# GitHub — downloads source files from configured repositories
+# GitHub — automated multi-source repository discovery, ranking & downloading
+npm run github:discover
+npm run github:append
 NODE_OPTIONS="--max-old-space-size=40960" npm run collect:github
 
 # Books — tag-based fast discovery and downloads full-text books & textbooks

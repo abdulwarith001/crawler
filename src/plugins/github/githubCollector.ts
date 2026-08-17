@@ -12,6 +12,7 @@ import { ICommitCache } from './cache/cacheInterface.js';
 import { RepositoryDownloader } from './downloader/repositoryDownloader.js';
 import { GitRepositoryDownloader } from './downloader/gitRepositoryDownloader.js';
 import { GitCloneDownloader } from './git/gitCloneDownloader.js';
+import { TarballRepositoryDownloader } from './downloader/tarballRepositoryDownloader.js';
 import { CollectionLogger } from './utils/logger.js';
 import { RawRepositoryDataset } from './types/index.js';
 
@@ -28,7 +29,7 @@ export class GitHubCollector {
   private readonly filter: CompositeFileFilter;
   private readonly client: IGitHubClient;
   private readonly cache: ICommitCache;
-  private readonly downloader: RepositoryDownloader | GitRepositoryDownloader;
+  private readonly downloader: RepositoryDownloader | GitRepositoryDownloader | TarballRepositoryDownloader;
   private readonly gitClone: GitCloneDownloader;
 
   constructor(
@@ -46,6 +47,13 @@ export class GitHubCollector {
 
     if (this.config.downloadStrategy === 'git') {
       this.downloader = new GitRepositoryDownloader(
+        this.client,
+        this.filter,
+        this.cache,
+        this.config
+      );
+    } else if (this.config.downloadStrategy === 'tarball') {
+      this.downloader = new TarballRepositoryDownloader(
         this.client,
         this.filter,
         this.cache,

@@ -28,6 +28,14 @@ export class CollectionLogger {
     this.log(`[Clone] Repository cloned: ${name}`);
   }
 
+  repositoryStreaming(name: string): void {
+    this.log(`[Tarball] Streaming repository archive: ${name}...`);
+  }
+
+  repositoryStreamed(name: string): void {
+    this.log(`[Tarball] Repository archive streamed: ${name}`);
+  }
+
   repositoryUpdating(name: string): void {
     this.log(`[Update] Updating repository: ${name}...`);
   }

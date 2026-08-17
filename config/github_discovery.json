@@ -1,0 +1,16 @@
+{
+  "targetTotalTokens": 10000000,
+  "minRepositoryScore": 0.50,
+  "languageBudgets": {
+    "TypeScript": 4000000,
+    "Python": 4000000,
+    "Rust": 2000000
+  },
+  "minStarsPerLanguage": {
+    "TypeScript": 500,
+    "Python": 500,
+    "Rust": 200
+  },
+  "maxPagesPerQuery": 1,
+  "outputDir": "output/github"
+}

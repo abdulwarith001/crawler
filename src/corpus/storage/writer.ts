@@ -7,6 +7,7 @@ export interface ReleaseManifest {
   releaseTimestamp: string;
   corpusFile: string;
   totalDocuments: number;
+  totalEstimatedTokens?: number;
   sha256: string;
   status: string;
 }
@@ -15,8 +16,10 @@ export interface CorpusStatistics {
   totalDocuments: number;
   totalCharacters: number;
   totalWords: number;
+  totalEstimatedTokens: number;
   averageDocumentCharacters: number;
   averageDocumentWords: number;
+  averageDocumentTokens: number;
 }
 
 export interface SourceBreakdown {
