@@ -155,6 +155,26 @@ In Common Crawl, extraction and quality filtering occur **in-memory during the s
 
 ---
 
+## 8. 📦 DevDocs Extractor (`extract:devdocs`)
+
+Reads raw DevDocs JSON datasets from `output/raw/devdocs/`, parses clean HTML article partials using Cheerio AST parsing, extracts headings, converts fenced code blocks with language detection, transforms `<table>` structures into Markdown, and exports normalized records.
+
+### Command Usage:
+```bash
+# Extract all raw DevDocs datasets in output/raw/devdocs/:
+npm run extract:devdocs
+```
+
+### Parsing & Extraction Features:
+* **AST HTML Cleaning**: Strips tracking tags, attribution footers, and noise elements (`<script>`, `<style>`, `<svg>`).
+* **Code Block Syntax Detection**: Detects language tags (`class="language-tsx"`, `class="_code-py"`) and converts `<pre><code>` blocks into clean fenced code blocks.
+* **Table Conversion**: Converts HTML `<table>` elements into standard Markdown tables.
+* **Callout & Admonition Extraction**: Converts blockquotes, warnings, tips, and notes into structured text.
+* **Token Estimation**: Computes per-article character and token estimates.
+* **Output Location**: Saved to `output/extracted/devdocs/{slug}.json`.
+
+---
+
 ## 🧪 Testing
 
 Run all unit test suites across all extractors:

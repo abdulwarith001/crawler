@@ -193,6 +193,27 @@ npm run collect:cc -- --concurrency 16 --target-tokens 500000000 --max-files 25
 
 ---
 
+## 8. 📦 DevDocs Harvester (`collect:devdocs`)
+
+High-throughput, zero-scraping documentation harvester that downloads pre-compiled, pristine API and reference databases across 85+ developer technologies directly from CDN JSON archives without client-side hydration traps or rate limits.
+
+### Command Usage:
+```bash
+# Collect all technologies configured in config/devdocs.json:
+npm run collect:devdocs
+```
+
+### Parameters & Configuration:
+* **Configuration File**: [`config/devdocs.json`](file:///Users/engmare/personal-projects/crawler/config/devdocs.json).
+* **Target Technologies**: 85+ premier stacks (React, TypeScript, Python 3.12, Rust, Go, C++, Linux Man pages, Ansible, Tailwind CSS, PyTorch, Docker, Kubernetes, etc.).
+* **Key Features**:
+  * **Automatic Slug Resolution**: Automatically detects unversioned queries (e.g. `"django"` $\rightarrow$ `"django~5.1"`, `"pytorch"` $\rightarrow$ `"pytorch~2.9"`).
+  * **Incremental Caching**: Compares manifest `mtime` modification timestamps to skip already-downloaded archives with zero network overhead.
+  * **Auto-Retries**: Automatic 3x exponential backoff retries on transient network timeouts.
+* **Output Location**: Saved to `output/raw/devdocs/{slug}.json`.
+
+---
+
 ## 🧪 Testing
 
 Run all unit test suites across all collectors:

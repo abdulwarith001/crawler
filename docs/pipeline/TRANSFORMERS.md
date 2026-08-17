@@ -300,6 +300,59 @@ Common Crawl documents are parsed, cleaned, and formatted into clean JSONL recor
 
 ---
 
+## 8. 📦 DevDocs Transformer (`transform:devdocs`)
+
+Transforms extracted DevDocs articles into structured training documents with language-aware Line 1 provenance headers, metadata extraction, live token counting, and rich technology breakdown reporting.
+
+### Command Usage:
+```bash
+# Transform all extracted DevDocs records in output/extracted/devdocs/:
+npm run transform:devdocs
+```
+
+### Line 1 Language-Aware Header Formatting:
+Every transformed document injects a single-line provenance comment header on Line 1:
+```text
+// devdocs/react/hooks/useState.md
+# useState
+
+`useState` is a React Hook that lets you add a state variable to your component...
+```
+
+For Python / Bash files, it automatically uses `#`:
+```text
+# devdocs/python~3.12/library/asyncio.md
+# asyncio — Asynchronous I/O
+
+asyncio is a library to write concurrent code using the async/await syntax...
+```
+
+### JSONL Schema Structure:
+```json
+{
+  "id": "devdocs-react-hooks-usestate",
+  "source": "devdocs",
+  "title": "useState",
+  "technology": "React",
+  "version": "18.3.1",
+  "text": "// devdocs/react/hooks/useState.md\n# useState\n\n`useState` is a React Hook...",
+  "metadata": {
+    "slug": "react",
+    "path": "hooks/useState",
+    "name": "React",
+    "release": "18.3.1",
+    "homeUrl": "https://react.dev",
+    "totalLines": 142,
+    "estimatedTokens": 420,
+    "crawledAt": "2026-08-17T23:00:00.000Z"
+  }
+}
+```
+
+* **Output Location**: Saved to `output/transformed/devdocs.jsonl`.
+
+---
+
 ## 🧪 Testing
 
 Run all unit test suites across all transformers:

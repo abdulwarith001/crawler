@@ -33,6 +33,9 @@ NODE_OPTIONS="--max-old-space-size=40960" npm run collect:stack
 # Wikipedia — BFS crawls from seed articles
 NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki
 
+# DevDocs — high-throughput offline documentation archives (React, Python, Rust, Tailwind, etc.)
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:devdocs
+
 # Documentation — crawls official docs sites (React, Python, MDN, etc.)
 NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc
 
