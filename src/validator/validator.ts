@@ -21,6 +21,7 @@ import { GitHubGeneratedCodeRule, GitHubLanguageRule } from './rules/plugins/git
 import { DocNavigationRule } from './rules/plugins/docRules.js';
 import { StackScoreRule } from './rules/plugins/stackRules.js';
 import { WikiRedirectRule } from './rules/plugins/wikiRules.js';
+import { RedditQualityRule } from './rules/plugins/redditRules.js';
 
 export type ValidatorProgressCallback = (message: string) => void;
 
@@ -34,13 +35,14 @@ export class Validator {
   private readonly engine: ValidationEngine;
   private readonly reporter: ValidationReporter;
 
-  constructor(inputConfig?: ValidatorConfigInput, customRegistry?: RuleRegistry) {
-    const configLoader = new ValidatorConfigLoader();
-    this.config = configLoader.load(inputConfig);
-    this.registry = customRegistry || new RuleRegistry();
-
-    // Auto-register default common rules if custom registry not provided
-    if (!customRegistry) {
+  constructor(configInput?: ValidatorConfigInput, customRegistry?: RuleRegistry) {
+    const loader = new ValidatorConfigLoader();
+    this.config = loader.load(configInput);
+    
+    if (customRegistry) {
+      this.registry = customRegistry;
+    } else {
+      this.registry = new RuleRegistry();
       this.registerDefaultRules();
     }
 
@@ -70,6 +72,8 @@ export class Validator {
 
     this.registry.registerPlugin('wikipedia', new WikiRedirectRule());
     this.registry.registerPlugin('wiki', new WikiRedirectRule());
+
+    this.registry.registerPlugin('reddit', new RedditQualityRule());
   }
 
   /**

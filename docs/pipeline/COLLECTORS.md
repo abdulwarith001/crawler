@@ -148,10 +148,31 @@ npm run collect:books -- --force
 
 ---
 
+## 6. 🤖 Reddit Collector (`collect:reddit`)
+
+Streams technical, academic, and scientific Reddit discussions using open zero-authentication NLP archives and streaming endpoints without WAF blocks or API keys.
+
+### Command Usage:
+```bash
+# Collect discussions for all subreddits configured in config/reddit.json:
+npm run collect:reddit
+
+# Custom configuration file:
+npm run collect:reddit -- config/custom_reddit.json
+```
+
+### Parameters & Configuration:
+* **Configuration File**: [`config/reddit.json`](file:///Users/engmare/personal-projects/crawler/config/reddit.json).
+* **Target Subreddits**: `MachineLearning`, `LocalLLaMA`, `AskScience`, `programming`, `math`, `physics`, `philosophy`, `explainlikeimfive`, `python`, `rust`, etc.
+* **Output Location**: Saved to `output/raw/reddit/{subreddit}.json`.
+
+---
+
 ## 🧪 Testing
 
 Run all unit test suites across all collectors:
 ```bash
 npx vitest run
 ```
+
 

@@ -1,0 +1,73 @@
+{
+  "subreddits": [
+   [
+     "MachineLearning",
+     "datascience",
+     "deeplearning",
+     "LanguageTechnology",
+     "artificial",
+
+     "compsci",
+     "computerscience",
+     "ComputerArchitecture",
+     "AskComputerScience",
+     "programming",
+     "learnprogramming",
+     "python",
+     "rust",
+     "cpp",
+     "webdev",
+
+     "dataengineering",
+     "devops",
+     "database",
+
+     "AskScience",
+     "science",
+     "math",
+     "learnmath",
+     "physics",
+     "AskPhysics",
+     "chemistry",
+     "biology",
+     "astronomy",
+     "statistics",
+     "linguistics",
+     "cogsci",
+
+     "engineering",
+     "AskEngineers",
+     "electronics",
+     "robotics",
+
+     "philosophy",
+     "explainlikeimfive",
+     "AskHistorians",
+     "cscareerquestions",
+
+     "Jokes",
+     "StandUpComedy",
+     "ComedyCemetery",
+     "DadJokes",
+     "CasualConversation",
+     "NoStupidQuestions",
+     "AskReddit"
+   ]
+  ],
+  "qualityThresholds": {
+    "minCompositeQualityScore": 0.50,
+    "minBodyLengthChars": 60,
+    "maxLinkDensity": 0.35,
+    "minVocabularyDiversity": 0.30,
+    "weightSubstance": 0.40,
+    "weightLanguageFluency": 0.25,
+    "weightInformationDensity": 0.20,
+    "weightStructure": 0.10,
+    "weightSocialScore": 0.05
+  },
+  "maxItemsPerSubreddit": 2500,
+  "concurrency": 4,
+  "requestDelayMs": 50,
+  "requestTimeoutMs": 15000,
+  "outputDir": "output/raw/reddit"
+}

@@ -43,6 +43,9 @@ NODE_OPTIONS="--max-old-space-size=40960" npm run collect:github
 npm run books:discover
 npm run books:append
 NODE_OPTIONS="--max-old-space-size=40960" npm run collect:books
+
+# Reddit — zero-auth open archive streaming for technical & scientific subreddits
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:reddit
 ```
 
 **Output:** `output/{source}/*.json` or `output/raw/books/*`
@@ -59,9 +62,10 @@ NODE_OPTIONS="--max-old-space-size=40960" npm run extract:wiki
 NODE_OPTIONS="--max-old-space-size=40960" npm run extract:doc
 NODE_OPTIONS="--max-old-space-size=40960" npm run extract:github
 NODE_OPTIONS="--max-old-space-size=40960" npm run extract:books
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:reddit
 ```
 
-**Output:** `output/extracted/{source}/*.jsonl` (1 file per tag/seed/domain/repo/book)
+**Output:** `output/extracted/{source}/*.jsonl` (1 file per tag/seed/domain/repo/book/subreddit)
 
 ---
 
@@ -75,6 +79,7 @@ NODE_OPTIONS="--max-old-space-size=40960" npm run transform:wiki
 NODE_OPTIONS="--max-old-space-size=40960" npm run transform:doc
 NODE_OPTIONS="--max-old-space-size=40960" npm run transform:github
 NODE_OPTIONS="--max-old-space-size=40960" npm run transform:books
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:reddit
 ```
 
 **Output:** `output/transformed/{source}/*.jsonl` (1-to-1 mapping with extracted files)

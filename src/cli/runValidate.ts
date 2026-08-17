@@ -9,7 +9,7 @@ async function main() {
     reportOutputPath: reportPath,
   });
 
-  await validator.validateTransformedDatasets(transformedDir, (msg) => console.log(msg));
+  await validator.validateTransformedDatasets(transformedDir, (msg: string) => console.log(msg));
 }
 
 main().catch((err) => {

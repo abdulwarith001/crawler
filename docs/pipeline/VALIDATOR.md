@@ -30,7 +30,8 @@ src/validator/
 │       ├── docRules.ts                 # Index/navigation page filter
 │       ├── stackRules.ts               # Score threshold filter
 │       ├── wikiRules.ts                # Redirects & disambiguation page filter
-│       └── bookRules.ts                # Minimum chapter length & book schema validation
+│       ├── bookRules.ts                # Minimum chapter length & book schema validation
+│       └── redditRules.ts              # Composite quality threshold & content filter
 ├── engine/                             # Core Execution Engine & Pipeline
 │   ├── validationEngine.ts             # Universal engine evaluating documents against rules
 │   └── validationPipeline.ts           # Configurable phase sequence

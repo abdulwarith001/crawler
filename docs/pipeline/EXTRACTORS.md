@@ -116,6 +116,29 @@ npm run extract:books -- output/raw/books output/extracted/books
 
 ---
 
+## 6. 🤖 Reddit Extractor (`extract:reddit`)
+
+Parses raw Reddit submissions and comment discussions, stripping bot boilerplate, user mentions, and evaluating every post against a **10-dimensional composite quality scorer**.
+
+### Command Usage:
+```bash
+# Extract all raw Reddit submissions in output/raw/reddit/:
+npm run extract:reddit
+
+# Custom input and output directories:
+npm run extract:reddit -- output/raw/reddit output/extracted/reddit
+```
+
+### Multi-Dimensional Quality Evaluation:
+* **Substance & Information Density**: Evaluates body length, paragraph structure, and sentence coherence.
+* **Discussion Depth**: Rewards threads with high comment counts and substantive community interactions.
+* **Technical & Code Density**: Detects syntax blocks, math equations, and domain terminology.
+* **Language Fluency**: Checks vocabulary diversity (Type-Token Ratio) and question formulation.
+* **Spam & Bot Filtering**: Automatically rejects `AutoModerator` sticky messages, deleted placeholders (`[deleted]`, `[removed]`), and high link density ($> 35\%$).
+* **Output Location**: Saved to `output/extracted/reddit/{subreddit}.jsonl`.
+
+---
+
 ## 🧪 Testing
 
 Run all unit test suites across all extractors:

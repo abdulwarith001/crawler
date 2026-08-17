@@ -212,3 +212,61 @@ npm run transform:books -- output/extracted/books output/transformed/books
 
 ---
 
+## 6. 🤖 Reddit Transformer (`transform:reddit`)
+
+Transforms extracted Reddit discussions into natural pre-training documents and instruction-tuning Q&A pairs without manufactured textbook artificiality.
+
+### Command Usage:
+```bash
+# Transform all extracted Reddit records in output/extracted/reddit/:
+npm run transform:reddit
+
+# Custom input/output directories:
+npm run transform:reddit -- output/extracted/reddit output/transformed/reddit
+```
+
+### Pre-Training Natural Document Formatting:
+```text
+TITLE:
+Why does FlashAttention-2 optimize memory throughput?
+
+BODY:
+I am reading the FlashAttention-2 paper and trying to understand how the forward pass partitions the Q, K, and V matrices...
+
+DISCUSSION:
+FlashAttention-2 achieves higher FLOPs utilization by splitting the sequence length dimension instead of batch and heads...
+```
+
+### JSONL Schema Structure:
+```json
+{
+  "id": "reddit-machinelearning-deep-101",
+  "source": "reddit",
+  "plugin": "reddit",
+  "title": "Why does FlashAttention-2 optimize memory throughput?",
+  "subreddit": "MachineLearning",
+  "url": "https://reddit.com/r/MachineLearning/comments/deep-101",
+  "text": "TITLE:\nWhy does FlashAttention-2 optimize memory throughput?\n\nBODY:\nI am reading the FlashAttention-2 paper...\n\nDISCUSSION:\nFlashAttention-2 achieves...",
+  "formatType": "pretraining_natural",
+  "metadata": {
+    "transformedAt": "2026-08-17T10:30:00.000Z",
+    "author": "ai_researcher",
+    "score": 85,
+    "numComments": 14,
+    "compositeQualityScore": 0.72,
+    "substanceScore": 0.75,
+    "discussionScore": 0.68,
+    "codeTechnicalScore": 0.60,
+    "languageFluencyScore": 0.85,
+    "charCount": 1840,
+    "wordCount": 290,
+    "estimatedTokens": 460
+  }
+}
+```
+
+* **Output Location**: `output/transformed/reddit/{subreddit}.jsonl` and `output/transformed/reddit.jsonl`.
+
+---
+
+
