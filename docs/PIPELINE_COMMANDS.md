@@ -38,9 +38,14 @@ NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc
 
 # GitHub — downloads source files from configured repositories
 NODE_OPTIONS="--max-old-space-size=40960" npm run collect:github
+
+# Books — tag-based fast discovery and downloads full-text books & textbooks
+npm run books:discover
+npm run books:append
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:books
 ```
 
-**Output:** `output/{source}/*.json`
+**Output:** `output/{source}/*.json` or `output/raw/books/*`
 
 ---
 
@@ -53,9 +58,10 @@ NODE_OPTIONS="--max-old-space-size=40960" npm run extract:stack
 NODE_OPTIONS="--max-old-space-size=40960" npm run extract:wiki
 NODE_OPTIONS="--max-old-space-size=40960" npm run extract:doc
 NODE_OPTIONS="--max-old-space-size=40960" npm run extract:github
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:books
 ```
 
-**Output:** `output/extracted/{source}/*.jsonl` (1 file per tag/seed/domain/repo)
+**Output:** `output/extracted/{source}/*.jsonl` (1 file per tag/seed/domain/repo/book)
 
 ---
 
@@ -68,6 +74,7 @@ NODE_OPTIONS="--max-old-space-size=40960" npm run transform:stack
 NODE_OPTIONS="--max-old-space-size=40960" npm run transform:wiki
 NODE_OPTIONS="--max-old-space-size=40960" npm run transform:doc
 NODE_OPTIONS="--max-old-space-size=40960" npm run transform:github
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:books
 ```
 
 **Output:** `output/transformed/{source}/*.jsonl` (1-to-1 mapping with extracted files)

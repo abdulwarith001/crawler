@@ -93,6 +93,29 @@ npm run extract:wiki -- output/wikipedia output/extracted/wikipedia
 
 ---
 
+## 5. 📚 Books Extractor (`extract:books`)
+
+Parses raw PDF textbooks, EPUB digital editions, and UTF-8 plain-text masterworks into structured hierarchical chapters, sections, and metadata.
+
+### Command Usage:
+```bash
+# Extract all downloaded books in output/raw/books/:
+npm run extract:books
+
+# Custom input/output paths:
+npm run extract:books -- output/raw/books output/extracted/books
+```
+
+### Extraction Features:
+* **Multi-Format Parsing**:
+  - **PDF**: Extracts high-fidelity text pages, eliminates headers/footers, and reconstructs reading flow.
+  - **EPUB**: Parses XML chapter manifests (`content.opf`, `toc.ncx`) and extracts XHTML sections in reading order.
+  - **Plain Text / Gutenberg**: Strips Gutenberg legal headers & footers (`*** START OF THE PROJECT GUTENBERG... ***`) and segments chapters by regex patterns (`CHAPTER I`, `BOOK II`, etc.).
+* **Multi-Volume Deduplication & Stitching**: Automatically discovers and combines multi-volume works (e.g. *Volume 1*, *Volume 2*) into unified document sequences.
+* **Output Location**: Saved to `output/extracted/books/{slug}.json`.
+
+---
+
 ## 🧪 Testing
 
 Run all unit test suites across all extractors:

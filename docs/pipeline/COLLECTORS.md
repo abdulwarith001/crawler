@@ -110,9 +110,48 @@ npm run collect:wiki -- <seeds> [maxPages] [maxDepth] [--fresh]
 
 ---
 
+## 5. 📚 Books Collector & Discovery Engine (`collect:books` & `books:discover`)
+
+Harvests and ingests full-length books, academic textbooks, monographs, and multi-volume masterworks from sources including Project Gutenberg, OpenStax, LibreTexts, and Standard Ebooks.
+
+### Command Usage:
+```bash
+# 1. Run Tag-Driven Fast API Discovery to discover new textbooks & masterworks:
+npm run books:discover
+
+# Fast discovery by specific academic tags:
+npm run books:discover -- --tag computer-science,physics,math,economics
+
+# Fast discovery with clean cache:
+npm run books:discover -- --clean-cache
+
+# 2. Append newly discovered books to master catalog:
+npm run books:append
+
+# 3. Ingest and download all books listed in config/books.json:
+npm run collect:books
+
+# Force redownload of all books ignoring cache:
+npm run collect:books -- --force
+```
+
+### Parameters & Configuration:
+* **Configuration Files**:
+  - Discovery: [`config/discovery.json`](file:///Users/engmare/personal-projects/crawler/config/discovery.json) (Tags, Providers, Timeout, Concurrency).
+  - Books Catalog: [`config/books.json`](file:///Users/engmare/personal-projects/crawler/config/books.json) (Curated URL seeds and local file paths).
+* **Multi-Adapter Support**:
+  - **`GutendexAdapter`**: Sub-second Gutenberg JSON API queries for direct `.txt.utf-8` and `.epub`.
+  - **`OpenStaxAdapter`**: College-level PDF and HTML textbook harvesting.
+  - **`LibreTextsAdapter`**: Cross-domain open textbook network crawler.
+  - **`StandardEbooksAdapter`**: Clean, high-typography public domain EPUB feeds.
+* **Output Location**: Saved to `output/raw/books/{category}/{slug}.{ext}`.
+
+---
+
 ## 🧪 Testing
 
 Run all unit test suites across all collectors:
 ```bash
 npx vitest run
 ```
+

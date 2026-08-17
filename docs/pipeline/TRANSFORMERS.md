@@ -167,3 +167,48 @@ npm run transform:wiki -- output/extracted/wikipedia output/transformed/wikipedi
 * **Output Location**: `output/transformed/wikipedia/{slug}.jsonl` and `output/transformed/wikipedia.jsonl`.
 
 ---
+
+## 5. 📚 Books Transformer (`transform:books`)
+
+Converts structured textbook chapters, monographs, and public-domain literature into pre-training JSONL records with exact token and character accounting.
+
+### Command Usage:
+```bash
+# Transform all extracted books in output/extracted/books/:
+npm run transform:books
+
+# Custom input/output directories:
+npm run transform:books -- output/extracted/books output/transformed/books
+```
+
+### Pre-Training Formatting & Noise Filtering:
+* 🚫 Rejects publisher boilerplate, copyright disclaimers, transcriber's notes, and table of contents duplicates.
+* ✅ Structures chapters into hierarchical markdown headings (`# Book Title`, `## Chapter`, `### Section`).
+* ✅ Computes exact character counts, word counts, and estimated tokens ($chars / 4$).
+
+### JSONL Schema Structure:
+```json
+{
+  "id": "book-calculus_volume_1",
+  "source": "books",
+  "title": "Calculus Volume 1",
+  "author": "OpenStax Authors",
+  "category": "Mathematics",
+  "url": "https://openstax.org/books/calculus-volume-1/pages/1-introduction",
+  "text": "# Calculus Volume 1\n\nBy OpenStax Authors\n\n## Chapter 1: Functions and Graphs\n\n### 1.1 Review of Functions\n\nCalculus is the mathematics of change...",
+  "metadata": {
+    "transformedAt": "2026-08-17T09:20:00.000Z",
+    "totalChaptersIncluded": 6,
+    "format": "pdf",
+    "license": "CC BY 4.0",
+    "charCount": 854200,
+    "wordCount": 142000,
+    "estimatedTokens": 213550
+  }
+}
+```
+
+* **Output Location**: `output/transformed/books/{slug}.jsonl` and `output/transformed/books/books.jsonl`.
+
+---
+
