@@ -1,18 +1,23 @@
-import { ValidationRule } from '../ruleInterface.js';
-import { ValidationContext, ValidationIssue, ValidationSeverity } from '../../types/index.js';
+import { ValidationRule } from "../ruleInterface.js";
+import {
+  ValidationContext,
+  ValidationIssue,
+  ValidationSeverity,
+} from "../../types/index.js";
 
 /**
  * LengthRule Subsystem:
  * Validates document text character length against minDocumentLength and maxDocumentLength boundaries.
  */
 export class LengthRule implements ValidationRule {
-  public readonly name = 'CommonLengthRule';
+  public readonly name = "CommonLengthRule";
   public readonly severity = ValidationSeverity.ERROR;
 
   public validate(document: any, context: ValidationContext): ValidationIssue | null {
     const text = document?.text || '';
+    const isBook = context.source === 'books' || document?.source === 'books' || document?.plugin === 'books';
     const minLength = context.config?.minDocumentLength ?? 20;
-    const maxLength = context.config?.maxDocumentLength ?? 2_000_000;
+    const maxLength = isBook ? 500_000_000 : (context.config?.maxDocumentLength ?? 5_000_000);
 
     if (text.length < minLength) {
       return {

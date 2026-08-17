@@ -20,18 +20,21 @@ const steps: Step[] = [
   { name: 'Collect Docs', cmd: 'npx tsx src/cli/runDocCollect.ts', skipFlag: '--skip-collect', customSkipFlag: '--skip-doc-collect' },
   { name: 'Collect StackOverflow', cmd: 'npx tsx src/cli/runStackCollect.ts', skipFlag: '--skip-collect', customSkipFlag: '--skip-stack-collect' },
   { name: 'Collect Wikipedia', cmd: 'npx tsx src/cli/runWikiCollect.ts', skipFlag: '--skip-collect', customSkipFlag: '--skip-wiki-collect' },
+  { name: 'Collect Books', cmd: 'npx tsx src/cli/runBooksCollect.ts', skipFlag: '--skip-collect', customSkipFlag: '--skip-books-collect' },
 
   // 2. Extractors
   { name: 'Extract GitHub', cmd: 'npx tsx src/cli/runGitHubExtract.ts', skipFlag: '--skip-extract' },
   { name: 'Extract Docs', cmd: 'npx tsx src/cli/runDocExtract.ts', skipFlag: '--skip-extract' },
   { name: 'Extract StackOverflow', cmd: 'npx tsx src/cli/runStackExtract.ts', skipFlag: '--skip-extract' },
   { name: 'Extract Wikipedia', cmd: 'npx tsx src/cli/runWikiExtract.ts', skipFlag: '--skip-extract' },
+  { name: 'Extract Books', cmd: 'npx tsx src/cli/runBooksExtract.ts', skipFlag: '--skip-extract' },
 
   // 3. Transformers
   { name: 'Transform GitHub', cmd: 'npx tsx src/cli/runGitHubTransform.ts', skipFlag: '--skip-transform' },
   { name: 'Transform Docs', cmd: 'npx tsx src/cli/runDocTransform.ts', skipFlag: '--skip-transform' },
   { name: 'Transform StackOverflow', cmd: 'npx tsx src/cli/runStackTransform.ts', skipFlag: '--skip-transform' },
   { name: 'Transform Wikipedia', cmd: 'npx tsx src/cli/runWikiTransform.ts', skipFlag: '--skip-transform' },
+  { name: 'Transform Books', cmd: 'npx tsx src/cli/runBooksTransform.ts', skipFlag: '--skip-transform' },
 
   // 4. Validator
   { name: 'Validate Transformed Datasets', cmd: 'npx tsx src/cli/runValidate.ts', skipFlag: '--skip-validate' },

@@ -7,7 +7,7 @@ describe('ValidatorConfigLoader Subsystem', () => {
   it('should load default validator configuration values correctly', () => {
     const config = loader.load();
     expect(config.minDocumentLength).toBe(20);
-    expect(config.maxDocumentLength).toBe(2_000_000);
+    expect(config.maxDocumentLength).toBe(5_000_000);
     expect(config.allowedLanguages).toContain('typescript');
     expect(config.strictMode).toBe(false);
     expect(config.reportOutputPath).toBe('output/validated/validation-report.json');

@@ -1,0 +1,32 @@
+{
+  "tags": [
+    "computer-science",
+    "programming",
+    "mathematics",
+    "physics",
+    "philosophy",
+    "economics",
+    "business",
+    "chemistry",
+    "biology",
+    "engineering",
+    "history",
+    "literature",
+    "law",
+    "psychology",
+    "statistics",
+    "ai"
+  ],
+  "providers": ["gutenberg", "openstax", "libretexts", "standardebooks"],
+  "sources": [],
+  "maxDepth": 3,
+  "maxPages": 200,
+  "maxBooks": 2000,
+  "requestDelayMs": 100,
+  "requestTimeoutMs": 50000,
+  "concurrency": 8,
+  "allowedFormats": ["pdf", "epub", "txt", "html", "md"],
+  "minFileSizeBytes": 10240,
+  "outputFile": "output/discovered/books.json",
+  "existingBooksConfigPath": "config/books.json"
+}

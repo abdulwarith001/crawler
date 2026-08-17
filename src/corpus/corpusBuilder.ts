@@ -16,6 +16,7 @@ import { GitHubAdapter } from './adapters/githubAdapter.js';
 import { DocsAdapter } from './adapters/docsAdapter.js';
 import { StackOverflowAdapter } from './adapters/stackoverflowAdapter.js';
 import { WikipediaAdapter } from './adapters/wikipediaAdapter.js';
+import { BooksAdapter } from './adapters/booksAdapter.js';
 
 export interface CorpusBuildResult extends CorpusEngineMetrics {
   outputCorpusPath: string;
@@ -60,6 +61,7 @@ export class CorpusBuilder {
     this.registry.registerAdapter(new DocsAdapter());
     this.registry.registerAdapter(new StackOverflowAdapter());
     this.registry.registerAdapter(new WikipediaAdapter());
+    this.registry.registerAdapter(new BooksAdapter());
   }
 
   /**
