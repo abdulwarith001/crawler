@@ -8,6 +8,11 @@ export const DocumentMetadataSchema = z.object({
   totalFilesIncluded: z.number().int().nonnegative(),
   totalLines: z.number().int().nonnegative(),
   estimatedTokens: z.number().int().nonnegative(),
+  repository: z.string().optional(),
+  path: z.string().optional(),
+  extension: z.string().optional(),
+  language: z.string().optional(),
+  license: z.string().optional(),
 });
 
 export type DocumentMetadata = z.infer<typeof DocumentMetadataSchema>;

@@ -1,0 +1,20 @@
+{
+  "crawlId": "CC-MAIN-2024-51",
+  "targetTokens": 500000000,
+  "maxWetFiles": 45,
+  "concurrency": 16,
+  "qualityThresholds": {
+    "minQualityScore": 0.45,
+    "minDocLengthChars": 250,
+    "maxDocLengthChars": 100000,
+    "maxLinkDensity": 0.35,
+    "maxRepetitionRatio": 0.35,
+    "maxBoilerplateRatio": 0.30,
+    "requireEnglish": true,
+    "minEnglishStopwordRatio": 0.12
+  },
+  "documentsPerShard": 25000,
+  "maxShardSizeMB": 250,
+  "requestTimeoutMs": 30000,
+  "outputDir": "output/raw/commoncrawl"
+}

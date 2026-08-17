@@ -139,6 +139,22 @@ npm run extract:reddit -- output/raw/reddit output/extracted/reddit
 
 ---
 
+## 7. 🌐 Common Crawl Stream Extractor & Quality Filter
+
+In Common Crawl, extraction and quality filtering occur **in-memory during the streaming pass** (`collect:cc`) to avoid writing hundreds of gigabytes of raw WET text to disk.
+
+### Stream Processing Architecture:
+* **WARC/1.0 Parser**: Streams records on the fly with chunked memory buffers without loading entire 400MB files into RAM.
+* **Boilerplate Stripper**: Cleans cookie banners (*"Accept all cookies"*), copyright notices (*"All rights reserved"*), navigation menus, and newsletter popups.
+* **Soft Quality Signals (Continuous Quality Scoring)**:
+  - Technical docs, tables, mathematical formulations ($\LaTeX$), code snippets, and structured lists provide positive structural boosts rather than being rejected.
+  - Natural stop-word distributions and vocabulary richness feed into `qualityScore >= 0.45`.
+* **Hard Filters**: Rejects corrupted UTF-8 ($< 80\%$ readable), $< 250$ chars, $> 35\%$ link density, and $> 35\%$ repetition loops.
+* **Document Hashing**: Calculates SHA-256 `textHash` on every retained document for exact deduplication.
+* **Output Location**: Saved directly into rolling JSONL shards `output/raw/commoncrawl/cc_shard_00001.jsonl`, etc.
+
+---
+
 ## 🧪 Testing
 
 Run all unit test suites across all extractors:

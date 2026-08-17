@@ -269,4 +269,42 @@ FlashAttention-2 achieves higher FLOPs utilization by splitting the sequence len
 
 ---
 
+## 7. 🌐 Common Crawl Adapter & Corpus Transformation
+
+Common Crawl documents are parsed, cleaned, and formatted into clean JSONL records with SHA-256 text hashes directly in the stream, and transformed into universal `CorpusDocument` entries via `CommonCrawlAdapter`.
+
+### JSONL Schema Structure:
+```json
+{
+  "id": "cc-cc-main-2025-51-a1b2c3d4e5f67890",
+  "source": "commoncrawl",
+  "plugin": "commoncrawl",
+  "title": "Quantum Error Correction Principles",
+  "url": "https://example.edu/research/quantum-computing-lecture",
+  "language": "English",
+  "text": "Quantum error correction protects quantum information from decoherence...",
+  "textHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "qualityScore": 0.76,
+  "crawlId": "CC-MAIN-2025-51",
+  "metadata": {
+    "crawledAt": "2025-01-15T08:20:00.000Z",
+    "charCount": 3840,
+    "wordCount": 612,
+    "estimatedTokens": 960,
+    "shardFile": "cc_shard_00001.jsonl"
+  }
+}
+```
+
+* **Output Location**: `output/raw/commoncrawl/cc_shard_00001.jsonl`, etc.
+
+---
+
+## 🧪 Testing
+
+Run all unit test suites across all transformers:
+```bash
+npx vitest run tests/transformers/
+```
+
 

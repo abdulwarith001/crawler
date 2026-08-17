@@ -9,6 +9,7 @@ export * from './adapters/stackoverflowAdapter.js';
 export * from './adapters/wikipediaAdapter.js';
 export * from './adapters/booksAdapter.js';
 export * from './adapters/redditAdapter.js';
+export * from './adapters/commonCrawlAdapter.js';
 export * from './storage/reader.js';
 export * from './storage/writer.js';
 export * from './engine/corpusPipeline.js';

@@ -12,6 +12,7 @@ export * from './rules/plugins/docRules.js';
 export * from './rules/plugins/stackRules.js';
 export * from './rules/plugins/wikiRules.js';
 export * from './rules/plugins/redditRules.js';
+export * from './rules/plugins/commonCrawlRules.js';
 export * from './engine/validationPipeline.js';
 export * from './engine/validationEngine.js';
 export * from './reports/reporter.js';

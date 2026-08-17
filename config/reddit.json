@@ -63,7 +63,7 @@
     "weightStructure": 0.1,
     "weightSocialScore": 0.05
   },
-  "maxItemsPerSubreddit": 2500,
+  "maxItemsPerSubreddit": 3000,
   "concurrency": 4,
   "requestDelayMs": 50,
   "requestTimeoutMs": 15000,

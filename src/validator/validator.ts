@@ -22,6 +22,7 @@ import { DocNavigationRule } from './rules/plugins/docRules.js';
 import { StackScoreRule } from './rules/plugins/stackRules.js';
 import { WikiRedirectRule } from './rules/plugins/wikiRules.js';
 import { RedditQualityRule } from './rules/plugins/redditRules.js';
+import { CommonCrawlQualityRule } from './rules/plugins/commonCrawlRules.js';
 
 export type ValidatorProgressCallback = (message: string) => void;
 
@@ -74,6 +75,9 @@ export class Validator {
     this.registry.registerPlugin('wiki', new WikiRedirectRule());
 
     this.registry.registerPlugin('reddit', new RedditQualityRule());
+
+    this.registry.registerPlugin('commoncrawl', new CommonCrawlQualityRule());
+    this.registry.registerPlugin('cc', new CommonCrawlQualityRule());
   }
 
   /**

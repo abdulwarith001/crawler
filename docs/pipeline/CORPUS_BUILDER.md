@@ -25,7 +25,8 @@ src/corpus/
 │   ├── stackoverflowAdapter.ts          # Stack Overflow Q&A adapter
 │   ├── wikipediaAdapter.ts              # Wikipedia article adapter
 │   ├── booksAdapter.ts                  # Books & Academic Textbooks adapter
-│   └── redditAdapter.ts                 # Reddit discussions & Q&A adapter
+│   ├── redditAdapter.ts                 # Reddit discussions & Q&A adapter
+│   └── commonCrawlAdapter.ts            # Common Crawl web documents adapter
 ├── storage/                            # Dynamic Discovery & JSONL Stream Writer
 │   ├── reader.ts                       # Dynamic file discovery (output/validated/*.jsonl)
 │   └── writer.ts                       # Stream writer saving output/corpus/corpus.jsonl

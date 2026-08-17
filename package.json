@@ -11,6 +11,7 @@
     "collect:wiki": "NODE_OPTIONS='--max-old-space-size=4096' tsx src/cli/runWikiCollect.ts",
     "collect:books": "tsx src/cli/runBooksCollect.ts",
     "collect:reddit": "tsx src/cli/runRedditCollect.ts",
+    "collect:cc": "tsx src/cli/runCommonCrawlCollect.ts",
     "books:discover": "tsx src/cli/runBooksDiscover.ts",
     "books:append": "tsx src/cli/runBooksAppend.ts",
     "extract:doc": "tsx src/cli/runDocExtract.ts",

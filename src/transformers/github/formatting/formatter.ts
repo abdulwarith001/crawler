@@ -2,8 +2,9 @@ import path from 'node:path';
 
 /**
  * Formatter Subsystem for GitHub Transformer:
- * Formats repository headers and source file blocks with single-line Key: Value metadata headers
- * and clean code blocks matching the unified LLM training document specification layout.
+ * Formats pure source code with lightweight natural filepath comment prefixes
+ * and rich metadata preserved in document metadata fields
+ * adhering to modern base LLM pre-training specifications (StarCoder / DeepSeek-Coder standard).
  */
 export class Formatter {
   /**
@@ -35,17 +36,45 @@ export class Formatter {
   }
 
   /**
-   * Formats a GitHub file document with metadata header matching the exact LLM specification:
-   *
-   * Repository: <repo>
-   * Path: <path>
-   * Extension: <ext>
-   * Language: <fileLang>
-   * Primary Language: <primaryLang>
-   * License: <license>
-   *
-   * Code:
-   * <code>
+   * Generates a language-specific natural filepath comment header.
+   * e.g. "// facebook/react/packages/react/src/React.js" (TypeScript/JS/Rust/Go/C++)
+   * e.g. "# pallets/flask/src/flask/app.py" (Python/Ruby/Shell)
+   * e.g. "-- schema/tables.sql" (SQL)
+   */
+  public formatFilepathComment(repo: string, filePath: string): string {
+    const cleanRepo = this.cleanRepoName(repo);
+    const fullPath = `${cleanRepo}/${filePath}`;
+    const ext = this.getFileExtension(filePath);
+
+    switch (ext) {
+      case '.py':
+      case '.sh':
+      case '.bash':
+      case '.zsh':
+      case '.rb':
+      case '.yaml':
+      case '.yml':
+      case '.dockerfile':
+      case '.makefile':
+      case '.r':
+      case '.jl':
+        return `# ${fullPath}`;
+      case '.html':
+      case '.xml':
+      case '.svg':
+        return `<!-- ${fullPath} -->`;
+      case '.sql':
+      case '.lua':
+      case '.hs':
+        return `-- ${fullPath}`;
+      default:
+        // Default C-style comments for TypeScript, JavaScript, Rust, Go, C, C++, Java, Kotlin, Swift, C#, PHP, Scala
+        return `// ${fullPath}`;
+    }
+  }
+
+  /**
+   * Formats a GitHub file document with natural filepath prefix for repository context learning.
    */
   public formatFileDocument(
     repo: string,
@@ -56,23 +85,8 @@ export class Formatter {
     code?: string
   ): string {
     if (!code || !code.trim()) return '';
-
-    const cleanRepo = this.cleanRepoName(repo);
-    const ext = this.getFileExtension(filePath);
-    const fileLang = fileLanguage || primaryLanguage || 'Text';
-    const primLang = primaryLanguage || 'Unknown';
-    const lic = license && license.trim() ? license.trim() : 'Unknown';
-
-    const header = [
-      `Repository: ${cleanRepo}`,
-      `Path: ${filePath}`,
-      `Extension: ${ext}`,
-      `Language: ${fileLang}`,
-      `Primary Language: ${primLang}`,
-      `License: ${lic}`,
-    ].join('\n');
-
-    return `${header}\n\nCode:\n${code}`;
+    const filepathComment = this.formatFilepathComment(repo, filePath);
+    return `${filepathComment}\n${code.trim()}`;
   }
 
   /**
@@ -85,21 +99,8 @@ export class Formatter {
     readmeContent?: string
   ): string {
     if (!readmeContent || !readmeContent.trim()) return '';
-
     const cleanRepo = this.cleanRepoName(repo);
-    const primLang = primaryLanguage || 'Unknown';
-    const lic = license && license.trim() ? license.trim() : 'Unknown';
-
-    const header = [
-      `Repository: ${cleanRepo}`,
-      `Path: README.md`,
-      `Extension: .md`,
-      `Language: Markdown`,
-      `Primary Language: ${primLang}`,
-      `License: ${lic}`,
-    ].join('\n');
-
-    return `${header}\n\nREADME:\n${readmeContent.trim()}`;
+    return `# ${cleanRepo}/README.md\n\n${readmeContent.trim()}`;
   }
 
   /**
@@ -122,14 +123,19 @@ export class Formatter {
     return parts.join('\n');
   }
 
-  public formatReadme(readmeContent?: string): string {
-    if (!readmeContent || !readmeContent.trim()) return '';
-    return `README:\n${readmeContent.trim()}`;
-  }
-
+  /**
+   * Formats single file block for multi-file repository document.
+   */
   public formatFileBlock(filePath: string, language?: string, code?: string): string {
     if (!code || !code.trim()) return '';
-    const ext = this.getFileExtension(filePath);
-    return `Path: ${filePath}\nExtension: ${ext}\nLanguage: ${language || 'Text'}\n\nCode:\n${code}`;
+    return `File: ${filePath}\n\n${code.trim()}`;
+  }
+
+  /**
+   * Formats README section for multi-file repository document.
+   */
+  public formatReadme(readmeContent?: string): string {
+    if (!readmeContent || !readmeContent.trim()) return '';
+    return `README\n\n${readmeContent.trim()}`;
   }
 }

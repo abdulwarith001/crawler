@@ -46,6 +46,11 @@ NODE_OPTIONS="--max-old-space-size=40960" npm run collect:books
 
 # Reddit — zero-auth open archive streaming for technical & scientific subreddits
 NODE_OPTIONS="--max-old-space-size=40960" npm run collect:reddit
+
+# Common Crawl — high-throughput WET stream pre-training engine (500M-2B+ tokens, ideal for RunPod)
+npm run collect:cc
+# Custom RunPod invocation:
+npm run collect:cc -- --concurrency 16 --target-tokens 500000000 --max-files 25
 ```
 
 **Output:** `output/{source}/*.json` or `output/raw/books/*`

@@ -168,6 +168,31 @@ npm run collect:reddit -- config/custom_reddit.json
 
 ---
 
+## 7. 🌐 Common Crawl Ingestion Engine (`collect:cc`)
+
+High-throughput WET stream ingestion engine designed for scaling pre-training data to **500M–2B+ tokens** (ideal for RunPod cloud instances with 8–32 concurrent workers).
+
+### Command Usage:
+```bash
+# Standard execution (reads config/commoncrawl.json):
+npm run collect:cc
+
+# RunPod cloud execution with custom concurrency and token targets:
+npm run collect:cc -- --concurrency 16 --target-tokens 500000000 --max-files 25
+```
+
+### Parameters & Configuration:
+* **Configuration File**: [`config/commoncrawl.json`](file:///Users/engmare/personal-projects/crawler/config/commoncrawl.json).
+* **Dual Termination Criteria**: Stops when **either** `targetTokens` (e.g. 500M) OR `maxWetFiles` (e.g. 25) is reached.
+* **Stream-Level Quality Scoring**:
+  - **Soft Quality Signals**: Tables, lists, code, and math symbols feed into a composite `qualityScore >= 0.45` rather than being discarded.
+  - **Hard Filters**: Rejects corrupted UTF-8, $< 250$ chars, $> 35\%$ link density, and $> 35\%$ repetitive spam loops.
+  - **Boilerplate Stripper**: Removes cookie walls (*"Accept all cookies"*), copyright notices, and newsletter popups.
+* **Document Hashing**: Generates SHA-256 `textHash` on every retained document for exact deduplication.
+* **Output Location**: Saved to rolling shards `output/raw/commoncrawl/cc_shard_00001.jsonl`, etc.
+
+---
+
 ## 🧪 Testing
 
 Run all unit test suites across all collectors:

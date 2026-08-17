@@ -24,7 +24,7 @@ This directory contains detailed technical documentation for each stage of the a
 
 | Stage | Document | Purpose & Responsibilities |
 |:------|:---------|:---------------------------|
-| **Stage 1** | [COLLECTORS.md](COLLECTORS.md) | Multi-plugin raw data harvesting (GitHub, Docs, Stack Overflow, Wikipedia, Books, Reddit). |
+| **Stage 1** | [COLLECTORS.md](COLLECTORS.md) | Multi-plugin raw data harvesting (GitHub, Docs, Stack Overflow, Wikipedia, Books, Reddit, Common Crawl). |
 | **Stage 2** | [EXTRACTORS.md](EXTRACTORS.md) | Worker pools & HTML/Markdown structure extraction to `.jsonl`. |
 | **Stage 3** | [TRANSFORMERS.md](TRANSFORMERS.md) | Text formatting, section filtering, LLM instruction document assembly. |
 | **Stage 4** | [VALIDATOR.md](VALIDATOR.md) | Quality gates, universal schema rules, UTF-8 checks, rejection logging. |

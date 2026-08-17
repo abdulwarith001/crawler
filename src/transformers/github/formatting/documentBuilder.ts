@@ -162,6 +162,7 @@ export class DocumentBuilder {
           );
           const fileSlug = filePath.replace(/[^a-zA-Z0-9_-]+/g, '-').toLowerCase().slice(0, 64);
 
+          const ext = this.formatter.getFileExtension(filePath);
           documents.push({
             id: `github-${safeSlug}-${fileSlug}`,
             source: 'github',
@@ -171,6 +172,11 @@ export class DocumentBuilder {
             license,
             text: fullText,
             metadata: {
+              repository: repoName,
+              path: filePath,
+              extension: ext,
+              language: fileLang,
+              license,
               transformedAt: new Date().toISOString(),
               totalFilesIncluded: 1,
               totalLines: fullText.split('\n').length,
