@@ -1,6 +1,6 @@
 {
   "crawlId": "CC-MAIN-2024-51",
-  "targetTokens": 500000000,
+  "targetTokens": 570000000,
   "maxWetFiles": 45,
   "concurrency": 16,
   "qualityThresholds": {
