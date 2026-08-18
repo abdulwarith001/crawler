@@ -1,16 +1,38 @@
 {
-  "targetTotalTokens": 10000000,
+  "targetTotalTokens": 1650000000,
   "minRepositoryScore": 0.50,
   "languageBudgets": {
-    "TypeScript": 4000000,
-    "Python": 4000000,
-    "Rust": 2000000
+    "Python": 250000000,
+    "TypeScript": 220000000,
+    "JavaScript": 180000000,
+    "Rust": 180000000,
+    "Go": 180000000,
+    "C++": 160000000,
+    "C": 120000000,
+    "Java": 120000000,
+    "CSharp": 80000000,
+    "Kotlin": 50000000,
+    "Swift": 40000000,
+    "SQL": 30000000,
+    "Shell": 20000000,
+    "Zig": 10000000,
+    "OCaml": 10000000
   },
   "minStarsPerLanguage": {
-    "TypeScript": 500,
-    "Python": 500,
-    "Rust": 200
+    "Python": 200,
+    "TypeScript": 200,
+    "JavaScript": 200,
+    "Rust": 100,
+    "Go": 100,
+    "C++": 100,
+    "C": 100,
+    "Java": 100,
+    "CSharp": 100,
+    "Kotlin": 50,
+    "Swift": 50,
+    "Zig": 20,
+    "OCaml": 20
   },
-  "maxPagesPerQuery": 1,
+  "maxPagesPerQuery": 10,
   "outputDir": "output/github"
 }
