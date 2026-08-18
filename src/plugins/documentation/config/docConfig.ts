@@ -124,6 +124,7 @@ export const DocCrawlConfigSchema = z.object({
   maxDepth: z.number().int().nonnegative().default(5),
   maxPages: z.number().int().positive().default(500),
   concurrency: z.number().int().positive().default(10),
+  siteConcurrency: z.number().int().positive().default(6),
   requestDelayMs: z.number().int().nonnegative().default(50),
   respectRobotsTxt: z.boolean().default(true),
   sameDomainOnly: z.boolean().default(true),

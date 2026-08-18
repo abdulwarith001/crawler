@@ -127,6 +127,7 @@
   "maxPages": 500,
   "maxDepth": 6,
   "concurrency": 16,
+  "siteConcurrency": 6,
   "requestDelayMs": 100,
   "respectRobotsTxt": true,
   "sameDomainOnly": true,

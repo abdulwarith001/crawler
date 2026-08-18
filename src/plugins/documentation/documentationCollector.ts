@@ -225,22 +225,30 @@ export class DocumentationCollector {
       else console.log(msg);
     };
 
-    log(`[Batch Collector] Starting batch collection for ${inputs.length} documentation sites...\n`);
-
     const datasets: RawDocDataset[] = [];
-    const limit = pLimit(2); // Process up to 2 documentation sites concurrently
+    const siteConcurrency = commonConfig.siteConcurrency || 6; // Read site concurrency from config
+    const siteLimit = pLimit(siteConcurrency);
     let completedCount = 0;
 
+    log(`[Batch Collector] Starting parallel collection for ${inputs.length} documentation sites (${siteConcurrency} sites in parallel)...\n`);
+
     const tasks = inputs.map((item) =>
-      limit(async () => {
+      siteLimit(async () => {
         const inputObj: DocCrawlConfigInput =
           typeof item === 'string' ? { ...commonConfig, seedUrl: item } : { ...commonConfig, ...item };
 
         try {
           const dataset = await this.collect(inputObj, log);
-          datasets.push(dataset);
+          // Only retain metadata summary in array to keep memory flat
+          datasets.push({
+            domain: dataset.domain,
+            seedUrl: dataset.seedUrl,
+            totalPages: dataset.totalPages,
+            collectedAt: dataset.collectedAt,
+            pages: [],
+          });
           completedCount++;
-          log(`\n✅ [Batch Progress] Completed (${completedCount}/${inputs.length}): ${dataset.domain}\n`);
+          log(`\n✅ [Batch Progress] Completed (${completedCount}/${inputs.length}): ${dataset.domain} (${dataset.totalPages} pages)\n`);
         } catch (err) {
           completedCount++;
           log(`\n❌ [Batch Error] Failed to collect site "${typeof item === 'string' ? item : item.seedUrl}": ${err instanceof Error ? err.message : String(err)}\n`);

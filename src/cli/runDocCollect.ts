@@ -16,10 +16,12 @@ async function main() {
     const parsed = JSON.parse(content);
 
     const sites: string[] = Array.isArray(parsed.sites) ? parsed.sites : Array.isArray(parsed) ? parsed : ['https://expressjs.com'];
-    const maxPages = parsed.maxPages ?? 100;
-    const maxDepth = parsed.maxDepth ?? 5;
+    const maxPages = parsed.maxPages ?? 500;
+    const maxDepth = parsed.maxDepth ?? 6;
     const isFresh = parsed.fresh ?? false;
     const requestDelayMs = parsed.requestDelayMs ?? 50;
+    const concurrency = parsed.concurrency ?? 16;
+    const siteConcurrency = parsed.siteConcurrency ?? 6;
 
     await collector.collectBatch(
       sites,
@@ -28,6 +30,8 @@ async function main() {
         maxDepth,
         fresh: isFresh,
         requestDelayMs,
+        concurrency,
+        siteConcurrency,
       },
       (msg) => console.log(msg)
     );
