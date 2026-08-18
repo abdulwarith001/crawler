@@ -1,3 +1,4 @@
+import '../../../utils/polyfill.js';
 import { createRequire } from 'node:module';
 import type { BookChapter } from '../../../plugins/books/types/index.js';
 import type { ParsedBookContent } from './textParser.js';
