@@ -1,3 +1,4 @@
+import '../../utils/polyfill.js';
 import { parentPort } from 'node:worker_threads';
 import * as cheerio from 'cheerio';
 import { ExtractedWikiDataset } from './types/index.js';

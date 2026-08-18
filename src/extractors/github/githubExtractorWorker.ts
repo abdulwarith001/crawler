@@ -1,3 +1,4 @@
+import '../../utils/polyfill.js';
 import { parentPort } from 'node:worker_threads';
 import { LanguageDetector } from './classification/languageDetector.js';
 import { FileTypeClassifier } from './classification/fileTypeClassifier.js';

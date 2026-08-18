@@ -1,3 +1,4 @@
+import '../../../utils/polyfill.js';
 import { register } from 'node:module';
 import { workerData } from 'node:worker_threads';
 

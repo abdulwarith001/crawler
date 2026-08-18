@@ -1,3 +1,4 @@
+import '../../utils/polyfill.js';
 import { parentPort } from 'node:worker_threads';
 import { CodeExtractor } from './classification/codeExtractor.js';
 import { QAClassifier } from './classification/qaClassifier.js';

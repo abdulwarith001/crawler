@@ -1,3 +1,4 @@
+import '../../utils/polyfill.js';
 import { parentPort } from 'node:worker_threads';
 import * as cheerio from 'cheerio';
 import { DocPage, ExtractedDocDataset } from './types/index.js';

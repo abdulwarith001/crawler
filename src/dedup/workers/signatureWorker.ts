@@ -1,3 +1,4 @@
+import '../../utils/polyfill.js';
 import { parentPort } from 'node:worker_threads';
 import crypto from 'node:crypto';
 
