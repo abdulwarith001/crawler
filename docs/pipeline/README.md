@@ -31,6 +31,7 @@ This directory contains detailed technical documentation for each stage of the a
 | **Stage 5** | [DEDUPLICATION_ENGINE.md](DEDUPLICATION_ENGINE.md) | MinHash & SimHash near-duplicate document removal across sources. |
 | **Stage 6** | [CORPUS_BUILDER.md](CORPUS_BUILDER.md) | Merging deduplicated data into official immutable release bundle (`corpus.jsonl`). |
 | **Stage 7** | [DATASET_SPLITTER.md](DATASET_SPLITTER.md) | Deterministic train / val / test splitting (`train.jsonl`, `val.jsonl`, `test.jsonl`). |
+| **Stage 8** | [BACKUP.md](BACKUP.md) & [PARQUET_EXPORT.md](PARQUET_EXPORT.md) | Multipart Hugging Face backup, secret filtering, checkpoint restore & ZSTD Parquet release. |
 
 ---
 

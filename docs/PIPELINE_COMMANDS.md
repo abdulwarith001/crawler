@@ -183,6 +183,24 @@ python3 backup/backup.py --repo dummy --list
 nohup python3 backup/auto_backup.py --repo your-username/crawler-backup --interval 30 --private > /tmp/autobackup.log 2>&1 &
 ```
 
+---
+
+## 📦 High-Performance Sharded Parquet Publishing (Single-Commit)
+
+Converts training JSONL files into compressed, sharded Parquet files (`train-00001.parquet`) with **ZSTD compression** (~75% smaller footprint) and publishes directly to Hugging Face in a **single fast Git commit**.
+
+### 1. Export master corpus to Parquet:
+```bash
+python3 backup/export_parquet.py
+```
+
+### 2. Export & publish directly to Hugging Face:
+```bash
+python3 backup/export_parquet.py --upload --repo your-username/v2-crawler-parquet --private
+```
+
+Detailed reference: [docs/pipeline/PARQUET_EXPORT.md](file:///Users/engmare/personal-projects/crawler/docs/pipeline/PARQUET_EXPORT.md)
+
 ### Backup configuration
 
 Edit `backup/backup_config.json` to toggle stages on/off:
