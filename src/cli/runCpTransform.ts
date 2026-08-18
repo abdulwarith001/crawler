@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { CpTransformer } from '../transformers/cp/cpTransformer.js';
 
 async function main() {

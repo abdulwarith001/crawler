@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { CorpusBuilder } from '../corpus/corpusBuilder.js';
 
 async function main() {

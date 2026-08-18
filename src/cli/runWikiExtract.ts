@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { WikiExtractor } from '../extractors/wikipedia/wikiExtractor.js';
 
 async function main() {

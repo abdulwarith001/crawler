@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { DatasetSplitter } from '../splitter/datasetSplitter.js';
 import { SplitterConfigInput } from '../splitter/config/splitterConfig.js';
 

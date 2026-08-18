@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { RedditTransformer } from '../transformers/reddit/redditTransformer.js';
 
 async function main() {

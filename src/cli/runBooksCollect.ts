@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { BooksCollector } from '../plugins/books/booksCollector.js';
 
 async function main() {

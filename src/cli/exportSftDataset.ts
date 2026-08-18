@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { SFTExporter } from '../sft/exporter.js';

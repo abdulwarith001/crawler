@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { CpCollector } from '../plugins/cp/cpCollector.js';
 
 async function main() {

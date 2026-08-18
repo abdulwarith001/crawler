@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { BookExtractor } from '../extractors/books/bookExtractor.js';
 
 async function main() {

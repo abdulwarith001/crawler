@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import * as fs from 'node:fs/promises';
 import { DiscoveryEngine } from '../discovery/books/discoveryEngine.js';
 import { DiscoveryConfigSchema, type DiscoveryConfig } from '../discovery/books/types.js';

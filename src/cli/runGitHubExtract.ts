@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { GitHubExtractor } from '../extractors/github/githubExtractor.js';
 
 async function main() {

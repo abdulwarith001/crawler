@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { DevDocsCollector } from '../plugins/devdocs/devdocsCollector.js';
 
 async function main() {

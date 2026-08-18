@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import fs from 'fs/promises';
 import path from 'path';
 import { GitHubDiscoveryConfigSchema, GitHubDiscoveryConfig } from '../plugins/github/discovery/types/index.js';

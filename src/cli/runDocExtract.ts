@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { DocExtractor } from '../extractors/documentation/docExtractor.js';
 
 async function main() {

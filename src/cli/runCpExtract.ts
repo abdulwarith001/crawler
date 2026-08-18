@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { CpExtractor } from '../extractors/cp/cpExtractor.js';
 
 async function main() {

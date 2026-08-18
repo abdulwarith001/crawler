@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { GitHubTransformer } from '../transformers/github/githubTransformer.js';
 
 async function main() {

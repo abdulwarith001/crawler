@@ -188,7 +188,19 @@ export class CorpusBuilder {
       totalDocumentsConverted++;
       totalChars += doc.text.length;
       currentEstimatedTokens += docTokens;
-      const docWordCount = doc.text.split(/\s+/).filter(Boolean).length;
+      
+      // Fast zero-allocation word count
+      let docWordCount = 0;
+      let inWord = false;
+      const textLen = doc.text.length;
+      for (let i = 0; i < textLen; i++) {
+        if (doc.text.charCodeAt(i) <= 32) {
+          inWord = false;
+        } else if (!inWord) {
+          inWord = true;
+          docWordCount++;
+        }
+      }
       totalWords += docWordCount;
 
       sourceCounts[resolvedSrcKey] = (sourceCounts[resolvedSrcKey] || 0) + 1;

@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { RedditExtractor } from '../extractors/reddit/redditExtractor.js';
 
 async function main() {

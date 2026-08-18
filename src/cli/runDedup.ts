@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { DedupOrchestrator } from '../dedup/dedupOrchestrator.js';
 
 async function main() {

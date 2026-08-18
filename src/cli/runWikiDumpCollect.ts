@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { WikipediaDumpCollector } from '../plugins/wikipedia_dump/wikipediaDumpCollector.js';
 
 async function main() {

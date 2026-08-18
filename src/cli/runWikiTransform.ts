@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { WikiTransformer } from '../transformers/wikipedia/wikiTransformer.js';
 
 async function main() {

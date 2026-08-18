@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { DocTransformer } from '../transformers/documentation/docTransformer.js';
 
 async function main() {

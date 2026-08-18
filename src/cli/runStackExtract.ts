@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { StackExtractor } from '../extractors/stackoverflow/stackExtractor.js';
 
 async function main() {

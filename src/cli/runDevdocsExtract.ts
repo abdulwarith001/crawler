@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { DevDocsExtractor } from '../extractors/devdocs/devdocsExtractor.js';
 
 async function main() {

@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { StackTransformer } from '../transformers/stackoverflow/stackTransformer.js';
 
 async function main() {

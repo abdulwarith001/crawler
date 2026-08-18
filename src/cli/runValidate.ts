@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import { Validator } from '../validator/validator.js';
 
 async function main() {

@@ -1,3 +1,4 @@
+import '../utils/polyfill.js';
 import fs from 'fs/promises';
 import { RedditCollector } from '../plugins/reddit/collector/redditCollector.js';
 import { RedditConfigSchema } from '../plugins/reddit/types/index.js';
