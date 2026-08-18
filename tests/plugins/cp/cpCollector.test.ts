@@ -10,7 +10,7 @@ describe('CpCollector Subsystem', () => {
     expect(config.sources).toContain('cses');
     expect(config.sources).toContain('cp-algorithms');
     expect(config.sources).toContain('project-euler');
-    expect(config.targetTokens).toBe(200000000);
+    expect(config.targetTokens).toBe(250000000);
     expect(config.concurrency).toBe(8);
   });
 
