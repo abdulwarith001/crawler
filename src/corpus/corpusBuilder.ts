@@ -113,14 +113,108 @@ export class CorpusBuilder {
 
     let totalChars = 0;
     let totalWords = 0;
+    let currentEstimatedTokens = 0;
     const sourceCounts: Record<string, number> = {};
     const sourceChars: Record<string, number> = {};
     const sourceWords: Record<string, number> = {};
+    const sourceTokens: Record<string, number> = {};
+    const githubLangCounts: Record<string, number> = {};
+    const githubLangTokens: Record<string, number> = {};
     const licenseCounts: Record<string, number> = {};
     const hash = crypto.createHash('sha256');
 
     let buffer: CorpusDocument[] = [];
     const batchSize = 500;
+
+    const maxTotalTokens = this.config.maxTotalTokens;
+    const sourceBudgets = this.config.sourceBudgets;
+    const githubLanguageBudgets = this.config.githubLanguageBudgets;
+
+    if (maxTotalTokens) {
+      log(`🎯 Target Token Budget: ${(maxTotalTokens / 1_000_000).toLocaleString()} Million tokens (${maxTotalTokens.toLocaleString()})`);
+    }
+
+    const processDoc = async (doc: CorpusDocument): Promise<boolean> => {
+      const docTokens = Math.ceil(doc.text.length / 4);
+      const src = doc.source || 'unknown';
+
+      // 1. Check Global Token Ceiling
+      if (maxTotalTokens && currentEstimatedTokens + docTokens > maxTotalTokens) {
+        log(`\n🛑 Reached global target token budget of ${(maxTotalTokens / 1_000_000).toLocaleString()}M tokens. Finalizing corpus...`);
+        return false;
+      }
+
+      // 2. Check Per-Source Token Budget
+      let resolvedSrcKey = src;
+      if (sourceBudgets) {
+        const lowerSrc = src.toLowerCase();
+        for (const k of Object.keys(sourceBudgets)) {
+          if (k.toLowerCase() === lowerSrc) {
+            resolvedSrcKey = k;
+            break;
+          }
+        }
+        if (sourceBudgets[resolvedSrcKey]) {
+          const currentSrcTokens = sourceTokens[resolvedSrcKey] || 0;
+          if (currentSrcTokens + docTokens > sourceBudgets[resolvedSrcKey]) {
+            return true; // Skip this doc, continue scanning other sources
+          }
+        }
+      }
+
+      // 3. Check GitHub Language Budget
+      let resolvedLangKey = 'Unknown';
+      if (src.toLowerCase() === 'github' && githubLanguageBudgets) {
+        const rawLang = String(doc.language || (doc.metadata && (doc.metadata.language || doc.metadata.lang)) || 'Unknown');
+        resolvedLangKey = rawLang;
+        const lowerLang = rawLang.toLowerCase().replace(/[^a-z0-9+#]/g, '');
+
+        for (const k of Object.keys(githubLanguageBudgets)) {
+          const normalizedK = k.toLowerCase().replace(/[^a-z0-9+#]/g, '');
+          if (normalizedK === lowerLang || (lowerLang === 'c#' && normalizedK === 'csharp') || (lowerLang === 'csharp' && normalizedK === 'c#')) {
+            resolvedLangKey = k;
+            break;
+          }
+        }
+
+        if (githubLanguageBudgets[resolvedLangKey]) {
+          const currentLangTokens = githubLangTokens[resolvedLangKey] || 0;
+          if (currentLangTokens + docTokens > githubLanguageBudgets[resolvedLangKey]) {
+            return true; // Skip this doc, continue scanning other languages
+          }
+        }
+      }
+
+      totalDocumentsConverted++;
+      totalChars += doc.text.length;
+      currentEstimatedTokens += docTokens;
+      const docWordCount = doc.text.split(/\s+/).filter(Boolean).length;
+      totalWords += docWordCount;
+
+      sourceCounts[resolvedSrcKey] = (sourceCounts[resolvedSrcKey] || 0) + 1;
+      sourceChars[resolvedSrcKey] = (sourceChars[resolvedSrcKey] || 0) + doc.text.length;
+      sourceWords[resolvedSrcKey] = (sourceWords[resolvedSrcKey] || 0) + docWordCount;
+      sourceTokens[resolvedSrcKey] = (sourceTokens[resolvedSrcKey] || 0) + docTokens;
+      perPluginCount[resolvedSrcKey] = (perPluginCount[resolvedSrcKey] || 0) + 1;
+
+      if (src.toLowerCase() === 'github') {
+        githubLangCounts[resolvedLangKey] = (githubLangCounts[resolvedLangKey] || 0) + 1;
+        githubLangTokens[resolvedLangKey] = (githubLangTokens[resolvedLangKey] || 0) + docTokens;
+      }
+
+      const lic = String((doc.metadata && (doc.metadata.license || doc.metadata.licenseType)) || 'unknown');
+      licenseCounts[lic] = (licenseCounts[lic] || 0) + 1;
+
+      hash.update(JSON.stringify(doc) + '\n');
+      buffer.push(doc);
+
+      if (buffer.length >= batchSize) {
+        await this.writer.writeDocuments(buffer, outputPath);
+        buffer = [];
+      }
+
+      return true;
+    };
 
     // Check if input is single JSONL file (deduplicated.jsonl) or directory of files
     let isDirectory = false;
@@ -133,7 +227,7 @@ export class CorpusBuilder {
 
     if (isDirectory) {
       const datasetFiles = await this.pipeline.discover(inputPath);
-      for (const datasetFile of datasetFiles) {
+      outerLoop: for (const datasetFile of datasetFiles) {
         log(`\nLoading ${datasetFile.filename}...`);
         for await (const rawRecord of this.pipeline.stream(datasetFile.filePath)) {
           totalRecordsRead++;
@@ -142,25 +236,9 @@ export class CorpusBuilder {
 
           if (batchResult.documents.length > 0) {
             for (const doc of batchResult.documents) {
-              totalDocumentsConverted++;
-              totalChars += doc.text.length;
-              totalWords += doc.text.split(/\s+/).filter(Boolean).length;
-
-              const src = doc.source || 'unknown';
-              const docWordCount = doc.text.split(/\s+/).filter(Boolean).length;
-              sourceCounts[src] = (sourceCounts[src] || 0) + 1;
-              sourceChars[src] = (sourceChars[src] || 0) + doc.text.length;
-              sourceWords[src] = (sourceWords[src] || 0) + docWordCount;
-
-              const lic = String((doc.metadata && (doc.metadata.license || doc.metadata.licenseType)) || 'unknown');
-              licenseCounts[lic] = (licenseCounts[lic] || 0) + 1;
-
-              hash.update(JSON.stringify(doc) + '\n');
-              buffer.push(doc);
-
-              if (buffer.length >= batchSize) {
-                await this.writer.writeDocuments(buffer, outputPath);
-                buffer = [];
+              const shouldContinue = await processDoc(doc);
+              if (!shouldContinue) {
+                break outerLoop;
               }
             }
           }
@@ -170,26 +248,9 @@ export class CorpusBuilder {
       // Input is deduplicated.jsonl or single pre-formatted JSONL file
       for await (const doc of this.pipeline.stream(inputPath)) {
         totalRecordsRead++;
-        totalDocumentsConverted++;
-        totalChars += doc.text.length;
-        totalWords += doc.text.split(/\s+/).filter(Boolean).length;
-
-        const src = doc.source || 'unknown';
-        const docWordCount = doc.text.split(/\s+/).filter(Boolean).length;
-        sourceCounts[src] = (sourceCounts[src] || 0) + 1;
-        sourceChars[src] = (sourceChars[src] || 0) + doc.text.length;
-        sourceWords[src] = (sourceWords[src] || 0) + docWordCount;
-        perPluginCount[src] = (perPluginCount[src] || 0) + 1;
-
-        const lic = String((doc.metadata && (doc.metadata.license || doc.metadata.licenseType)) || 'unknown');
-        licenseCounts[lic] = (licenseCounts[lic] || 0) + 1;
-
-        hash.update(JSON.stringify(doc) + '\n');
-        buffer.push(doc);
-
-        if (buffer.length >= batchSize) {
-          await this.writer.writeDocuments(buffer, outputPath);
-          buffer = [];
+        const shouldContinue = await processDoc(doc);
+        if (!shouldContinue) {
+          break;
         }
       }
     }
@@ -202,7 +263,7 @@ export class CorpusBuilder {
 
     const sha256Hex = hash.digest('hex');
     const outputDir = path.dirname(outputPath);
-    const totalEstimatedTokens = Math.ceil(totalChars / 4);
+    const totalEstimatedTokens = currentEstimatedTokens;
 
     // Emit official release metadata bundle
     await this.writer.writeManifest(
@@ -231,14 +292,15 @@ export class CorpusBuilder {
       outputDir
     );
 
-    const sourcesBreakdown: Record<string, { count: number; percentage: number; characters: number; words: number; characterPercentage: number; wordPercentage: number }> = {};
+    const sourcesBreakdown: Record<string, { count: number; percentage: number; characters: number; words: number; estimatedTokens: number; characterPercentage: number; wordPercentage: number }> = {};
     for (const [srcName, cnt] of Object.entries(sourceCounts)) {
       const pct = totalDocumentsConverted > 0 ? Math.round((cnt / totalDocumentsConverted) * 10000) / 100 : 0;
       const chars = sourceChars[srcName] || 0;
       const words = sourceWords[srcName] || 0;
+      const tokens = sourceTokens[srcName] || 0;
       const charPct = totalChars > 0 ? Math.round((chars / totalChars) * 10000) / 100 : 0;
       const wordPct = totalWords > 0 ? Math.round((words / totalWords) * 10000) / 100 : 0;
-      sourcesBreakdown[srcName] = { count: cnt, percentage: pct, characters: chars, words: words, characterPercentage: charPct, wordPercentage: wordPct };
+      sourcesBreakdown[srcName] = { count: cnt, percentage: pct, characters: chars, words: words, estimatedTokens: tokens, characterPercentage: charPct, wordPercentage: wordPct };
     }
     await this.writer.writeSourceBreakdown({ sources: sourcesBreakdown }, outputDir);
     await this.writer.writeLicenseReport({ licenses: licenseCounts }, outputDir);

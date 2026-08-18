@@ -103,43 +103,80 @@ def resolve_backup_paths(config: Dict[str, Any], only: Optional[List[str]] = Non
     return sorted(list(set(resolved_paths)))
 
 
-def collect_files_and_manifest(paths: List[str], root_dir: str = ".") -> Tuple[List[str], Dict[str, Any]]:
+def load_dotenv_fallback():
+    """Auto-load .env file if present and not already in environment."""
+    env_path = os.path.join(os.getcwd(), ".env")
+    if os.path.exists(env_path):
+        try:
+            with open(env_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if line and not line.startswith("#") and "=" in line:
+                        k, v = line.split("=", 1)
+                        k = k.strip()
+                        v = v.strip().strip("'\"")
+                        if k not in os.environ:
+                            os.environ[k] = v
+        except Exception:
+            pass
+
+
+def collect_files_and_manifest(
+    paths: List[str],
+    root_dir: str = ".",
+    compute_hashes: bool = True
+) -> Tuple[List[str], Dict[str, Any]]:
     """
-    Traverse resolved paths, apply secret filtering, compute SHA-256 checksums,
+    Traverse resolved paths, apply secret filtering, compute SHA-256 checksums with live progress,
     and build backup_manifest.json metadata.
     """
-    files_to_backup: List[str] = []
-    file_manifests: List[Dict[str, Any]] = []
-    total_bytes = 0
+    print(f"[Discovery] 🔍 Scanning resolved paths for candidate backup files...")
+    all_file_paths: List[str] = []
 
     for path in paths:
         if os.path.isfile(path):
             if not is_secret_file(path):
-                rel_path = os.path.relpath(path, root_dir)
-                size = os.path.getsize(path)
-                sha = compute_file_sha256(path)
-                files_to_backup.append(rel_path)
-                file_manifests.append({
-                    "path": rel_path,
-                    "size": size,
-                    "sha256": sha,
-                })
-                total_bytes += size
+                all_file_paths.append(path)
         elif os.path.isdir(path):
             for root, _, filenames in os.walk(path):
                 for fname in filenames:
                     full_path = os.path.join(root, fname)
                     if not is_secret_file(full_path):
-                        rel_path = os.path.relpath(full_path, root_dir)
-                        size = os.path.getsize(full_path)
-                        sha = compute_file_sha256(full_path)
-                        files_to_backup.append(rel_path)
-                        file_manifests.append({
-                            "path": rel_path,
-                            "size": size,
-                            "sha256": sha,
-                        })
-                        total_bytes += size
+                        all_file_paths.append(full_path)
+
+    total_candidates = len(all_file_paths)
+    print(f"[Discovery] 📦 Found {total_candidates:,} files to process for backup.")
+
+    files_to_backup: List[str] = []
+    file_manifests: List[Dict[str, Any]] = []
+    total_bytes = 0
+
+    for idx, full_path in enumerate(all_file_paths, start=1):
+        rel_path = os.path.relpath(full_path, root_dir)
+        try:
+            size = os.path.getsize(full_path)
+        except Exception:
+            continue
+
+        sha = ""
+        if compute_hashes:
+            sha = compute_file_sha256(full_path)
+
+        files_to_backup.append(rel_path)
+        file_manifests.append({
+            "path": rel_path,
+            "size": size,
+            "sha256": sha,
+        })
+        total_bytes += size
+
+        if idx % 250 == 0 or idx == total_candidates:
+            pct = (idx / total_candidates) * 100
+            mb_so_far = total_bytes / (1024 * 1024)
+            print(f"  [Checksum Progress] Processed {idx:,}/{total_candidates:,} files ({pct:.1f}%) | {mb_so_far:.1f} MB...", end="\r", flush=True)
+
+    if total_candidates > 0:
+        print() # newline
 
     # Dedup manifests by relative path
     unique_manifests = {}
@@ -295,11 +332,13 @@ def upload_to_huggingface(
 
 
 def main(args_list: Optional[List[str]] = None) -> int:
+    load_dotenv_fallback()
     parser = argparse.ArgumentParser(description="Master Hugging Face Backup Utility")
     parser.add_argument("--repo", "-r", type=str, default=None, help="Hugging Face Dataset repo ID (e.g. username/crawler-backup)")
     parser.add_argument("--only", nargs="+", default=None, help="Backup specific stage names")
     parser.add_argument("--private", action="store_true", default=False, help="Set repository to private")
     parser.add_argument("--public", action="store_true", default=False, help="Explicitly set repository to public")
+    parser.add_argument("--fast", "--no-checksum", action="store_true", help="Skip local SHA-256 calculation for instant upload")
     parser.add_argument("--dry-run", action="store_true", help="Perform checksum generation without uploading")
     parser.add_argument("--output-manifest", type=str, default="backup_manifest.json", help="Path to output backup_manifest.json")
     parser.add_argument("--max-retries", type=int, default=5, help="Max retries with exponential backoff on slow networks")
@@ -314,7 +353,8 @@ def main(args_list: Optional[List[str]] = None) -> int:
     print("=" * 70)
     print(f"Resolved Paths : {paths}")
 
-    files, manifest = collect_files_and_manifest(paths)
+    compute_hashes = not args.fast
+    files, manifest = collect_files_and_manifest(paths, compute_hashes=compute_hashes)
     print(f"Total Files    : {manifest['total_files']:,}")
     print(f"Total Size     : {manifest['total_bytes'] / (1024*1024):.2f} MB")
     print(f"Git Commit     : {manifest['git_commit']}")

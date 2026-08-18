@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { CorpusConfig, CorpusConfigInput, CorpusConfigSchema } from './corpusConfig.js';
 
 export class InvalidCorpusConfigError extends Error {
@@ -13,7 +15,19 @@ export class InvalidCorpusConfigError extends Error {
  */
 export class CorpusConfigLoader {
   public load(input?: CorpusConfigInput): CorpusConfig {
-    const parseResult = CorpusConfigSchema.safeParse(input || {});
+    let fileConfig: any = {};
+    try {
+      const diskPath = path.resolve('config/corpus.json');
+      if (fs.existsSync(diskPath)) {
+        const raw = fs.readFileSync(diskPath, 'utf-8');
+        fileConfig = JSON.parse(raw);
+      }
+    } catch {
+      // ignore
+    }
+
+    const merged = { ...fileConfig, ...(input || {}) };
+    const parseResult = CorpusConfigSchema.safeParse(merged);
 
     if (!parseResult.success) {
       const issue = parseResult.error.issues[0]?.message || 'Configuration validation failed';

@@ -9,7 +9,10 @@ export const CorpusConfigSchema = z.object({
   outputCorpusPath: z.string().default('output/corpus/corpus.jsonl'),
   skipInvalidRecords: z.boolean().default(true),
   overwrite: z.boolean().default(true),
+  maxTotalTokens: z.number().int().positive().optional(),
+  sourceBudgets: z.record(z.string(), z.number().int().positive()).optional(),
+  githubLanguageBudgets: z.record(z.string(), z.number().int().positive()).optional(),
 });
 
 export type CorpusConfig = z.infer<typeof CorpusConfigSchema>;
-export type CorpusConfigInput = z.input<typeof CorpusConfigSchema>;
+export type CorpusConfigInput = Partial<z.input<typeof CorpusConfigSchema>>;

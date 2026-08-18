@@ -110,7 +110,18 @@ export class GitHubExtractorStorage {
       const files = await fs.readdir(this.outputDir);
       for (const f of files) {
         if (f.endsWith('.json')) {
-          extracted.add(f.replace('.json', '').toLowerCase());
+          const filePath = path.join(this.outputDir, f);
+          try {
+            const stats = await fs.stat(filePath);
+            if (stats.size > 100) {
+              extracted.add(f.replace('.json', '').toLowerCase());
+            } else {
+              // Clean up 0-byte or corrupted files from aborted writes
+              await fs.unlink(filePath).catch(() => {});
+            }
+          } catch {
+            // ignore
+          }
         }
       }
     } catch {}
@@ -129,7 +140,12 @@ export class GitHubExtractorStorage {
     const filePath = path.join(this.outputDir, `${slug}.json`);
 
     await fs.mkdir(this.outputDir, { recursive: true });
-    await fs.writeFile(filePath, JSON.stringify(validated, null, 2), 'utf-8');
+    try {
+      await fs.writeFile(filePath, JSON.stringify(validated), 'utf-8');
+    } catch (err) {
+      await fs.unlink(filePath).catch(() => {});
+      throw err;
+    }
 
     return filePath;
   }
