@@ -1,5 +1,7 @@
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline';
 import { RawDocDataset } from '../types/index.js';
 import { DocCrawlConfig } from '../config/docConfig.js';
 
@@ -28,7 +30,8 @@ export class DocStorage {
     const fileName = `${domainSlug}.json`;
     const filePath = path.join(this.outputDir, fileName);
 
-    await fs.writeFile(filePath, JSON.stringify(dataset, null, 2), 'utf-8');
+    // Minified write to prevent multi-gigabyte string formatting OOM
+    await fs.writeFile(filePath, JSON.stringify(dataset), 'utf-8');
     return filePath;
   }
 
@@ -59,24 +62,30 @@ export class DocStorage {
     const jsonPath = path.join(this.outputDir, `${domainSlug}.json`);
 
     try {
-      const content = await fs.readFile(jsonlPath, 'utf-8');
-      const lines = content.split('\n').filter((l) => l.trim().length > 0);
-      for (const line of lines) {
-        try {
-          const parsed = JSON.parse(line);
-          const u = parsed.url || parsed.link;
-          if (u) urls.add(u.toLowerCase());
-        } catch {}
+      if (fsSync.existsSync(jsonlPath)) {
+        const fileStream = fsSync.createReadStream(jsonlPath, { encoding: 'utf-8' });
+        const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+        for await (const line of rl) {
+          if (line && line.trim()) {
+            try {
+              const parsed = JSON.parse(line);
+              const u = parsed.url || parsed.link;
+              if (u) urls.add(u.toLowerCase());
+            } catch {}
+          }
+        }
       }
     } catch {}
 
     try {
-      const content = await fs.readFile(jsonPath, 'utf-8');
-      const parsed = JSON.parse(content);
-      if (parsed && Array.isArray(parsed.pages)) {
-        for (const p of parsed.pages) {
-          const u = p.url || p.link;
-          if (u) urls.add(u.toLowerCase());
+      if (fsSync.existsSync(jsonPath)) {
+        const content = await fs.readFile(jsonPath, 'utf-8');
+        const parsed = JSON.parse(content);
+        if (parsed && Array.isArray(parsed.pages)) {
+          for (const p of parsed.pages) {
+            const u = p.url || p.link;
+            if (u) urls.add(u.toLowerCase());
+          }
         }
       }
     } catch {}
@@ -85,7 +94,7 @@ export class DocStorage {
   }
 
   /**
-   * Finalizes a streamed dataset into a structured JSON file.
+   * Finalizes a streamed dataset into a structured JSON file without loading all HTML into memory at once.
    */
   public async saveStreamedDataset(
     seedUrl: string,
@@ -95,33 +104,51 @@ export class DocStorage {
   ): Promise<string> {
     const domainSlug = this.getDomainSlug(seedUrl || domain);
     const jsonlPath = path.join(this.outputDir, `${domainSlug}.jsonl`);
+    const jsonPath = path.join(this.outputDir, `${domainSlug}.json`);
 
-    let allPages = pages;
-    try {
-      const content = await fs.readFile(jsonlPath, 'utf-8');
-      const jsonlPages = content
-        .split('\n')
-        .filter((line) => line.trim().length > 0)
-        .map((line) => JSON.parse(line));
-      allPages = jsonlPages;
-    } catch {
-      // Fallback to in-memory pages if .jsonl doesn't exist
+    await fs.mkdir(this.outputDir, { recursive: true });
+
+    // Stream directly from jsonl into final json format using a write stream
+    if (fsSync.existsSync(jsonlPath)) {
+      const writeStream = fsSync.createWriteStream(jsonPath, { flags: 'w', encoding: 'utf-8' });
+      writeStream.write(`{"domain":${JSON.stringify(domain)},"seedUrl":${JSON.stringify(seedUrl)},"crawlDepth":${crawlDepth},"collectedAt":${JSON.stringify(new Date().toISOString())},"pages":[\n`);
+
+      const fileStream = fsSync.createReadStream(jsonlPath, { encoding: 'utf-8' });
+      const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+
+      let isFirst = true;
+      let pageCount = 0;
+
+      for await (const line of rl) {
+        if (line && line.trim()) {
+          if (!isFirst) {
+            writeStream.write(',\n');
+          }
+          writeStream.write(line.trim());
+          isFirst = false;
+          pageCount++;
+        }
+      }
+
+      writeStream.write(`\n],"totalPages":${pageCount}}`);
+      writeStream.end();
+
+      try {
+        await fs.unlink(jsonlPath);
+      } catch {}
+
+      return jsonPath;
     }
 
+    // Fallback for direct in-memory pages
     const dataset: RawDocDataset = {
       domain,
       seedUrl,
-      totalPages: allPages.length,
+      totalPages: pages.length,
       collectedAt: new Date().toISOString(),
-      pages: allPages,
+      pages,
     };
-
-    const targetPath = await this.saveDataset(dataset);
-    try {
-      await fs.unlink(jsonlPath);
-    } catch {}
-
-    return targetPath;
+    return await this.saveDataset(dataset);
   }
 
   /**

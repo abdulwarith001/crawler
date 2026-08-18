@@ -78,7 +78,7 @@ export class DocumentationCollector {
       }
     }
 
-    // Pre-populate visited set with URLs already saved on disk to prevent any duplicate fetching
+    // Pre-populate visited set with URLs already saved on disk to prevent duplicate fetching
     if (!config.fresh) {
       const existingUrls = await storage.loadExistingUrls(domainSlug);
       if (existingUrls.length > 0) {
@@ -90,11 +90,12 @@ export class DocumentationCollector {
     }
 
     const collectedPages: RawDocPage[] = [];
+    let totalCollectedPages = 0;
     const workerLimit = pLimit(config.concurrency);
     let consecutiveErrors = 0;
 
     try {
-      while (queue.size() > 0 && collectedPages.length < config.maxPages) {
+      while (queue.size() > 0 && totalCollectedPages < config.maxPages) {
         // Bail out if too many consecutive fetch errors for this domain
         if (consecutiveErrors >= config.maxErrorsPerDomain) {
           log(`\n⛔ [Max Errors Reached] ${consecutiveErrors} consecutive fetch failures for "${domainSlug}". Skipping remaining pages and moving on.\n`);
@@ -106,7 +107,7 @@ export class DocumentationCollector {
         while (
           queue.size() > 0 &&
           batchItems.length < config.concurrency &&
-          collectedPages.length + batchItems.length < config.maxPages
+          totalCollectedPages + batchItems.length < config.maxPages
         ) {
           const item = queue.dequeue();
           if (item && !queue.isVisited(item.url)) {
@@ -126,8 +127,9 @@ export class DocumentationCollector {
             if (page) {
               batchPages.push(page);
               collectedPages.push(page);
+              totalCollectedPages++;
               log(
-                `  [Page ${collectedPages.length}/${config.maxPages} | Depth ${item.depth}] ${item.url} (Queued: ${queue.size()})`
+                `  [Page ${totalCollectedPages}/${config.maxPages} | Depth ${item.depth}] ${item.url} (Queued: ${queue.size()})`
               );
 
               // Discover and filter internal child links
@@ -156,15 +158,15 @@ export class DocumentationCollector {
           consecutiveErrors += batchErrors;
         }
 
-        // Stream batch pages to disk immediately
+        // Stream batch pages to disk immediately to free memory
         if (batchPages.length > 0) {
           await storage.appendPages(domainSlug, batchPages);
         }
 
         // Periodically save checkpoint
-        if (collectedPages.length > 0 && collectedPages.length % 100 === 0) {
+        if (totalCollectedPages > 0 && totalCollectedPages % 100 === 0) {
           await queue.saveCheckpoint(domainSlug);
-          log(`  💾 [Checkpoint Saved] ${collectedPages.length} pages persisted to cache.`);
+          log(`  💾 [Checkpoint Saved] ${totalCollectedPages} pages persisted to cache.`);
         }
 
         // Respect rate-limiting request delay between batch runs
@@ -190,14 +192,14 @@ export class DocumentationCollector {
     const dataset: RawDocDataset = {
       domain: domainSlug,
       seedUrl: config.seedUrl,
-      totalPages: collectedPages.length,
+      totalPages: totalCollectedPages,
       collectedAt: new Date().toISOString(),
       pages: collectedPages,
     };
 
     const filterStats = filter.getStats();
 
-    log(`Visited:\n${collectedPages.length} pages\n`);
+    log(`Visited:\n${totalCollectedPages} pages\n`);
     log(`Queued:\n${queue.size()} pages\n`);
     log(`Skipped:\n${filterStats.skippedCount} pages\n`);
     log(`Saved:\n${savedFilePath}`);
