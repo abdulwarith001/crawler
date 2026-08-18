@@ -1,8 +1,8 @@
 {
   "dumpUrl": "https://dumps.wikimedia.org/enwiki/latest/enwiki-latest-pages-articles.xml.bz2",
   "localDumpPath": "",
-  "targetTokens": 100000000,
-  "maxArticles": 100000,
+  "targetTokens": 700000000,
+  "maxArticles": 750000,
   "shardSize": 10000,
   "minCharLength": 400,
   "filterStemOnly": true,
