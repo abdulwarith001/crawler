@@ -133,10 +133,21 @@ export class DocStorage {
       writeStream.write(`\n],"totalPages":${pageCount}}`);
       writeStream.end();
 
+      // Wait for writeStream to finish writing and close file descriptor
+      await new Promise<void>((resolve, reject) => {
+        writeStream.on('finish', () => resolve());
+        writeStream.on('error', (err) => reject(err));
+      });
+
       try {
         await fs.unlink(jsonlPath);
       } catch {}
 
+      return jsonPath;
+    }
+
+    // If no new pages were collected and JSON already exists, preserve existing dataset!
+    if (fsSync.existsSync(jsonPath) && pages.length === 0) {
       return jsonPath;
     }
 
