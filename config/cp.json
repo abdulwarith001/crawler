@@ -1,7 +1,109 @@
 {
-  "targetTokens": 50000000,
+  "targetTokens": 200000000,
   "sources": ["cses", "cp-algorithms", "project-euler", "github-algorithms"],
   "repositories": [
+    {
+      "owner": "OI-wiki",
+      "repo": "OI-wiki",
+      "branch": "master",
+      "category": "Olympiad in Informatics Theory & Algorithms"
+    },
+    {
+      "owner": "bqi343",
+      "repo": "USACO",
+      "branch": "master",
+      "category": "USACO Algorithmic Training Guide"
+    },
+    {
+      "owner": "doocs",
+      "repo": "leetcode",
+      "branch": "main",
+      "category": "LeetCode Multi-Language Solutions (Java, C++, Python, Go, Rust, TS)"
+    },
+    {
+      "owner": "doocs",
+      "repo": "coding-interview",
+      "branch": "main",
+      "category": "Coding Interview & Sword Offer Algorithmic Solutions"
+    },
+    {
+      "owner": "azl397985856",
+      "repo": "leetcode",
+      "branch": "master",
+      "category": "LeetCode Algorithmic Thinking & Editorials"
+    },
+    {
+      "owner": "wisdompeak",
+      "repo": "LeetCode",
+      "branch": "master",
+      "category": "LeetCode Advanced Problem Analyses"
+    },
+    {
+      "owner": "kamyu104",
+      "repo": "LeetCode-Solutions",
+      "branch": "master",
+      "category": "LeetCode C++ & Python High-Performance Solutions"
+    },
+    {
+      "owner": "SeanPrashad",
+      "repo": "leetcode-patterns",
+      "branch": "main",
+      "category": "Curated LeetCode Algorithmic Patterns"
+    },
+    {
+      "owner": "neetcode-gh",
+      "repo": "leetcode",
+      "branch": "main",
+      "category": "NeetCode 150 & 75 Algorithmic Problem Solutions"
+    },
+    {
+      "owner": "jwasham",
+      "repo": "coding-interview-university",
+      "branch": "main",
+      "category": "Complete Computer Science & Algorithm Study Plan"
+    },
+    {
+      "owner": "careercup",
+      "repo": "ctci-solutions",
+      "branch": "master",
+      "category": "Cracking the Coding Interview Solutions"
+    },
+    {
+      "owner": "Blankj",
+      "repo": "awesome-java-leetcode",
+      "branch": "master",
+      "category": "Java LeetCode Solutions & Analysis"
+    },
+    {
+      "owner": "haoel",
+      "repo": "leetcode",
+      "branch": "master",
+      "category": "C++ LeetCode Problem Solutions"
+    },
+    {
+      "owner": "pezy",
+      "repo": "LeetCode",
+      "branch": "master",
+      "category": "C++ Clean LeetCode Solutions"
+    },
+    {
+      "owner": "fishercoder1534",
+      "repo": "Leetcode",
+      "branch": "master",
+      "category": "Java & Python Complete LeetCode Solutions"
+    },
+    {
+      "owner": "acm-clan",
+      "repo": "algorithm-stone",
+      "branch": "master",
+      "category": "ACM / ICPC Algorithmic Stone Collection"
+    },
+    {
+      "owner": "cp-algorithms",
+      "repo": "cp-algorithms",
+      "branch": "master",
+      "category": "Competitive Programming Algorithms & Data Structures"
+    },
     {
       "owner": "TheAlgorithms",
       "repo": "Python",
@@ -70,81 +172,75 @@
     },
     {
       "owner": "TheAlgorithms",
-      "repo": "Dart",
+      "repo": "TypeScript",
       "branch": "master",
-      "category": "Dart Algorithms"
+      "category": "TypeScript Algorithms"
     },
     {
-      "owner": "neetcode-gh",
-      "repo": "leetcode",
-      "branch": "main",
-      "category": "NeetCode All-Language Solutions"
-    },
-    {
-      "owner": "kamyu104",
-      "repo": "LeetCode-Solutions",
+      "owner": "TheAlgorithms",
+      "repo": "Julia",
       "branch": "master",
-      "category": "LeetCode Multi-Language Solutions"
+      "category": "Julia Algorithms"
     },
     {
-      "owner": "kamyu104",
-      "repo": "LintCode",
+      "owner": "TheAlgorithms",
+      "repo": "PHP",
       "branch": "master",
-      "category": "LintCode Algorithmic Solutions"
+      "category": "PHP Algorithms"
     },
     {
-      "owner": "doocs",
-      "repo": "leetcode",
-      "branch": "main",
-      "category": "LeetCode Solutions & Reasoning"
-    },
-    {
-      "owner": "cheran-senthil",
-      "repo": "PyRival",
+      "owner": "TheAlgorithms",
+      "repo": "Ruby",
       "branch": "master",
-      "category": "Ultra-Fast Olympiad Algorithms"
+      "category": "Ruby Algorithms"
     },
     {
-      "owner": "williamfiset",
-      "repo": "Algorithms",
+      "owner": "TheAlgorithms",
+      "repo": "Lua",
       "branch": "master",
-      "category": "Data Structures & Graph Algorithms"
+      "category": "Lua Algorithms"
     },
     {
-      "owner": "cp-algorithms",
-      "repo": "cp-algorithms",
+      "owner": "TheAlgorithms",
+      "repo": "Haskell",
       "branch": "master",
-      "category": "Algorithm Theory & Proofs"
+      "category": "Haskell Algorithms"
     },
     {
-      "owner": "OpenGenus",
-      "repo": "cosmos",
+      "owner": "TheAlgorithms",
+      "repo": "R",
       "branch": "master",
-      "category": "Cosmos Multi-Language Algorithms"
-    },
-    {
-      "owner": "jwasham",
-      "repo": "coding-interview-university",
-      "branch": "main",
-      "category": "Computer Science & Architecture University"
+      "category": "R Algorithms"
     },
     {
       "owner": "trekhleb",
       "repo": "javascript-algorithms",
       "branch": "master",
-      "category": "Algorithm Explanations & JS"
+      "category": "JavaScript Algorithmic Tutorials & Big-O"
+    },
+    {
+      "owner": "williamfiset",
+      "repo": "Algorithms",
+      "branch": "master",
+      "category": "Java Competitive Data Structures & Graph Algorithms"
+    },
+    {
+      "owner": "keon",
+      "repo": "algorithms",
+      "branch": "master",
+      "category": "Python Data Structures & Algorithms"
     },
     {
       "owner": "halfrost",
       "repo": "LeetCode-Go",
       "branch": "master",
-      "category": "LeetCode Go Solutions"
+      "category": "LeetCode Go Solutions & Editorials"
     },
     {
       "owner": "labuladong",
       "repo": "fucking-algorithm",
       "branch": "master",
-      "category": "Algorithmic Problem Solving Guides"
+      "category": "Algorithmic Problem Solving Guides & DP Frameworks"
     },
     {
       "owner": "youngyangyang04",
@@ -159,7 +255,7 @@
       "category": "Interactive Algorithm Walkthroughs"
     }
   ],
-  "concurrency": 4,
+  "concurrency": 8,
   "requestTimeoutMs": 60000,
   "outputDir": "output/raw/cp",
   "transformedOutputPath": "output/transformed/cp.jsonl"

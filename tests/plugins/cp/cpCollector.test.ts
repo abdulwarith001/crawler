@@ -10,8 +10,8 @@ describe('CpCollector Subsystem', () => {
     expect(config.sources).toContain('cses');
     expect(config.sources).toContain('cp-algorithms');
     expect(config.sources).toContain('project-euler');
-    expect(config.targetTokens).toBe(50000000);
-    expect(config.concurrency).toBe(4);
+    expect(config.targetTokens).toBe(200000000);
+    expect(config.concurrency).toBe(8);
   });
 
   it('should validate valid raw CP problem schema', () => {
