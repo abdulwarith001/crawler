@@ -1,5 +1,5 @@
 {
-  "targetTokens": 200000000,
+  "targetTokens": 250000000,
   "sources": ["cses", "cp-algorithms", "project-euler", "github-algorithms"],
   "repositories": [
     {
