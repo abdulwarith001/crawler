@@ -44,7 +44,7 @@ export class CpDocumentBuilder {
       sections.push('');
     }
 
-    if (problem.solutionEditorial) {
+    if (problem.solutionEditorial && problem.solutionEditorial.trim().length > 0) {
       sections.push(`## Algorithmic Solution & Theory\n${problem.solutionEditorial.trim()}\n`);
     }
 
@@ -56,11 +56,24 @@ export class CpDocumentBuilder {
     }
 
     if (problem.codeSnippets && problem.codeSnippets.length > 0) {
-      sections.push(`## Reference Implementation`);
-      for (const snippet of problem.codeSnippets) {
-        sections.push(`\`\`\`${snippet.language}\n${snippet.code.trim()}\n\`\`\``);
+      const editorialTrimmed = problem.solutionEditorial?.trim() || '';
+      // Filter out code snippets that duplicate the editorial or are just raw markdown text already rendered
+      const validCodeSnippets = problem.codeSnippets.filter((snippet) => {
+        const snippetTrimmed = snippet.code.trim();
+        if (!snippetTrimmed) return false;
+        if (snippetTrimmed === editorialTrimmed) return false;
+        if (editorialTrimmed.length > 50 && editorialTrimmed.includes(snippetTrimmed)) return false;
+        return true;
+      });
+
+      if (validCodeSnippets.length > 0) {
+        sections.push(`## Reference Implementation`);
+        for (const snippet of validCodeSnippets) {
+          const lang = snippet.language.toLowerCase().replace('c++', 'cpp').replace('py', 'python');
+          sections.push(`\`\`\`${lang}\n${snippet.code.trim()}\n\`\`\``);
+        }
+        sections.push('');
       }
-      sections.push('');
     }
 
     const fullMarkdown = sections.join('\n').trim();
