@@ -10,7 +10,10 @@ describe('StackOverflowCollector Master Orchestrator', () => {
 
   it('should orchestrate tag collection and format output logs correctly', async () => {
     const mockClient: IStackClient = {
-      fetchQuestionsByTag: vi.fn().mockImplementation(async (tag: string) => {
+      fetchQuestionsByTag: vi.fn().mockImplementation(async (tag: string, page: number) => {
+        if (page > 1) {
+          return { items: [], has_more: false, quota_remaining: 295, quota_max: 300 };
+        }
         return {
           items: [
             {
@@ -118,6 +121,9 @@ describe('StackOverflowCollector Master Orchestrator', () => {
     const mockClient: IStackClient = {
       fetchQuestionsByTag: vi.fn().mockImplementation(async (tag: string, page: number) => {
         fetchPageCalled++;
+        if (fetchPageCalled > 1) {
+          return { items: [], has_more: false, quota_remaining: 9990, quota_max: 10000 };
+        }
         return {
           items: [
             {

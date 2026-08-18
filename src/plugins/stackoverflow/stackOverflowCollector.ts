@@ -136,8 +136,8 @@ export class StackOverflowCollector {
           }
 
           page++;
-          // If returned items is less than requested page size, we reached the final page for this tag
-          hasMore = response.items.length >= pageSize;
+          // As long as items are returned, continue paginating until maxQuestions is reached or items are exhausted
+          hasMore = response.items.length > 0;
 
           if (pageQuestions.length > 0) {
             log(
