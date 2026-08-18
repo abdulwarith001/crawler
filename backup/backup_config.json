@@ -1,22 +1,22 @@
 {
   "stages": {
     "checkpoints": {
-      "enabled": true,
+      "enabled": false,
       "description": "PyTorch training checkpoints and optimizer states",
       "paths": ["checkpoints"]
     },
     "models": {
-      "enabled": true,
+      "enabled": false,
       "description": "Trained model weights and tokenizer files",
       "paths": ["models"]
     },
     "binary_data": {
-      "enabled": true,
+      "enabled": false,
       "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin)",
       "paths": ["data"]
     },
     "sft_prepared": {
-      "enabled": true,
+      "enabled": false,
       "description": "Standardized Stage 2 SFT dataset files",
       "paths": ["output/sft"]
     },
@@ -26,17 +26,17 @@
       "paths": ["output"]
     },
     "experiments": {
-      "enabled": true,
+      "enabled": false,
       "description": "Experiment configurations, YAML specifications, and historical runs",
       "paths": ["experiments"]
     },
     "evaluations": {
-      "enabled": true,
+      "enabled": false,
       "description": "Automated evaluation benchmarks, diagnostic logs, and side-by-side results",
       "paths": ["evaluations", "evaluation", "evaluation-config"]
     },
     "training_history": {
-      "enabled": true,
+      "enabled": false,
       "description": "Training logs, TensorBoard events, and historical metrics",
       "paths": ["training"]
     },
