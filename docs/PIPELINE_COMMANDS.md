@@ -30,8 +30,11 @@ Crawls APIs, websites, and repositories to gather raw data.
 # Stack Overflow — fetches top-voted Q&A threads per tag
 NODE_OPTIONS="--max-old-space-size=40960" npm run collect:stack
 
-# Wikipedia — BFS crawls from seed articles
+# Wikipedia (Targeted BFS) — BFS crawls from seed articles
 NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki
+
+# Wikipedia (Bulk XML Dump) — streams 100M-500M+ tokens of STEM theory on the fly from Wikimedia CDN
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki:dump
 
 # DevDocs — high-throughput offline documentation archives (React, Python, Rust, Tailwind, etc.)
 NODE_OPTIONS="--max-old-space-size=40960" npm run collect:devdocs

@@ -110,19 +110,42 @@ npm run collect:wiki -- <seeds> [maxPages] [maxDepth] [--fresh]
 
 ### 4.1. ⚡ Wikipedia Bulk Dump Streamer (`collect:wiki:dump`)
 
-Streams and extracts the official Wikimedia XML Dump (`enwiki-latest-pages-articles.xml.bz2`) in real-time RAM chunks without requiring 100 GB of local disk decompression.
+High-throughput, single-pass streaming engine that downloads and decompresses the official Wikimedia XML archive (`enwiki-latest-pages-articles.xml.bz2`) in real-time RAM chunks, filtering for STEM & Computer Science theory with zero 100 GB local disk decompression.
 
+#### Command Usage:
 ```bash
-# Stream and filter STEM & technical Wikipedia articles:
+# Stream and extract STEM & technical Wikipedia articles:
 npm run collect:wiki:dump
 ```
 
-* **Configuration**: [`config/wikipedia_dump.json`](file:///Users/engmare/personal-projects/crawler/config/wikipedia_dump.json).
-* **Key Features**:
-  * **Streaming BZ2 & XML Parser**: Parses `<page>` XML blocks incrementally without memory bloat.
-  * **STEM Category Filter**: Automatically prioritizes Computer Science, Mathematics, Physics, Engineering, Cryptography, and AI while stripping pop culture, sports, and trivia.
-  * **Wikitext-to-Markdown Cleaner**: Converts wikitext headers, strips infoboxes/templates, cleans `<ref>` citations, and injects Line 1 provenance headers (`// wikipedia/Computer_science.md`).
-* **Output Location**: Saved to rolling shards `output/raw/wikipedia_dump/wiki_shard_00001.jsonl`.
+#### Configuration Reference ([`config/wikipedia_dump.json`](file:///Users/engmare/personal-projects/crawler/config/wikipedia_dump.json)):
+```json
+{
+  "dumpUrl": "https://dumps.wikimedia.org/enwiki/latest/enwiki-latest-pages-articles.xml.bz2",
+  "localDumpPath": "",
+  "targetTokens": 100000000,
+  "maxArticles": 100000,
+  "shardSize": 10000,
+  "minCharLength": 400,
+  "filterStemOnly": true,
+  "includeCategories": [
+    "computer", "software", "programming", "algorithm", "data structure",
+    "mathematics", "algebra", "calculus", "geometry", "physics", "quantum",
+    "cryptograph", "network", "operating system", "artificial intelligence",
+    "machine learning", "deep learning", "database", "distributed",
+    "cloud computing", "compiler", "electronics", "information theory", "logic"
+  ],
+  "outputDir": "output/transformed/wikipedia_dump"
+}
+```
+
+#### Key Architecture Features:
+* **Single-Pass Stream Decompression:** Uses `unbzip2-stream` to decompress and parse `<page>` XML blocks incrementally without memory spikes.
+* **Smart Heuristic & Namespace Filtering:** Automatically rejects non-article namespaces (`<ns>0</ns>` only), redirects (`<redirect>`), disambiguation pages, lists, and stubs ($< 400$ chars).
+* **STEM & Technical Category Filter:** Isolates Computer Science, Mathematics, Physics, Engineering, Cryptography, and AI while stripping pop culture, sports, and trivia.
+* **Wikitext-to-Markdown Cleaner:** Converts headers (`== Section ==` $\rightarrow$ `## Section`), strips infoboxes/templates (`{{...}}`), cleans `<ref>` citations, and injects Line 1 provenance headers (`// wikipedia/Computer_science.md`).
+* **Rolling Shard JSONL Writer:** Saves ready-to-train pre-training documents directly to `output/transformed/wikipedia_dump/wiki_shard_00001.jsonl`, etc.
+* **Corpus Bridge:** Directly ingested by `WikipediaAdapter` during `npm run build:corpus`.
 
 ---
 
@@ -153,7 +176,7 @@ npm run collect:books -- --force
 
 ### Parameters & Configuration:
 * **Configuration Files**:
-  - Discovery: [`config/discovery.json`](file:///Users/engmare/personal-projects/crawler/config/discovery.json) (Tags, Providers, Timeout, Concurrency).
+  - Discovery: [`config/book_discovery.json`](file:///Users/engmare/personal-projects/crawler/config/book_discovery.json) (Tags, Providers, Timeout, Concurrency).
   - Books Catalog: [`config/books.json`](file:///Users/engmare/personal-projects/crawler/config/books.json) (Curated URL seeds and local file paths).
 * **Multi-Adapter Support**:
   - **`GutendexAdapter`**: Sub-second Gutenberg JSON API queries for direct `.txt.utf-8` and `.epub`.
@@ -227,6 +250,48 @@ npm run collect:devdocs
   * **Incremental Caching**: Compares manifest `mtime` modification timestamps to skip already-downloaded archives with zero network overhead.
   * **Auto-Retries**: Automatic 3x exponential backoff retries on transient network timeouts.
 * **Output Location**: Saved to `output/raw/devdocs/{slug}.json`.
+
+---
+
+## 9. 🧩 Competitive Programming & Algorithmic Reasoner (`collect:cp`)
+
+High-throughput algorithmic problem ingestion engine designed to harvest **50M+ tokens** of competition problem sets, asymptotic complexity analysis, formal mathematical proofs, and multi-language solutions.
+
+### Command Usage:
+```bash
+# Ingest all configured competitive programming datasets & streaming repositories:
+npm run collect:cp
+```
+
+### Parameters & Configuration ([`config/cp.json`](file:///Users/engmare/personal-projects/crawler/config/cp.json)):
+```json
+{
+  "targetTokens": 50000000,
+  "sources": ["cses", "cp-algorithms", "project-euler", "github-algorithms"],
+  "concurrency": 4,
+  "requestTimeoutMs": 60000,
+  "outputDir": "output/raw/cp",
+  "transformedOutputPath": "output/transformed/cp.jsonl"
+}
+```
+
+### Ingestion Components & Curated Repositories:
+1. **University Problem Sets:**
+   * **CSES Problem Set:** 400 problems across 10 categories (Dynamic Programming, Graph Algorithms, Range Queries, Tree Algorithms, Strings, Math, Geometry).
+   * **Project Euler:** Mathematical coding and computational number theory series (1–850+).
+   * **CP-Algorithms:** 200+ algorithm guides with formal correctness proofs, asymptotic time/space bounds, and reference implementations.
+2. **Streaming Algorithmic Repositories (50M+ Tokens):**
+   * **`TheAlgorithms` Org (12 Languages):** Python, C++, Java, Rust, Go, JavaScript, C, C#, Kotlin, Swift, Scala, Dart.
+   * **`neetcode-gh/leetcode`:** Blind 75 & NeetCode 150 problem patterns across Python, C++, Java, Rust, Go, and TypeScript.
+   * **`kamyu104/LeetCode-Solutions` & `LintCode`:** 3,000+ problem statements with optimal time/space complexity analysis.
+   * **`doocs/leetcode` & `halfrost/LeetCode-Go`:** Multi-language solutions and detailed thought process breakdowns.
+   * **`cheran-senthil/PyRival`:** Ultra-fast Olympiad algorithms (Dinic's Max Flow, 2-SAT, NTT, Treaps).
+   * **`williamfiset/Algorithms` & `OpenGenus/cosmos`:** Comprehensive data structure implementations and 1,000+ multi-language algorithms.
+   * **`jwasham/coding-interview-university`:** Core systems architecture, CPU memory, and complexity theory.
+3. **Key Architecture Features:**
+   * **Zero-Accumulation Zip Streaming:** Streams zipballs in-memory directly from CDN, extracts source files, and releases memory immediately.
+   * **Token Safety Ceiling:** Continuously measures tokens ($chars / 4$) and halts when `targetTokens` (e.g. 50,000,000) is reached.
+* **Output Location**: Saved to `output/raw/cp/*.json`.
 
 ---
 

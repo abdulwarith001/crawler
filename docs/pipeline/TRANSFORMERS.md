@@ -353,6 +353,71 @@ asyncio is a library to write concurrent code using the async/await syntax...
 
 ---
 
+## 8. 🧩 Competitive Programming Transformer (`transform:cp`)
+
+Formats extracted algorithmic problem records into structured markdown training documents with Line 1 provenance headers (`// cp/{source}/{category}/{title}.md`), problem specifications, constraint lists, test cases, and reference implementations.
+
+### Command Usage:
+```bash
+# Transform all extracted CP datasets into output/transformed/cp.jsonl:
+npm run transform:cp
+```
+
+### Provenance Line 1 Header & Formatting Example:
+```text
+// cp/cses/graph_algorithms/shortest_routes_i.md
+# Problem: Shortest Routes I
+
+## Category
+Graph Algorithms
+
+## Difficulty
+HARD
+
+## Problem Description
+There are n cities and m flight connections between them. Your task is to determine the length of the shortest route from Syrjälä (city 1) to every other city.
+
+## Input Specification
+The first line has two integers n and m: the number of cities and flight connections.
+
+## Constraints
+- 1 <= n <= 10^5
+- 1 <= m <= 2 * 10^5
+
+## Examples
+### Example 1
+#### Input
+```text
+3 4
+1 2 6
+1 3 2
+3 2 3
+1 3 4
+```
+#### Output
+```text
+0 5 2
+```
+
+## Complexity Analysis
+- **Time Complexity:** O((V + E) log V)
+- **Space Complexity:** O(V + E)
+
+## Reference Implementation
+```cpp
+#include <iostream>
+#include <vector>
+#include <queue>
+
+using namespace std;
+// ...
+```
+```
+
+* **Output Location**: Saved to `output/transformed/cp.jsonl`.
+
+---
+
 ## 🧪 Testing
 
 Run all unit test suites across all transformers:

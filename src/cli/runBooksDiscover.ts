@@ -118,12 +118,16 @@ async function main() {
 
   let configToLoad = cliArgs.configPath;
   if (!configToLoad && cliArgs.sources.length === 0) {
-    // Automatically fallback to config/discovery.json if present
-    try {
-      await fs.access('config/discovery.json');
-      configToLoad = 'config/discovery.json';
-    } catch {
-      // not found
+    // Automatically fallback to config/book_discovery.json if present
+    const candidatePaths = ['config/book_discovery.json', 'config/books_discovery.json', 'config/discovery.json'];
+    for (const p of candidatePaths) {
+      try {
+        await fs.access(p);
+        configToLoad = p;
+        break;
+      } catch {
+        // continue
+      }
     }
   }
 
@@ -150,7 +154,7 @@ async function main() {
 Usage:
   npm run books:discover
   npm run books:discover -- --tag "computer-science" --tag "physics"
-  npm run books:discover -- --config config/discovery.json
+  npm run books:discover -- --config config/book_discovery.json
 `);
     process.exit(1);
   }

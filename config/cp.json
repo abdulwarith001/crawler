@@ -1,0 +1,166 @@
+{
+  "targetTokens": 50000000,
+  "sources": ["cses", "cp-algorithms", "project-euler", "github-algorithms"],
+  "repositories": [
+    {
+      "owner": "TheAlgorithms",
+      "repo": "Python",
+      "branch": "master",
+      "category": "Python Algorithms"
+    },
+    {
+      "owner": "TheAlgorithms",
+      "repo": "C-Plus-Plus",
+      "branch": "master",
+      "category": "C++ Algorithms"
+    },
+    {
+      "owner": "TheAlgorithms",
+      "repo": "Java",
+      "branch": "master",
+      "category": "Java Algorithms"
+    },
+    {
+      "owner": "TheAlgorithms",
+      "repo": "Rust",
+      "branch": "master",
+      "category": "Rust Algorithms"
+    },
+    {
+      "owner": "TheAlgorithms",
+      "repo": "Go",
+      "branch": "master",
+      "category": "Go Algorithms"
+    },
+    {
+      "owner": "TheAlgorithms",
+      "repo": "JavaScript",
+      "branch": "master",
+      "category": "JavaScript Algorithms"
+    },
+    {
+      "owner": "TheAlgorithms",
+      "repo": "C",
+      "branch": "master",
+      "category": "C Algorithms"
+    },
+    {
+      "owner": "TheAlgorithms",
+      "repo": "C-Sharp",
+      "branch": "master",
+      "category": "C# Algorithms"
+    },
+    {
+      "owner": "TheAlgorithms",
+      "repo": "Kotlin",
+      "branch": "master",
+      "category": "Kotlin Algorithms"
+    },
+    {
+      "owner": "TheAlgorithms",
+      "repo": "Swift",
+      "branch": "master",
+      "category": "Swift Algorithms"
+    },
+    {
+      "owner": "TheAlgorithms",
+      "repo": "Scala",
+      "branch": "master",
+      "category": "Scala Algorithms"
+    },
+    {
+      "owner": "TheAlgorithms",
+      "repo": "Dart",
+      "branch": "master",
+      "category": "Dart Algorithms"
+    },
+    {
+      "owner": "neetcode-gh",
+      "repo": "leetcode",
+      "branch": "main",
+      "category": "NeetCode All-Language Solutions"
+    },
+    {
+      "owner": "kamyu104",
+      "repo": "LeetCode-Solutions",
+      "branch": "master",
+      "category": "LeetCode Multi-Language Solutions"
+    },
+    {
+      "owner": "kamyu104",
+      "repo": "LintCode",
+      "branch": "master",
+      "category": "LintCode Algorithmic Solutions"
+    },
+    {
+      "owner": "doocs",
+      "repo": "leetcode",
+      "branch": "main",
+      "category": "LeetCode Solutions & Reasoning"
+    },
+    {
+      "owner": "cheran-senthil",
+      "repo": "PyRival",
+      "branch": "master",
+      "category": "Ultra-Fast Olympiad Algorithms"
+    },
+    {
+      "owner": "williamfiset",
+      "repo": "Algorithms",
+      "branch": "master",
+      "category": "Data Structures & Graph Algorithms"
+    },
+    {
+      "owner": "cp-algorithms",
+      "repo": "cp-algorithms",
+      "branch": "master",
+      "category": "Algorithm Theory & Proofs"
+    },
+    {
+      "owner": "OpenGenus",
+      "repo": "cosmos",
+      "branch": "master",
+      "category": "Cosmos Multi-Language Algorithms"
+    },
+    {
+      "owner": "jwasham",
+      "repo": "coding-interview-university",
+      "branch": "main",
+      "category": "Computer Science & Architecture University"
+    },
+    {
+      "owner": "trekhleb",
+      "repo": "javascript-algorithms",
+      "branch": "master",
+      "category": "Algorithm Explanations & JS"
+    },
+    {
+      "owner": "halfrost",
+      "repo": "LeetCode-Go",
+      "branch": "master",
+      "category": "LeetCode Go Solutions"
+    },
+    {
+      "owner": "labuladong",
+      "repo": "fucking-algorithm",
+      "branch": "master",
+      "category": "Algorithmic Problem Solving Guides"
+    },
+    {
+      "owner": "youngyangyang04",
+      "repo": "leetcode-master",
+      "branch": "master",
+      "category": "LeetCode Step-by-Step Editorials"
+    },
+    {
+      "owner": "algorithm-visualizer",
+      "repo": "algorithms",
+      "branch": "master",
+      "category": "Interactive Algorithm Walkthroughs"
+    }
+  ],
+  "concurrency": 4,
+  "requestTimeoutMs": 60000,
+  "outputDir": "output/raw/cp",
+  "transformedOutputPath": "output/transformed/cp.jsonl"
+}

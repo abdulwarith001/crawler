@@ -175,6 +175,25 @@ npm run extract:devdocs
 
 ---
 
+## 9. 🧩 Competitive Programming Extractor (`extract:cp`)
+
+Parses raw problem definitions, input/output specifications, mathematical constraints, sample test inputs, and solution editorials into structured records with estimated token counts and difficulty ratings.
+
+### Command Usage:
+```bash
+# Extract all raw CP datasets in output/raw/cp/:
+npm run extract:cp
+```
+
+### Parsing & Extraction Features:
+* **Structured Specification Parsing**: Extracts problem description, input format, output format, and constraint bounds.
+* **Sample Test Case Extraction**: Separates example inputs, expected outputs, and sample explanations.
+* **Complexity & Reference Code Extraction**: Isolates algorithmic time/space complexity annotations ($O(N \log N)$) and C++/Python reference implementations.
+* **Difficulty Classification**: Assigns `introductory`, `medium`, `hard`, or `advanced` based on algorithmic topic.
+* **Output Location**: Saved to `output/extracted/cp/{source}.json`.
+
+---
+
 ## 🧪 Testing
 
 Run all unit test suites across all extractors:
