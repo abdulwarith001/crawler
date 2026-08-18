@@ -11,6 +11,7 @@ export const DedupConfigSchema = z.object({
   minHashJaccardThreshold: z.number().min(0.0).max(1.0).default(0.85),
   shingleSize: z.number().int().min(1).default(5),
   numHashes: z.number().int().min(8).default(64),
+  batchSize: z.number().int().positive().default(1000),
 });
 
 export type DedupConfig = z.infer<typeof DedupConfigSchema>;

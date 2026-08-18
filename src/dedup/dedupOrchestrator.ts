@@ -100,20 +100,21 @@ export class DedupOrchestrator {
     let nearDuplicates = 0;
     let uniqueDocuments = 0;
     const perStrategyBreakdown: Record<string, number> = {};
+    const perSourceBreakdown: Record<string, { total: number; accepted: number; rejected: number }> = {};
+    let buffer: any[] = [];
+    const batchSize = this.config.batchSize || 1000;
 
-    let buffer: CorpusDocument[] = [];
-    const batchSize = 500;
-
-    let totalEstimatedDocuments: number | null = null;
+    let totalEstimatedDocuments = 0;
     try {
-      const reportPathCandidate = path.join(corpusInputPath, 'validation-report.json');
-      if (fs.existsSync(reportPathCandidate)) {
-        const reportData = JSON.parse(await fs.promises.readFile(reportPathCandidate, 'utf-8'));
-        if (typeof reportData.acceptedCount === 'number') {
-          totalEstimatedDocuments = reportData.acceptedCount;
-        } else if (typeof reportData.totalEvaluated === 'number') {
-          totalEstimatedDocuments = reportData.totalEvaluated;
-        }
+      const valReportPath = 'output/validated/validation-report.json';
+      const valReportRaw = await fs.promises.readFile(valReportPath, 'utf-8');
+      const valData = JSON.parse(valReportRaw);
+      totalEstimatedDocuments = valData.acceptedDocuments || valData.totalDocuments || 0;
+      if (!totalEstimatedDocuments) {
+        const statsPath = 'output/corpus/statistics.json';
+        const statsRaw = await fs.promises.readFile(statsPath, 'utf-8');
+        const reportData = JSON.parse(statsRaw);
+        totalEstimatedDocuments = reportData.totalEvaluated;
       }
     } catch {
       // Non-blocking fallback
@@ -121,10 +122,17 @@ export class DedupOrchestrator {
 
     for await (const doc of this.pipeline.stream(corpusInputPath)) {
       documentsProcessed++;
+      const source = (doc.source || doc.plugin || 'unknown').toLowerCase();
+      if (!perSourceBreakdown[source]) {
+        perSourceBreakdown[source] = { total: 0, accepted: 0, rejected: 0 };
+      }
+      perSourceBreakdown[source].total++;
+
       const result = this.engine.processDocument(doc);
 
       if (result.accepted) {
         uniqueDocuments++;
+        perSourceBreakdown[source].accepted++;
         buffer.push(result.documentToKeep);
 
         if (buffer.length >= batchSize) {
@@ -132,6 +140,7 @@ export class DedupOrchestrator {
           buffer = [];
         }
       } else {
+        perSourceBreakdown[source].rejected++;
         const stratName = result.checkResult.strategyName || 'UnknownStrategy';
         perStrategyBreakdown[stratName] = (perStrategyBreakdown[stratName] || 0) + 1;
 
@@ -171,19 +180,29 @@ export class DedupOrchestrator {
       uniqueDocuments,
       removalPercentage,
       perStrategyBreakdown,
+      perSourceBreakdown,
       durationMs,
     };
 
     await this.writer.writeReport(report, reportPath);
 
-    log(`\nDeduplication Summary:`);
-    log(`Documents Processed: ${documentsProcessed}`);
-    log(`Exact Duplicates   : ${exactDuplicates}`);
-    log(`Near Duplicates    : ${nearDuplicates}`);
-    log(`Unique Documents   : ${uniqueDocuments}`);
-    log(`Removal Percentage : ${removalPercentage}%`);
-    log(`Saved Clean Corpus : "${outputPath}"`);
-    log(`Saved Audit Report : "${reportPath}"`);
+    log(`\n======================================================`);
+    log(`             📊 DEDUPLICATION SUMMARY REPORT          `);
+    log(`======================================================`);
+    log(`  Total Documents Processed : ${documentsProcessed.toLocaleString()}`);
+    log(`  Exact Duplicates Removed  : ${exactDuplicates.toLocaleString()}`);
+    log(`  Near Duplicates Removed   : ${nearDuplicates.toLocaleString()}`);
+    log(`  Retained Unique Documents : ${uniqueDocuments.toLocaleString()}`);
+    log(`  Overall Removal Rate      : ${removalPercentage}%`);
+    log(`------------------------------------------------------`);
+    log(`  📌 Per-Source Acceptance Breakdown:`);
+    for (const [src, stats] of Object.entries(perSourceBreakdown)) {
+      const rate = stats.total > 0 ? ((stats.accepted / stats.total) * 100).toFixed(1) : '100.0';
+      log(`    • ${src.padEnd(16)}: ${stats.accepted.toLocaleString()} kept / ${stats.rejected.toLocaleString()} rejected (${rate}% kept of ${stats.total.toLocaleString()} total)`);
+    }
+    log(`======================================================`);
+    log(`  Clean Corpus Saved To: "${outputPath}"`);
+    log(`  Audit Report Saved To: "${reportPath}"\n`);
 
     return report;
   }

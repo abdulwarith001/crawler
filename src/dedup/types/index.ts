@@ -8,6 +8,12 @@ export interface DedupCheckResult {
   similarityScore?: number;
 }
 
+export interface SourceDedupStats {
+  total: number;
+  accepted: number;
+  rejected: number;
+}
+
 export interface DedupReport {
   documentsProcessed: number;
   exactDuplicates: number;
@@ -15,6 +21,7 @@ export interface DedupReport {
   uniqueDocuments: number;
   removalPercentage: number;
   perStrategyBreakdown: Record<string, number>;
+  perSourceBreakdown?: Record<string, SourceDedupStats>;
   durationMs: number;
 }
 
@@ -25,5 +32,10 @@ export const DedupReportSchema = z.object({
   uniqueDocuments: z.number().nonnegative(),
   removalPercentage: z.number().nonnegative(),
   perStrategyBreakdown: z.record(z.string(), z.number()),
+  perSourceBreakdown: z.record(z.string(), z.object({
+    total: z.number().nonnegative(),
+    accepted: z.number().nonnegative(),
+    rejected: z.number().nonnegative(),
+  })).optional(),
   durationMs: z.number().nonnegative(),
 });
