@@ -63,18 +63,38 @@ export class StackOverflowCollector {
       let page = 1;
       let hasMore = true;
       const collectedQuestions: StackQuestion[] = [];
+      const seenQuestionIds = new Set<number>();
 
       if (config.fresh) {
         await cache.clearCheckpoint(tag);
       }
 
+      // 1. Check if tag was already harvested and complete
+      const existingDataset = !config.fresh ? await storage.loadDataset(tag) : null;
+      if (existingDataset && existingDataset.totalQuestions >= config.maxQuestions) {
+        log(`  ⏭️ Tag "${tag}" already complete with ${existingDataset.totalQuestions.toLocaleString()} questions (target: ${config.maxQuestions}) - skipping.\n`);
+        datasets.push(existingDataset);
+        continue;
+      }
+
+      // 2. If tag is incomplete, load existing questions and resume from next page
+      if (existingDataset && existingDataset.questions.length > 0) {
+        for (const q of existingDataset.questions) {
+          collectedQuestions.push(q);
+          seenQuestionIds.add(q.question_id);
+        }
+        page = Math.floor(existingDataset.questions.length / config.pageSize) + 1;
+        log(
+          `  🔄 [Complement Mode] Tag "${tag}" has ${existingDataset.totalQuestions} existing questions. Resuming from Page ${page} to harvest remaining ${config.maxQuestions - existingDataset.totalQuestions} questions...`
+        );
+      }
+
       const checkpoint = !config.fresh && (await cache.getCheckpoint(tag));
       if (checkpoint) {
-        page = checkpoint.currentPage;
+        page = Math.max(page, checkpoint.currentPage);
         hasMore = checkpoint.hasMore;
-        if (!hasMore && checkpoint.collectedCount < config.maxQuestions) {
+        if (!hasMore && collectedQuestions.length < config.maxQuestions) {
           hasMore = true;
-          page = 1;
         }
         log(`[Resume Mode] Restoring checkpoint for tag "${tag}" at page ${page}...`);
       }
@@ -101,12 +121,14 @@ export class StackOverflowCollector {
           const pageQuestions: StackQuestion[] = [];
           for (const question of response.items) {
             if (
+              !seenQuestionIds.has(question.question_id) &&
               QuestionFilter.isValid(question, {
                 minScore: config.minScore,
                 acceptedAnswersOnly: config.acceptedAnswersOnly,
               })
             ) {
               if (collectedQuestions.length < config.maxQuestions) {
+                seenQuestionIds.add(question.question_id);
                 pageQuestions.push(question);
                 collectedQuestions.push(question);
               }
@@ -114,7 +136,8 @@ export class StackOverflowCollector {
           }
 
           page++;
-          hasMore = response.has_more;
+          // If returned items is less than requested page size, we reached the final page for this tag
+          hasMore = response.items.length >= pageSize;
 
           if (pageQuestions.length > 0) {
             log(
