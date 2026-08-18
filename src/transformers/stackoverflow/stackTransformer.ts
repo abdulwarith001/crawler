@@ -46,6 +46,7 @@ export class StackTransformer {
 
     const transformedDocs: TransformedStackDoc[] = [];
     let grandTotalDocuments = 0;
+    let grandTotalEstimatedTokens = 0;
 
     for (const filename of rawFiles) {
       if (!config.overwrite && (await writer.isDatasetTransformed(filename))) {
@@ -54,6 +55,7 @@ export class StackTransformer {
       }
 
       let datasetCount = 0;
+      let datasetTokens = 0;
 
       await writer.streamExtractedDataset(filename, 1000, async (itemsChunk) => {
         const batchDocs: TransformedStackDoc[] = [];
@@ -61,6 +63,10 @@ export class StackTransformer {
         for (const item of itemsChunk) {
           const doc = this.conversationBuilder.buildDocument(item);
           batchDocs.push(doc);
+
+          const estTokens = Math.round(doc.text.length / 4.0);
+          datasetTokens += estTokens;
+          grandTotalEstimatedTokens += estTokens;
 
           if (transformedDocs.length < 500) {
             transformedDocs.push(doc);
@@ -75,16 +81,22 @@ export class StackTransformer {
       });
 
       if (datasetCount > 0) {
-        log(`  ✅ Transformed ${datasetCount.toLocaleString()} Q&A threads from "${filename}".`);
+        log(
+          `  ✅ Transformed ${datasetCount.toLocaleString()} Q&A threads (~${(datasetTokens / 1_000_000).toFixed(2)}M tokens) from "${filename}".`
+        );
       }
     }
 
-    log(`\n========================================`);
-    log(`  Stack Overflow Transformation Summary`);
-    log(`========================================`);
+    log(`\n======================================================================`);
+    log(`            📊 STACK OVERFLOW TRANSFORMATION SUMMARY REPORT          `);
+    log(`======================================================================`);
     log(`  Datasets Processed    : ${rawFiles.length}`);
     log(`  Transformed Documents : ${grandTotalDocuments.toLocaleString()}`);
-    log(`========================================\n`);
+    log(
+      `  Total Estimated Tokens: ~${(grandTotalEstimatedTokens / 1_000_000).toFixed(2)} Million tokens (~${grandTotalEstimatedTokens.toLocaleString()} tokens)`
+    );
+    log(`  Saved Corpus Directory: "${config.outputDir}"`);
+    log(`======================================================================\n`);
 
     return transformedDocs;
   }
