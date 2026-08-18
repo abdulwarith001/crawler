@@ -99,6 +99,8 @@ export class StackOverflowCollector {
         log(`[Resume Mode] Restoring checkpoint for tag "${tag}" at page ${page}...`);
       }
 
+      let consecutiveEmptyPages = 0;
+
       try {
         while (hasMore && collectedQuestions.length < config.maxQuestions) {
           if (!config.stackExchangeKey && page > 25) {
@@ -140,13 +142,21 @@ export class StackOverflowCollector {
           hasMore = response.items.length > 0;
 
           if (pageQuestions.length > 0) {
+            consecutiveEmptyPages = 0;
             log(
               `  [${tag}] Page ${page - 1}: Collected ${pageQuestions.length} valid questions (Total: ${collectedQuestions.length}/${config.maxQuestions}, Quota: ${response.quota_remaining}/${response.quota_max})`
             );
           } else {
+            consecutiveEmptyPages++;
             log(
               `  [${tag}] Page ${page - 1}: 0 valid questions passed filter (Quota: ${response.quota_remaining}/${response.quota_max})`
             );
+            if (consecutiveEmptyPages >= 3) {
+              log(
+                `  ℹ️ [Tag Complete] 3 consecutive pages yielded 0 new valid questions for "${tag}". Tag collection complete.`
+              );
+              break;
+            }
           }
 
           await cache.saveCheckpoint({
