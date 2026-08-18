@@ -163,6 +163,75 @@ export class RedditArchiveClient {
       }
     }
 
+    // 4. For any modern subreddits (post-2021) that had 0 rows in archives, fetch live posts
+    const emptyOrLowSubs = Array.from(targetSubsLower).filter((s) => (bucketMap.get(s)?.length || 0) < 50);
+    if (emptyOrLowSubs.length > 0 && onStatus) {
+      onStatus(`🌐 Fetching live top posts for ${emptyOrLowSubs.length} modern subreddits...`);
+    }
+
+    for (const sub of emptyOrLowSubs) {
+      const liveItems = await this.fetchLiveSubreddit(sub);
+      if (liveItems.length > 0) {
+        const bucket = bucketMap.get(sub) || [];
+        const seenIds = new Set(bucket.map((b) => b.id));
+        for (const item of liveItems) {
+          if (!seenIds.has(item.id)) {
+            bucket.push(item);
+            seenIds.add(item.id);
+          }
+        }
+        bucketMap.set(sub, bucket);
+        if (onStatus) {
+          onStatus(`  ✅ Harvested ${liveItems.length} live posts for modern subreddit r/${sub}`);
+        }
+      }
+    }
+
     return bucketMap;
+  }
+
+  /**
+   * Fetches top & hot posts for newer subreddits directly from Reddit public JSON feeds.
+   */
+  public async fetchLiveSubreddit(sub: string): Promise<RawRedditSubmission[]> {
+    const items: RawRedditSubmission[] = [];
+    const endpoints = ['top?t=all&limit=100', 'top?t=year&limit=100', 'hot?limit=100'];
+
+    for (const ep of endpoints) {
+      try {
+        const url = `https://www.reddit.com/r/${sub}/${ep}.json`;
+        const res = await axios.get(url, {
+          headers: { 'User-Agent': this.userAgent },
+          timeout: 10000,
+        });
+
+        const children = res.data?.data?.children || [];
+        for (const child of children) {
+          const d = child.data;
+          if (!d) continue;
+
+          const body = (d.selftext || '').trim();
+          const title = (d.title || '').trim();
+          if (body.length < this.config.minBodyLengthChars && title.length < 20) continue;
+
+          items.push({
+            id: String(d.id || `${sub}-${items.length}`),
+            subreddit: d.subreddit || sub,
+            title: title || 'Reddit Discussion',
+            body,
+            author: d.author || 'reddit_user',
+            score: typeof d.score === 'number' ? d.score : 15,
+            numComments: typeof d.num_comments === 'number' ? d.num_comments : 5,
+            url: d.url || `https://reddit.com/r/${sub}/comments/${d.id}`,
+            collectedAt: new Date().toISOString(),
+            sourceDataset: 'reddit_live',
+          });
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    return items;
   }
 }

@@ -38,7 +38,10 @@ export class RedditTransformer {
     let totalChars = 0;
     let totalWords = 0;
     let totalTokens = 0;
-    const allTransformedDocs: string[] = [];
+    const unifiedPath = path.join('output/transformed', 'reddit.jsonl');
+    await fs.mkdir('output/transformed', { recursive: true });
+    await fs.writeFile(unifiedPath, '', 'utf-8');
+
     const subredditReports: Array<{
       subreddit: string;
       docs: number;
@@ -66,7 +69,6 @@ export class RedditTransformer {
           const pretrainDoc = RedditDocumentBuilder.buildNaturalDiscourse(thread);
           const serializedPretrain = JSON.stringify(pretrainDoc);
           transformedSubredditLines.push(serializedPretrain);
-          allTransformedDocs.push(serializedPretrain);
 
           subDocs++;
           subWords += pretrainDoc.metadata.wordCount;
@@ -81,7 +83,6 @@ export class RedditTransformer {
             const sftDoc = RedditDocumentBuilder.buildSftDialogue(thread);
             const serializedSft = JSON.stringify(sftDoc);
             transformedSubredditLines.push(serializedSft);
-            allTransformedDocs.push(serializedSft);
 
             subDocs++;
             subWords += sftDoc.metadata.wordCount;
@@ -98,7 +99,9 @@ export class RedditTransformer {
 
       const outFilePath = path.join(this.outputDir, file);
       if (transformedSubredditLines.length > 0) {
-        await fs.writeFile(outFilePath, transformedSubredditLines.join('\n') + '\n', 'utf-8');
+        const chunkContent = transformedSubredditLines.join('\n') + '\n';
+        await fs.writeFile(outFilePath, chunkContent, 'utf-8');
+        await fs.appendFile(unifiedPath, chunkContent, 'utf-8');
         log(`[REDDIT TRANSFORMER] ✅ Transformed ${transformedSubredditLines.length} documents into "${outFilePath}"`);
         subredditReports.push({
           subreddit: subName,
@@ -109,12 +112,7 @@ export class RedditTransformer {
       }
     }
 
-    // Write unified output/transformed/reddit.jsonl
-    const unifiedPath = path.join('output/transformed', 'reddit.jsonl');
-    if (allTransformedDocs.length > 0) {
-      await fs.writeFile(unifiedPath, allTransformedDocs.join('\n') + '\n', 'utf-8');
-      log(`[REDDIT TRANSFORMER] 🏛️ Wrote unified transformed dataset (${allTransformedDocs.length} docs) to "${unifiedPath}"`);
-    }
+    log(`[REDDIT TRANSFORMER] 🏛️ Wrote unified transformed dataset (${totalTransformed.toLocaleString()} docs) to "${unifiedPath}"`);
 
     // Pretty-printed Token & Subreddit Report Table
     log('\n======================================================================');
