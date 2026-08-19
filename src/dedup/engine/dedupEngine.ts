@@ -15,8 +15,8 @@ export interface DedupProcessResult {
  * applying QualityScorer to select the highest-quality version when duplicate clusters are detected.
  */
 export class DedupEngine {
-  // Document ID -> { doc: CorpusDocument, score: number }
-  private readonly indexedDocuments = new Map<string, { doc: CorpusDocument; score: number }>();
+  // Document ID -> quality score
+  private readonly indexedDocumentScores = new Map<string, number>();
 
   constructor(
     private readonly registry: StrategyRegistry,
@@ -42,7 +42,7 @@ export class DedupEngine {
 
     if (!checkResult.isDuplicate) {
       const score = this.qualityScorer.scoreDocument(doc);
-      this.indexedDocuments.set(doc.id, { doc, score });
+      this.indexedDocumentScores.set(doc.id, score);
       return {
         accepted: true,
         checkResult,
@@ -53,13 +53,12 @@ export class DedupEngine {
     // Document is a duplicate of a previously indexed document
     const previousDocId = checkResult.duplicateOfId;
     if (previousDocId) {
-      const previous = this.indexedDocuments.get(previousDocId);
-      if (previous) {
-        const bestDoc = this.qualityScorer.selectBestDocument(previous.doc, doc);
-        if (bestDoc.id === doc.id) {
-          // Incoming document is higher quality; update index
-          const newScore = this.qualityScorer.scoreDocument(doc);
-          this.indexedDocuments.set(previousDocId, { doc, score: newScore });
+      const previousScore = this.indexedDocumentScores.get(previousDocId);
+      if (previousScore !== undefined) {
+        const currentScore = this.qualityScorer.scoreDocument(doc);
+        if (currentScore > previousScore) {
+          // Incoming document is higher quality; update score index
+          this.indexedDocumentScores.set(previousDocId, currentScore);
           return {
             accepted: true,
             checkResult,
@@ -77,7 +76,7 @@ export class DedupEngine {
   }
 
   public clear(): void {
-    this.indexedDocuments.clear();
+    this.indexedDocumentScores.clear();
     this.registry.clear();
   }
 }

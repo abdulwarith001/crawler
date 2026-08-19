@@ -42,9 +42,10 @@ export class CodeSimilarityStrategy implements DedupStrategy {
    * Normalizes code tokens into abstract structural placeholders.
    */
   public normalizeCodeStructure(text: string): string {
-    return text
-      // Replace string literals with "__STR__"
-      .replace(/(["'])(?:(?=(\\?))\2[\s\S])*?\1/g, '"__STR__"')
+    const sample = text.length > 5000 ? text.slice(0, 5000) : text;
+    return sample
+      // Replace string literals with "__STR__" (linear non-backtracking)
+      .replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '"__STR__"')
       // Replace numeric literals with __NUM__
       .replace(/\b\d+(\.\d+)?\b/g, '__NUM__')
       // Normalize variable/function identifiers (excluding common language keywords)

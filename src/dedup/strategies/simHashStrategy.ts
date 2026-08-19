@@ -62,7 +62,8 @@ export class SimHashStrategy implements DedupStrategy {
   public computeSimHash(text: string): bigint {
     if (!text || !text.trim()) return 0n;
 
-    const words = text
+    const sample = text.length > 25000 ? text.slice(0, 25000) : text;
+    const words = sample
       .toLowerCase()
       .replace(/[\s\W_]+/g, ' ')
       .trim()
