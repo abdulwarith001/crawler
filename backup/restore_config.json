@@ -1,17 +1,22 @@
 {
   "stages": {
-    "checkpoints": {
+    "transformed": {
       "enabled": true,
+      "description": "Transformed pretraining dataset streams ready for validation and dedup",
+      "paths": ["output/transformed", "output/transformed/*"]
+    },
+    "checkpoints": {
+      "enabled": false,
       "description": "PyTorch training checkpoints and optimizer states",
       "paths": ["checkpoints", "checkpoints/*"]
     },
     "models": {
-      "enabled": true,
+      "enabled": false,
       "description": "Trained model weights and tokenizer files",
       "paths": ["models", "models/*"]
     },
     "binary_data": {
-      "enabled": true,
+      "enabled": false,
       "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin)",
       "paths": ["data", "data/*.bin"]
     },
@@ -20,28 +25,23 @@
       "description": "Standardized Stage 2 SFT dataset files",
       "paths": ["data/sft_prepared.jsonl", "data/sft", "data/sft/*"]
     },
-    "transformed": {
-      "enabled": true,
-      "description": "Transformed pretraining dataset streams ready for validation and dedup",
-      "paths": ["output/transformed", "output/transformed/*"]
-    },
     "output": {
       "enabled": false,
       "description": "Complete pipeline outputs directory (raw, corpus, datasets, deduplicated)",
       "paths": ["output", "output/*"]
     },
     "experiments": {
-      "enabled": true,
+      "enabled": false,
       "description": "Experiment configurations, YAML specifications, and historical runs",
       "paths": ["experiments", "experiments/*"]
     },
     "evaluations": {
-      "enabled": true,
+      "enabled": false,
       "description": "Automated evaluation benchmarks, diagnostic logs, and side-by-side results",
       "paths": ["evaluations", "evaluations/*", "evaluation", "evaluation/*", "evaluation-config", "evaluation-config/*"]
     },
     "training_history": {
-      "enabled": true,
+      "enabled": false,
       "description": "Training logs, TensorBoard events, and historical metrics",
       "paths": ["training", "training/*"]
     },
