@@ -22,8 +22,8 @@ describe('DedupOrchestrator Master Orchestrator Integration Tests', () => {
   it('should run multi-stage deduplication, remove exact/near duplicates, and save output JSONL and JSON audit report', async () => {
     const doc1: CorpusDocument = {
       id: 'doc-1',
-      source: 'src-1',
-      plugin: 'plugin-1',
+      source: 'github',
+      plugin: 'github',
       title: 'Original Document',
       text: 'This is an original unique document for testing deduplication engine.',
       metadata: { key: 'val1' },
@@ -31,8 +31,8 @@ describe('DedupOrchestrator Master Orchestrator Integration Tests', () => {
 
     const doc2Exact: CorpusDocument = {
       id: 'doc-2-exact',
-      source: 'src-2',
-      plugin: 'plugin-2',
+      source: 'reddit',
+      plugin: 'reddit',
       title: 'Exact Copy',
       text: 'This is an original unique document for testing deduplication engine.',
       metadata: { key: 'val2' },
@@ -40,8 +40,8 @@ describe('DedupOrchestrator Master Orchestrator Integration Tests', () => {
 
     const doc3SimHash: CorpusDocument = {
       id: 'doc-3-simhash',
-      source: 'src-3',
-      plugin: 'plugin-3',
+      source: 'github',
+      plugin: 'github',
       title: 'Near Duplicate',
       text: 'This is an original unique document for testing deduplication process.',
       metadata: { key: 'val3' },
@@ -49,8 +49,8 @@ describe('DedupOrchestrator Master Orchestrator Integration Tests', () => {
 
     const doc4Unique: CorpusDocument = {
       id: 'doc-4-unique',
-      source: 'src-4',
-      plugin: 'plugin-4',
+      source: 'books',
+      plugin: 'books',
       title: 'Completely Unique',
       text: 'Quantum computing utilizes qubits to perform complex matrix calculations in parallel.',
       metadata: { key: 'val4' },
@@ -86,11 +86,11 @@ describe('DedupOrchestrator Master Orchestrator Integration Tests', () => {
     expect(report.nearDuplicates).toBe(1);
     expect(report.removalPercentage).toBe(50);
 
-    const src1Content = await fs.readFile(path.join(tmpDir, 'src-1.jsonl'), 'utf-8');
-    expect(src1Content.trim().split('\n')).toHaveLength(1);
+    const githubContent = await fs.readFile(path.join(tmpDir, 'github.jsonl'), 'utf-8');
+    expect(githubContent.trim().split('\n')).toHaveLength(1);
 
-    const src4Content = await fs.readFile(path.join(tmpDir, 'src-4.jsonl'), 'utf-8');
-    expect(src4Content.trim().split('\n')).toHaveLength(1);
+    const booksContent = await fs.readFile(path.join(tmpDir, 'books.jsonl'), 'utf-8');
+    expect(booksContent.trim().split('\n')).toHaveLength(1);
 
     const reportContent = JSON.parse(await fs.readFile(outputReportPath, 'utf-8'));
     expect(reportContent.uniqueDocuments).toBe(2);

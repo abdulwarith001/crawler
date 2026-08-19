@@ -20,7 +20,10 @@ export class NormalizedHashStrategy implements DedupStrategy {
 
     const normalizedText = doc.text
       .toLowerCase()
-      .replace(/[\s\W_]+/g, ' ')
+      .split('\n')
+      .map((line) => line.replace(/[\r\t ]+/g, ' ').trim())
+      .filter((line) => line.length > 0)
+      .join('\n')
       .trim();
 
     if (!normalizedText) {

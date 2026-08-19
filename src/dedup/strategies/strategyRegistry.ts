@@ -8,23 +8,46 @@ import { DedupStrategy } from './dedupStrategyInterface.js';
  * Runs each document through the strategy chain in order.
  */
 export class StrategyRegistry {
-  private readonly strategies: DedupStrategy[] = [];
+  private readonly globalStrategies: DedupStrategy[] = [];
+  private readonly sourceStrategies = new Map<string, DedupStrategy[]>();
 
   /**
-   * Registers a new deduplication strategy.
-   * Sorts strategies by stage priority (Stage 1 -> Stage 5).
+   * Registers a global cross-source strategy (e.g. ExactHash, NormalizedHash).
    *
    * @param strategy DedupStrategy instance
    */
-  public registerStrategy(strategy: DedupStrategy): void {
+  public registerGlobalStrategy(strategy: DedupStrategy): void {
     if (!strategy || !strategy.name) return;
-    this.strategies.push(strategy);
-    this.strategies.sort((a, b) => a.stage - b.stage);
+    this.globalStrategies.push(strategy);
+    this.globalStrategies.sort((a, b) => a.stage - b.stage);
   }
 
   /**
-   * Evaluates document against all registered strategies in stage order.
-   * Stops at the first matching strategy that flags the document as a duplicate.
+   * Backward-compatible alias for registering global strategies.
+   */
+  public registerStrategy(strategy: DedupStrategy): void {
+    this.registerGlobalStrategy(strategy);
+  }
+
+  /**
+   * Registers a domain-specific strategy applied within a specific source.
+   *
+   * @param source Source plugin name (e.g. 'github', 'reddit', 'documentation')
+   * @param strategy DedupStrategy instance
+   */
+  public registerSourceStrategy(source: string, strategy: DedupStrategy): void {
+    if (!source || !strategy || !strategy.name) return;
+    const norm = source.toLowerCase().trim();
+    if (!this.sourceStrategies.has(norm)) {
+      this.sourceStrategies.set(norm, []);
+    }
+    const list = this.sourceStrategies.get(norm)!;
+    list.push(strategy);
+    list.sort((a, b) => a.stage - b.stage);
+  }
+
+  /**
+   * Evaluates document against global cross-source strategies first, then domain-specific within-source strategies.
    *
    * @param doc Universal CorpusDocument payload
    * @returns DedupCheckResult object
@@ -34,14 +57,29 @@ export class StrategyRegistry {
       return { isDuplicate: false };
     }
 
-    for (const strategy of this.strategies) {
+    // 1. Evaluate Cross-Source Global Strategies (Exact & Normalized)
+    for (const strategy of this.globalStrategies) {
       try {
         const result = strategy.checkAndIndex(doc);
         if (result.isDuplicate) {
           return result;
         }
       } catch {
-        // Continue evaluating next strategies in chain
+        // Continue evaluating next strategies
+      }
+    }
+
+    // 2. Evaluate Domain-Specific Within-Source Strategies (SimHash, MinHash, AST)
+    const source = (doc.source || doc.plugin || '').toLowerCase().trim();
+    const domainStrats = this.sourceStrategies.get(source) || [];
+    for (const strategy of domainStrats) {
+      try {
+        const result = strategy.checkAndIndex(doc);
+        if (result.isDuplicate) {
+          return result;
+        }
+      } catch {
+        // Continue evaluating next strategies
       }
     }
 
@@ -49,21 +87,35 @@ export class StrategyRegistry {
   }
 
   /**
-   * Returns list of registered strategy names.
+   * Returns list of all registered strategy names across global and source tiers.
    */
   public getRegisteredStrategies(): string[] {
-    return this.strategies.map((s) => s.name);
+    const names = new Set<string>();
+    for (const s of this.globalStrategies) names.add(s.name);
+    for (const list of this.sourceStrategies.values()) {
+      for (const s of list) names.add(s.name);
+    }
+    return Array.from(names);
   }
 
   /**
    * Resets internal index state across all registered strategies.
    */
   public clear(): void {
-    for (const strategy of this.strategies) {
+    for (const strategy of this.globalStrategies) {
       try {
         strategy.clear();
       } catch {
         // Ignore
+      }
+    }
+    for (const list of this.sourceStrategies.values()) {
+      for (const strategy of list) {
+        try {
+          strategy.clear();
+        } catch {
+          // Ignore
+        }
       }
     }
   }

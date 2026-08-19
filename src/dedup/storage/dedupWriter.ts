@@ -94,6 +94,24 @@ export class DedupWriter {
   }
 
   /**
+   * Initializes the duplicate audit log file.
+   */
+  public async initAuditLog(auditLogPath = 'output/deduplicated/duplicates_removed_log.jsonl'): Promise<void> {
+    await fs.mkdir(path.dirname(auditLogPath), { recursive: true });
+    await fs.writeFile(auditLogPath, '', 'utf-8');
+  }
+
+  /**
+   * Batch appends excluded duplicate records to the audit log JSONL file.
+   */
+  public async writeAuditRecords(records: any[], auditLogPath = 'output/deduplicated/duplicates_removed_log.jsonl'): Promise<void> {
+    if (!records || records.length === 0) return;
+    await fs.mkdir(path.dirname(auditLogPath), { recursive: true });
+    const lines = records.map((r) => JSON.stringify(r)).join('\n') + '\n';
+    await fs.appendFile(auditLogPath, lines, 'utf-8');
+  }
+
+  /**
    * Saves audit metrics report to output/deduplicated/duplicates_removed.json.
    *
    * @param report DedupReport metrics payload
