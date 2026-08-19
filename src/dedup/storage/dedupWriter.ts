@@ -1,3 +1,4 @@
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CorpusDocument, CorpusDocumentSchema } from '../../corpus/types/index.js';
@@ -71,6 +72,7 @@ export class DedupWriter {
 
   /**
    * Batch appends multiple unique CorpusDocument objects into their respective per-source JSONL files.
+   * Uses streaming to avoid V8 string length limits on large documents (e.g. books).
    *
    * @param docs Array of unique CorpusDocument objects
    * @param baseDir Base output directory for per-source files (default 'output/deduplicated')
@@ -89,7 +91,15 @@ export class DedupWriter {
 
     for (const [src, lines] of Object.entries(bySource)) {
       const srcPath = path.join(baseDir, `${src}.jsonl`);
-      await fs.appendFile(srcPath, lines.join('\n') + '\n', 'utf-8');
+      const stream = fsSync.createWriteStream(srcPath, { flags: 'a', encoding: 'utf-8' });
+      for (const line of lines) {
+        stream.write(line + '\n');
+      }
+      stream.end();
+      await new Promise<void>((resolve, reject) => {
+        stream.on('finish', () => resolve());
+        stream.on('error', (err) => reject(err));
+      });
     }
   }
 
@@ -102,13 +112,20 @@ export class DedupWriter {
   }
 
   /**
-   * Batch appends excluded duplicate records to the audit log JSONL file.
+   * Batch appends excluded duplicate records to the audit log JSONL file using streaming.
    */
   public async writeAuditRecords(records: any[], auditLogPath = 'output/deduplicated/duplicates_removed_log.jsonl'): Promise<void> {
     if (!records || records.length === 0) return;
     await fs.mkdir(path.dirname(auditLogPath), { recursive: true });
-    const lines = records.map((r) => JSON.stringify(r)).join('\n') + '\n';
-    await fs.appendFile(auditLogPath, lines, 'utf-8');
+    const stream = fsSync.createWriteStream(auditLogPath, { flags: 'a', encoding: 'utf-8' });
+    for (const r of records) {
+      stream.write(JSON.stringify(r) + '\n');
+    }
+    stream.end();
+    await new Promise<void>((resolve, reject) => {
+      stream.on('finish', () => resolve());
+      stream.on('error', (err) => reject(err));
+    });
   }
 
   /**
