@@ -78,17 +78,22 @@ describe('SourceSelector Soft-Budget & Two-Tier Selection Tests', () => {
     expect(report.sources['books'].overshootTokens).toBe(0);
   });
 
-  it('should implement Two-Tier GitHub language allocation with headroom fill', async () => {
-    // GitHub with Python (configured 250 tokens), Rust (configured 100 tokens), and Zig (unlisted)
-    // Overall GitHub budget is 500 tokens
+  it('should select whole multi-language repositories atomically and credit tokens per language', async () => {
+    // Repo A (High Stars: 50,000): 2 TypeScript files (200 tokens) + 1 Markdown file (50 tokens) = 250 tokens
+    // Repo B (Medium Stars: 10,000): 2 Python files (200 tokens) + 1 C++ file (100 tokens) = 300 tokens
+    // Repo C (Low Stars: 10): 1 Python file (100 tokens)
     const docs = [
-      { id: 'gh-py-1', source: 'github', language: 'Python', text: 'python code 1', metadata: { estimatedTokens: 150, language: 'Python' } },
-      { id: 'gh-py-2', source: 'github', language: 'Python', text: 'python code 2', metadata: { estimatedTokens: 150, language: 'Python' } }, // crosses 250 -> 300
-      { id: 'gh-py-3', source: 'github', language: 'Python', text: 'python code 3', metadata: { estimatedTokens: 150, language: 'Python' } }, // skipped
-      { id: 'gh-rs-1', source: 'github', language: 'Rust', text: 'rust code 1', metadata: { estimatedTokens: 120, language: 'Rust' } }, // crosses 100 -> 120
-      { id: 'gh-zig-1', source: 'github', language: 'Zig', text: 'zig code 1', metadata: { estimatedTokens: 100, language: 'Zig' } }, // unlisted -> fills headroom (300+120=420 < 500 -> 520)
-      { id: 'gh-zig-2', source: 'github', language: 'Zig', text: 'zig code 2', metadata: { estimatedTokens: 100, language: 'Zig' } }, // skipped
+      { id: 'repoA-1', source: 'github', language: 'TypeScript', text: 'ts 1', metadata: { repository: 'facebook/repoA', stars: 50000, estimatedTokens: 100 } },
+      { id: 'repoA-2', source: 'github', language: 'TypeScript', text: 'ts 2', metadata: { repository: 'facebook/repoA', stars: 50000, estimatedTokens: 100 } },
+      { id: 'repoA-3', source: 'github', language: 'Markdown', text: 'md 1', metadata: { repository: 'facebook/repoA', stars: 50000, estimatedTokens: 50 } },
+
+      { id: 'repoB-1', source: 'github', language: 'Python', text: 'py 1', metadata: { repository: 'pallets/repoB', stars: 10000, estimatedTokens: 100 } },
+      { id: 'repoB-2', source: 'github', language: 'Python', text: 'py 2', metadata: { repository: 'pallets/repoB', stars: 10000, estimatedTokens: 100 } },
+      { id: 'repoB-3', source: 'github', language: 'C++', text: 'cpp 1', metadata: { repository: 'pallets/repoB', stars: 10000, estimatedTokens: 100 } },
+
+      { id: 'repoC-1', source: 'github', language: 'Python', text: 'py 3', metadata: { repository: 'user/repoC', stars: 10, estimatedTokens: 100 } },
     ];
+
     await fs.writeFile(
       path.join(inputDir, 'github.jsonl'),
       docs.map((d) => JSON.stringify(d)).join('\n') + '\n',
@@ -102,71 +107,37 @@ describe('SourceSelector Soft-Budget & Two-Tier Selection Tests', () => {
       reportOutputPath: reportPath,
       sourceBudgets: { github: 500 },
       githubLanguageBudgets: {
-        Python: 250,
-        Rust: 100,
+        TypeScript: 150,
+        Python: 150,
       },
     });
 
     const ghReport = report.sources['github'];
     expect(ghReport.configuredBudget).toBe(500);
-    // Tier 1: Python selects 2 docs (300 tokens), Rust selects 1 doc (120 tokens) = 420 tokens
-    // Tier 2: Zig (unlisted) adds 1 doc (100 tokens) -> 520 tokens >= 500 -> stops
-    expect(ghReport.selectedDocuments).toBe(4);
-    expect(ghReport.selectedTokens).toBe(520);
-    expect(ghReport.overshootTokens).toBe(20);
-  });
 
-  it('should redistribute unmet language deficit starting from top configured languages', async () => {
-    // Config: JavaScript (300), Python (200), TypeScript (200) -> Total 700 budget
-    // TypeScript only has 1 doc of 80 tokens (deficit = 120 tokens)
-    // JavaScript has 4 docs of 100 tokens (3 selected in Tier 1 = 300, 1 doc remaining = 100)
-    // Python has 2 docs of 100 tokens (2 selected in Tier 1 = 200, 1 doc remaining = 100)
-    const docs = [
-      { id: 'gh-js-1', source: 'github', language: 'JavaScript', text: 'js 1', metadata: { estimatedTokens: 100, language: 'JavaScript' } },
-      { id: 'gh-js-2', source: 'github', language: 'JavaScript', text: 'js 2', metadata: { estimatedTokens: 100, language: 'JavaScript' } },
-      { id: 'gh-js-3', source: 'github', language: 'JavaScript', text: 'js 3', metadata: { estimatedTokens: 100, language: 'JavaScript' } },
-      { id: 'gh-js-4', source: 'github', language: 'JavaScript', text: 'js 4', metadata: { estimatedTokens: 100, language: 'JavaScript' } }, // extra
+    // Repo A (250 tokens) and Repo B (300 tokens) are selected completely (550 tokens total)
+    // Repo C (low stars) is left unselected because 550 >= 500 budget
+    expect(ghReport.selectedDocuments).toBe(6);
+    expect(ghReport.selectedTokens).toBe(550);
+    expect(ghReport.overshootTokens).toBe(50);
 
-      { id: 'gh-py-1', source: 'github', language: 'Python', text: 'py 1', metadata: { estimatedTokens: 100, language: 'Python' } },
-      { id: 'gh-py-2', source: 'github', language: 'Python', text: 'py 2', metadata: { estimatedTokens: 100, language: 'Python' } },
-      { id: 'gh-py-3', source: 'github', language: 'Python', text: 'py 3', metadata: { estimatedTokens: 100, language: 'Python' } }, // extra
+    // Multi-language accounting accurately credited per language:
+    expect(ghReport.languages!['TypeScript'].selectedTokens).toBe(200);
+    expect(ghReport.languages!['TypeScript'].selectedDocuments).toBe(2);
 
-      { id: 'gh-ts-1', source: 'github', language: 'TypeScript', text: 'ts 1', metadata: { estimatedTokens: 80, language: 'TypeScript' } }, // only 80 tokens
-    ];
-    await fs.writeFile(
-      path.join(inputDir, 'github.jsonl'),
-      docs.map((d) => JSON.stringify(d)).join('\n') + '\n',
-      'utf-8'
-    );
+    expect(ghReport.languages!['Markdown'].selectedTokens).toBe(50);
+    expect(ghReport.languages!['Markdown'].selectedDocuments).toBe(1);
 
-    const selector = new SourceSelector();
-    const report = await selector.selectCorpus({
-      inputDir,
-      outputDir,
-      reportOutputPath: reportPath,
-      sourceBudgets: { github: 700 },
-      githubLanguageBudgets: {
-        JavaScript: 300,
-        Python: 200,
-        TypeScript: 200,
-      },
-    });
+    expect(ghReport.languages!['Python'].selectedTokens).toBe(200);
+    expect(ghReport.languages!['Python'].selectedDocuments).toBe(2);
 
-    const ghReport = report.sources['github'];
-    // In Tier 1: JS gets 3 docs (300), Python gets 2 docs (200), TS gets 1 doc (80) = 580 tokens. TS deficit = 120 tokens.
-    // In Tier 1.5: Deficit (120) goes to JS first from top -> JS takes gh-js-4 (100 tokens). Remaining deficit = 20 tokens.
-    // Next in top order is Python -> Python takes gh-py-3 (100 tokens, crossing remaining 20 deficit). Deficit exhausted!
-    expect(ghReport.languages!['JavaScript'].selectedDocuments).toBe(4);
-    expect(ghReport.languages!['JavaScript'].selectedTokens).toBe(400);
+    expect(ghReport.languages!['C++'].selectedTokens).toBe(100);
+    expect(ghReport.languages!['C++'].selectedDocuments).toBe(1);
 
-    expect(ghReport.languages!['Python'].selectedDocuments).toBe(3);
-    expect(ghReport.languages!['Python'].selectedTokens).toBe(300);
-
-    expect(ghReport.languages!['TypeScript'].selectedDocuments).toBe(1);
-    expect(ghReport.languages!['TypeScript'].selectedTokens).toBe(80);
-
-    // Total selected: 400 + 300 + 80 = 780 tokens (all 8 complete docs selected, none truncated)
-    expect(ghReport.selectedDocuments).toBe(8);
-    expect(ghReport.selectedTokens).toBe(780);
+    // Verify all 6 documents written into output/selected/github.jsonl
+    const outLines = (await fs.readFile(path.join(outputDir, 'github.jsonl'), 'utf-8'))
+      .trim()
+      .split('\n');
+    expect(outLines.length).toBe(6);
   });
 });

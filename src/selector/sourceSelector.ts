@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { SelectionConfig, SelectionConfigInput, SelectionReport, SelectionSourceReport, SelectionLanguageStats } from './types/index.js';
 import { SelectionConfigLoader } from './config/selectionConfigLoader.js';
@@ -207,9 +208,11 @@ export class SourceSelector {
   }
 
   /**
-   * Handles Two-Tier GitHub language budgeting:
-   * Tier 1: Configured language sub-budgets reserve their allocations first (soft-budget crossing rule).
-   * Tier 2: Unlisted languages contribute complete documents until overall GitHub source budget is reached.
+   * Handles 4-Phase Dynamic Whole-Repository GitHub Selection:
+   * 1. Profiles all eligible files by repository (multi-language composition & composite quality score).
+   * 2. Iteratively selects the best repository that satisfies current unmet language demand.
+   * 3. Selects complete repositories atomically without slicing or cherry-picking.
+   * 4. Accurately credits multi-language token contributions and fills residual capacity up to global budget.
    */
   private async selectGitHubSource(
     inputPath: string,
@@ -226,14 +229,26 @@ export class SourceSelector {
     let selectedDocs = 0;
 
     const langStats: Record<string, SelectionLanguageStats> = {};
+    interface GitHubRepoProfile {
+      repoId: string;
+      stars: number;
+      totalQualityScore: number;
+      docCount: number;
+      totalTokens: number;
+      languages: Record<string, number>;
+      langDocs: Record<string, number>;
+      tempFilePath: string;
+    }
+    const repoProfiles: Map<string, GitHubRepoProfile> = new Map();
 
-    // Group document lines by language in streaming memory buckets or write streams
-    const tempDir = path.join(path.dirname(outputPath), '.tmp_github_lang');
+    const tempDir = path.join(path.dirname(outputPath), '.tmp_github_repos');
     await fs.mkdir(tempDir, { recursive: true });
 
-    const langStreams: Record<string, any> = {};
+    const repoStreams: Record<string, any> = {};
     const fileStream = createReadStream(inputPath, { encoding: 'utf-8' });
     const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+
+    log(`  • Profiling candidate repositories and language compositions...`);
 
     for await (const line of rl) {
       const trimmed = line.trim();
@@ -244,6 +259,9 @@ export class SourceSelector {
         const doc: CorpusDocument = JSON.parse(trimmed);
         const tokens = this.getDocTokens(doc);
         const lang = this.getDocLanguage(doc);
+        const repoId = (doc.metadata as any)?.repository || doc.title?.split(' - ')[0] || 'standalone_files';
+        const repoHash = crypto.createHash('sha256').update(repoId).digest('hex').slice(0, 12);
+        const safeSlug = `${repoId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40)}_${repoHash}`;
 
         candidateTokens += tokens;
 
@@ -260,183 +278,159 @@ export class SourceSelector {
         langStats[lang].candidateTokens += tokens;
         langStats[lang].candidateDocuments++;
 
-        if (!langStreams[lang]) {
-          const langFilePath = path.join(tempDir, `${lang.replace(/[^a-zA-Z0-9_-]/g, '_')}.jsonl`);
-          langStreams[lang] = createWriteStream(langFilePath, { flags: 'w', encoding: 'utf-8' });
+        const docStars = Number((doc.metadata as any)?.stars) || 0;
+        const docQuality = Number((doc.metadata as any)?.qualityScore) || 50;
+
+        let profile = repoProfiles.get(repoId);
+        if (!profile) {
+          const tempFilePath = path.join(tempDir, `${safeSlug}.jsonl`);
+          profile = {
+            repoId,
+            stars: docStars,
+            totalQualityScore: docQuality,
+            docCount: 0,
+            totalTokens: 0,
+            languages: {},
+            langDocs: {},
+            tempFilePath,
+          };
+          repoProfiles.set(repoId, profile);
+        } else {
+          profile.stars = Math.max(profile.stars, docStars);
+          profile.totalQualityScore += docQuality;
         }
-        langStreams[lang].write(trimmed + '\n');
+
+        profile.docCount++;
+        profile.totalTokens += tokens;
+        profile.languages[lang] = (profile.languages[lang] || 0) + tokens;
+        profile.langDocs[lang] = (profile.langDocs[lang] || 0) + 1;
+
+        if (!repoStreams[safeSlug]) {
+          repoStreams[safeSlug] = createWriteStream(profile.tempFilePath, { flags: 'w', encoding: 'utf-8' });
+        }
+        repoStreams[safeSlug].write(trimmed + '\n');
       } catch {
         // Skip malformed lines
       }
     }
 
-    // Close and wait for all temp language stream handles to finish flushing
+    // Flush all temp repository streams
     await Promise.all(
-      Object.values(langStreams).map(
-        (s) => new Promise((resolve) => s.end(resolve))
-      )
+      Object.values(repoStreams).map((s: any) => new Promise((resolve) => s.end(resolve)))
     );
+
+    log(`  • Profiled ${repoProfiles.size.toLocaleString()} unique repositories across ${Object.keys(langStats).length} languages.`);
+
+    // Initialize unmet language demand
+    const unmetDemand: Record<string, number> = {};
+    for (const [lang, budget] of Object.entries(langBudgets)) {
+      unmetDemand[lang] = budget;
+    }
+
+    // Precalculate base quality score for each repository
+    const baseQualityMap = new Map<string, number>();
+    for (const [repoId, repo] of repoProfiles.entries()) {
+      const avgQuality = repo.docCount > 0 ? repo.totalQualityScore / repo.docCount : 50;
+      const docRatio = (repo.languages['Markdown'] || 0) / Math.max(1, repo.totalTokens);
+      const baseQuality = (Math.log10(repo.stars + 1) * 15) + avgQuality + (docRatio * 10);
+      baseQualityMap.set(repoId, baseQuality);
+    }
+
+    const calculateDynamicScore = (repo: GitHubRepoProfile) => {
+      const base = baseQualityMap.get(repo.repoId) || 50;
+      let demandAlignment = 0;
+      for (const [lang, tokens] of Object.entries(repo.languages)) {
+        const demand = unmetDemand[lang] || 0;
+        const target = langBudgets[lang] || 1;
+        if (demand > 0 && target > 0) {
+          demandAlignment += (tokens / repo.totalTokens) * Math.min(1.0, demand / target);
+        }
+      }
+      return base * (1 + demandAlignment * 3);
+    };
 
     const masterWriteStream = createWriteStream(outputPath, { flags: 'w', encoding: 'utf-8' });
 
-    // Tier 1: Process Configured Languages first
-    const configuredLangs = Object.keys(langBudgets);
-    const unlistedLangs = Object.keys(langStats).filter((l) => !(l in langBudgets));
+    log(`  • Selecting whole repositories iteratively based on dynamic demand & quality...`);
 
-    // Store remaining unselected lines per configured language for deficit refill
-    const unselectedLangsMap: Record<string, string[]> = {};
-    let totalLanguageDeficit = 0;
+    let remainingCandidates = Array.from(repoProfiles.values());
+    let selectedReposCount = 0;
 
-    log(`  • Tier 1: Processing ${configuredLangs.length} configured GitHub language budgets...`);
-    for (const lang of configuredLangs) {
-      if (!langStats[lang]) {
-        totalLanguageDeficit += (langBudgets[lang] || 0);
-        continue;
-      }
-      const budget = langBudgets[lang];
-      const langFilePath = path.join(tempDir, `${lang.replace(/[^a-zA-Z0-9_-]/g, '_')}.jsonl`);
-      if (!existsSync(langFilePath)) {
-        totalLanguageDeficit += budget;
-        continue;
+    while (remainingCandidates.length > 0) {
+      if (overallGithubBudget !== null && selectedTokens >= overallGithubBudget) {
+        break;
       }
 
-      const lStream = createReadStream(langFilePath, { encoding: 'utf-8' });
-      const lRl = readline.createInterface({ input: lStream, crlfDelay: Infinity });
+      // Find the repository with highest current dynamic priority score
+      let bestIdx = 0;
+      let bestScore = -Infinity;
 
-      unselectedLangsMap[lang] = [];
-      let langBudgetReached = false;
+      for (let i = 0; i < remainingCandidates.length; i++) {
+        const score = calculateDynamicScore(remainingCandidates[i]);
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = i;
+        }
+      }
 
-      for await (const line of lRl) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        const doc: CorpusDocument = JSON.parse(trimmed);
-        const tokens = this.getDocTokens(doc);
+      const [repo] = remainingCandidates.splice(bestIdx, 1);
 
-        if (!langBudgetReached) {
+      // Read repository file and write all its documents atomically
+      if (existsSync(repo.tempFilePath)) {
+        const rStream = createReadStream(repo.tempFilePath, { encoding: 'utf-8' });
+        const rRl = readline.createInterface({ input: rStream, crlfDelay: Infinity });
+
+        for await (const line of rRl) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
           masterWriteStream.write(trimmed + '\n');
-          selectedTokens += tokens;
-          selectedDocs++;
-          langStats[lang].selectedTokens += tokens;
-          langStats[lang].selectedDocuments++;
+        }
 
-          if (langStats[lang].selectedTokens >= budget) {
-            langBudgetReached = true;
+        selectedTokens += repo.totalTokens;
+        selectedDocs += repo.docCount;
+        selectedReposCount++;
+
+        // Update language accounting and reduce unmet demand dynamically
+        for (const [lang, tokens] of Object.entries(repo.languages)) {
+          if (!langStats[lang]) {
+            langStats[lang] = {
+              configuredBudget: langBudgets[lang] ?? null,
+              candidateTokens: 0,
+              candidateDocuments: 0,
+              selectedTokens: 0,
+              selectedDocuments: 0,
+              overshootTokens: 0,
+            };
           }
-        } else {
-          // Keep remaining candidate lines for surplus redistribution
-          unselectedLangsMap[lang].push(trimmed);
-        }
-      }
-
-      if (langStats[lang].selectedTokens < budget) {
-        const deficit = budget - langStats[lang].selectedTokens;
-        totalLanguageDeficit += deficit;
-        langStats[lang].deficitTokens = deficit;
-        log(`    ℹ️ ${lang} did not meet budget (${(langStats[lang].selectedTokens / 1_000_000).toFixed(2)}M / ${(budget / 1_000_000).toFixed(2)}M). Deficit: ${(deficit / 1_000_000).toFixed(2)}M tokens added to refill pool.`);
-      }
-    }
-
-    let totalSurplusRefilledTokens = 0;
-
-    // Tier 1.5: Deficit Surplus Redistribution Pass
-    // If any language did not meet its budget, redistribute the unmet overhead across configured languages from top
-    if (totalLanguageDeficit > 0) {
-      log(`  • Tier 1.5: Redistributing ${(totalLanguageDeficit / 1_000_000).toFixed(2)}M unmet budget across configured languages starting from top...`);
-      let remainingDeficit = totalLanguageDeficit;
-
-      for (const lang of configuredLangs) {
-        if (remainingDeficit <= 0) break;
-        const remainingDocs = unselectedLangsMap[lang];
-        if (!remainingDocs || remainingDocs.length === 0) continue;
-
-        let extraSelectedForLang = 0;
-        let extraDocsForLang = 0;
-
-        while (remainingDocs.length > 0 && remainingDeficit > 0) {
-          const nextLine = remainingDocs.shift()!;
-          const doc: CorpusDocument = JSON.parse(nextLine);
-          const tokens = this.getDocTokens(doc);
-
-          masterWriteStream.write(nextLine + '\n');
-          selectedTokens += tokens;
-          selectedDocs++;
           langStats[lang].selectedTokens += tokens;
-          langStats[lang].selectedDocuments++;
-          extraSelectedForLang += tokens;
-          extraDocsForLang++;
-          remainingDeficit -= tokens; // Soft-budget: includes crossing document
-        }
+          langStats[lang].selectedDocuments += (repo.langDocs[lang] || 0);
 
-        if (extraDocsForLang > 0) {
-          langStats[lang].absorbedSurplusTokens = (langStats[lang].absorbedSurplusTokens || 0) + extraSelectedForLang;
-          langStats[lang].absorbedSurplusDocuments = (langStats[lang].absorbedSurplusDocuments || 0) + extraDocsForLang;
-          totalSurplusRefilledTokens += extraSelectedForLang;
-          log(`    ↪️ ${lang} absorbed +${extraDocsForLang.toLocaleString()} docs (~${(extraSelectedForLang / 1_000_000).toFixed(2)}M tokens) from deficit pool.`);
-        }
-      }
-    }
-
-    // Finalize overshoot metrics for configured languages
-    for (const lang of configuredLangs) {
-      if (langStats[lang]) {
-        const budget = langBudgets[lang] || 0;
-        langStats[lang].overshootTokens = Math.max(0, langStats[lang].selectedTokens - budget);
-      }
-    }
-
-    // Tier 2: Unlisted Languages fill remaining GitHub budget headroom
-    log(`  • Tier 2: Processing ${unlistedLangs.length} unlisted languages against overall GitHub budget...`);
-    let unlistedBudgetReached = overallGithubBudget !== null && selectedTokens >= overallGithubBudget;
-
-    for (const lang of unlistedLangs) {
-      if (unlistedBudgetReached) break;
-      if (!langStats[lang]) continue;
-      const langFilePath = path.join(tempDir, `${lang.replace(/[^a-zA-Z0-9_-]/g, '_')}.jsonl`);
-      if (!existsSync(langFilePath)) continue;
-
-      const lStream = createReadStream(langFilePath, { encoding: 'utf-8' });
-      const lRl = readline.createInterface({ input: lStream, crlfDelay: Infinity });
-
-      for await (const line of lRl) {
-        if (!line.trim()) continue;
-        const doc: CorpusDocument = JSON.parse(line.trim());
-        const tokens = this.getDocTokens(doc);
-
-        // If overall GitHub budget is unconfigured, select 100%
-        if (overallGithubBudget === null) {
-          masterWriteStream.write(line + '\n');
-          selectedTokens += tokens;
-          selectedDocs++;
-          langStats[lang].selectedTokens += tokens;
-          langStats[lang].selectedDocuments++;
-          continue;
-        }
-
-        // Soft-budget rule: keep adding until overall GitHub budget is reached, including crossing doc
-        if (!unlistedBudgetReached) {
-          masterWriteStream.write(line + '\n');
-          selectedTokens += tokens;
-          selectedDocs++;
-          langStats[lang].selectedTokens += tokens;
-          langStats[lang].selectedDocuments++;
-
-          if (selectedTokens >= overallGithubBudget) {
-            unlistedBudgetReached = true;
-            break;
+          if (unmetDemand[lang] !== undefined) {
+            unmetDemand[lang] = Math.max(0, unmetDemand[lang] - tokens);
           }
         }
       }
-
-      langStats[lang].overshootTokens = 0;
     }
 
     masterWriteStream.end();
+    await new Promise<void>((resolve) => masterWriteStream.on('finish', () => resolve()));
 
-    // Clean up temporary language files
-    await fs.rm(tempDir, { recursive: true, force: true });
+    // Clean up temp repository directory
+    try {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    } catch {
+      // Ignore cleanup error
+    }
+
+    // Calculate overshoot for configured languages
+    for (const [lang, budget] of Object.entries(langBudgets)) {
+      if (langStats[lang] && langStats[lang].selectedTokens > budget) {
+        langStats[lang].overshootTokens = langStats[lang].selectedTokens - budget;
+      }
+    }
 
     const overshootTokens = overallGithubBudget !== null ? Math.max(0, selectedTokens - overallGithubBudget) : 0;
-    log(`  ✅ Selected ${selectedDocs.toLocaleString()} / ${candidateDocs.toLocaleString()} GitHub docs (~${(selectedTokens / 1_000_000).toFixed(2)}M tokens, overshoot: ${overshootTokens.toLocaleString()} tokens).`);
+    log(`  ✅ Selected ${selectedReposCount.toLocaleString()} complete repositories (${selectedDocs.toLocaleString()} docs, ~${(selectedTokens / 1_000_000).toFixed(2)}M tokens, overshoot: ${overshootTokens.toLocaleString()} tokens).`);
 
     return {
       source: 'github',
@@ -446,8 +440,6 @@ export class SourceSelector {
       selectedTokens,
       selectedDocuments: selectedDocs,
       overshootTokens,
-      totalDeficitTokens: totalLanguageDeficit,
-      totalSurplusRefilledTokens,
       languages: langStats,
     };
   }
