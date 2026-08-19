@@ -103,8 +103,8 @@ export class ParallelDedupOrchestrator {
       };
     }
 
-    // Partition files across workers
-    const workerCount = Math.min(numCores, inputFiles.length);
+    // Partition files across workers (cap at 32 for optimal I/O balance)
+    const workerCount = Math.min(numCores, inputFiles.length, 32);
     const partitions: string[][] = Array.from({ length: workerCount }, () => []);
     inputFiles.forEach((file, idx) => {
       partitions[idx % workerCount].push(file);
@@ -225,18 +225,16 @@ export class ParallelDedupOrchestrator {
       }
     };
 
-    // Determine path to worker script
-    const isTs = __filename.endsWith('.ts');
-    const workerScriptPath = path.resolve(__dirname, isTs ? 'workers/dedupWorker.ts' : 'workers/dedupWorker.js');
-    const execArgv = isTs ? ['--import', 'tsx'] : [];
+    // Determine path to worker bootstrap and target script
+    const bootstrapPath = path.resolve(__dirname, 'workers/dedupWorkerBootstrap.js');
+    const targetWorkerPath = path.resolve(__dirname, 'workers/dedupWorker.ts');
 
     // Run Pass 1 across worker threads
     await Promise.all(
       partitions.map((files, workerIdx) => {
         return new Promise<void>((resolve, reject) => {
-          const worker = new Worker(workerScriptPath, {
-            workerData: { mode: 'pass1_fingerprint', files },
-            execArgv,
+          const worker = new Worker(bootstrapPath, {
+            workerData: { mode: 'pass1_fingerprint', files, workerPath: targetWorkerPath },
           });
 
           worker.on('message', (msg) => {
@@ -280,14 +278,14 @@ export class ParallelDedupOrchestrator {
     await Promise.all(
       partitions.map((files, workerIdx) => {
         return new Promise<void>((resolve, reject) => {
-          const worker = new Worker(workerScriptPath, {
+          const worker = new Worker(bootstrapPath, {
             workerData: {
               mode: 'pass2_write',
               files,
               duplicateIds: duplicateIdArray,
               outputDir: path.dirname(outputPath),
+              workerPath: targetWorkerPath,
             },
-            execArgv,
           });
 
           worker.on('message', (msg) => {
