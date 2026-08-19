@@ -1,4 +1,3 @@
-import { parentPort, workerData } from 'node:worker_threads';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import readline from 'node:readline';
 import crypto from 'node:crypto';
@@ -20,18 +19,6 @@ export interface DocumentFingerprint {
   astHash?: string;
   tokens: number;
   qualityScore: number;
-}
-
-export interface WorkerPass1Payload {
-  mode: 'pass1_fingerprint';
-  files: string[];
-}
-
-export interface WorkerPass2Payload {
-  mode: 'pass2_write';
-  files: string[];
-  duplicateIds: string[];
-  outputDir: string;
 }
 
 const qualityScorer = new QualityScorer();
@@ -110,7 +97,7 @@ async function runPass1(files: string[]) {
         processedCount++;
 
         if (fingerprints.length >= 2500) {
-          parentPort?.postMessage({ type: 'fingerprints', batch: fingerprints, count: processedCount });
+          process.send?.({ type: 'fingerprints', batch: fingerprints, count: processedCount });
           fingerprints.length = 0;
         }
       } catch {
@@ -120,10 +107,10 @@ async function runPass1(files: string[]) {
   }
 
   if (fingerprints.length > 0) {
-    parentPort?.postMessage({ type: 'fingerprints', batch: fingerprints, count: processedCount });
+    process.send?.({ type: 'fingerprints', batch: fingerprints, count: processedCount });
   }
 
-  parentPort?.postMessage({ type: 'pass1_done', totalProcessed: processedCount });
+  process.send?.({ type: 'pass1_done', totalProcessed: processedCount });
 }
 
 async function runPass2(files: string[], duplicateIdArray: string[], outputDir: string) {
@@ -177,18 +164,17 @@ async function runPass2(files: string[], duplicateIdArray: string[], outputDir: 
     Object.values(sourceStreams).map((s: any) => new Promise((resolve) => s.end(resolve)))
   );
 
-  parentPort?.postMessage({ type: 'pass2_done', stats });
+  process.send?.({ type: 'pass2_done', stats });
 }
 
-if (parentPort && workerData) {
-  const payload = workerData;
-  if (payload.mode === 'pass1_fingerprint') {
-    runPass1(payload.files).catch((err) => {
-      parentPort?.postMessage({ type: 'error', error: String(err) });
+process.on('message', (msg: any) => {
+  if (msg.mode === 'pass1_fingerprint') {
+    runPass1(msg.files).catch((err) => {
+      process.send?.({ type: 'error', error: String(err) });
     });
-  } else if (payload.mode === 'pass2_write') {
-    runPass2(payload.files, payload.duplicateIds, payload.outputDir).catch((err) => {
-      parentPort?.postMessage({ type: 'error', error: String(err) });
+  } else if (msg.mode === 'pass2_write') {
+    runPass2(msg.files, msg.duplicateIds, msg.outputDir).catch((err) => {
+      process.send?.({ type: 'error', error: String(err) });
     });
   }
-}
+});

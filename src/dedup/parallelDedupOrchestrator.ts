@@ -1,12 +1,11 @@
-import { Worker } from 'node:worker_threads';
+import { fork, ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
-import fsSync from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { DedupConfig, DedupConfigInput } from './config/dedupConfig.js';
 import { DedupConfigLoader } from './config/dedupConfigLoader.js';
-import { DedupReport, DedupReportSchema, DuplicateAuditRecord } from './types/index.js';
+import { DedupReport, DuplicateAuditRecord } from './types/index.js';
 import { DedupReader } from './storage/dedupReader.js';
 import { DedupWriter } from './storage/dedupWriter.js';
 import { DocumentFingerprint } from './workers/dedupWorker.js';
@@ -18,8 +17,8 @@ export type DedupProgressCallback = (message: string) => void;
 
 /**
  * ParallelDedupOrchestrator:
- * High-Throughput 16-32 Core Parallel Map-Reduce Deduplication Engine.
- * Slashes runtime from 40+ minutes down to ~2 minutes across 5.88M documents.
+ * High-Throughput Multi-Core Parallel Map-Reduce Deduplication Engine.
+ * Spawns child worker processes across CPU cores for maximum parallel throughput with live streaming progress.
  */
 export class ParallelDedupOrchestrator {
   private readonly config: DedupConfig;
@@ -82,7 +81,7 @@ export class ParallelDedupOrchestrator {
     log(`======================================================`);
     log(`Input Corpus : "${corpusInputPath}"`);
     log(`Output Dir   : "${path.dirname(outputPath)}"`);
-    log(`CPU Threads  : ${numCores} parallel worker cores`);
+    log(`CPU Cores    : ${numCores} available`);
 
     const inputFiles = await this.discoverJsonlFiles(corpusInputPath);
     log(`Discovered ${inputFiles.length} candidate JSONL files to process.`);
@@ -103,7 +102,7 @@ export class ParallelDedupOrchestrator {
       };
     }
 
-    // Partition files across workers (cap at 32 for optimal I/O balance)
+    // Partition files across workers (balanced between 8 and 32 worker processes)
     const workerCount = Math.min(numCores, inputFiles.length, 32);
     const partitions: string[][] = Array.from({ length: workerCount }, () => []);
     inputFiles.forEach((file, idx) => {
@@ -114,10 +113,13 @@ export class ParallelDedupOrchestrator {
     await this.writer.initPerSourceDirectory(path.dirname(outputPath), corpusInputPath);
     await this.writer.initAuditLog(auditLogPath);
 
+    const isTs = __filename.endsWith('.ts');
+    const workerScriptPath = path.resolve(__dirname, isTs ? 'workers/dedupWorker.ts' : 'workers/dedupWorker.js');
+
     // ==========================================
     // PASS 1: PARALLEL FINGERPRINTING & INDEXING
     // ==========================================
-    log(`\n🚀 [PASS 1/2] Parallel Fingerprinting across ${workerCount} worker cores...`);
+    log(`\n🚀 [PASS 1/2] Parallel Fingerprinting across ${workerCount} worker processes...`);
 
     const globalExactHashes = new Map<string, { id: string; score: number }>();
     const globalNormalizedHashes = new Map<string, { id: string; score: number }>();
@@ -131,6 +133,7 @@ export class ParallelDedupOrchestrator {
     let totalDocsEvaluated = 0;
     let exactDuplicates = 0;
     let nearDuplicates = 0;
+    let lastLogDocCount = 0;
 
     const processBatch = (batch: DocumentFingerprint[]) => {
       for (const fp of batch) {
@@ -223,35 +226,46 @@ export class ParallelDedupOrchestrator {
           simMap.set(fp.simHash, { id: fp.id, score: fp.qualityScore });
         }
       }
+
+      if (totalDocsEvaluated - lastLogDocCount >= 50000) {
+        lastLogDocCount = totalDocsEvaluated;
+        const elapsedSec = Math.max(1, (Date.now() - startTime) / 1000);
+        const rate = Math.round(totalDocsEvaluated / elapsedSec);
+        log(`  [Pass 1 Indexing] ${totalDocsEvaluated.toLocaleString()} docs indexed... (${duplicateIds.size.toLocaleString()} duplicates found, ${rate.toLocaleString()} docs/s)`);
+      }
     };
 
-    // Determine path to worker bootstrap and target script
-    const bootstrapPath = path.resolve(__dirname, 'workers/dedupWorkerBootstrap.js');
-    const targetWorkerPath = path.resolve(__dirname, 'workers/dedupWorker.ts');
-
-    // Run Pass 1 across worker threads
+    // Run Pass 1 across child worker processes
     await Promise.all(
       partitions.map((files, workerIdx) => {
         return new Promise<void>((resolve, reject) => {
-          const worker = new Worker(bootstrapPath, {
-            workerData: { mode: 'pass1_fingerprint', files, workerPath: targetWorkerPath },
+          const child: ChildProcess = fork(workerScriptPath, [], {
+            execArgv: process.execArgv,
           });
 
-          worker.on('message', (msg) => {
+          child.on('message', (msg: any) => {
             if (msg.type === 'fingerprints') {
               processBatch(msg.batch);
             } else if (msg.type === 'pass1_done') {
-              log(`  [Worker ${workerIdx + 1}/${workerCount}] Finished indexing partition (${msg.totalProcessed.toLocaleString()} docs).`);
+              child.kill();
               resolve();
             } else if (msg.type === 'error') {
+              child.kill();
               reject(new Error(msg.error));
             }
           });
 
-          worker.on('error', reject);
-          worker.on('exit', (code) => {
-            if (code !== 0) reject(new Error(`Worker ${workerIdx} exited with code ${code}`));
+          child.on('error', (err) => {
+            reject(err);
           });
+
+          child.on('exit', (code) => {
+            if (code !== 0 && code !== null) {
+              reject(new Error(`Worker ${workerIdx} exited with code ${code}`));
+            }
+          });
+
+          child.send({ mode: 'pass1_fingerprint', files });
         });
       })
     );
@@ -270,7 +284,7 @@ export class ParallelDedupOrchestrator {
     // PASS 2: PARALLEL DIRECT STREAM WRITING
     // ==========================================
     const pass2Start = Date.now();
-    log(`\n🚀 [PASS 2/2] Parallel Streaming Unique Documents directly to output/deduplicated/*.jsonl...`);
+    log(`\n🚀 [PASS 2/2] Parallel Streaming Unique Documents across ${workerCount} workers...`);
 
     const perSourceBreakdown: Record<string, { total: number; accepted: number; rejected: number; totalTokens: number; acceptedTokens: number; rejectedTokens: number }> = {};
     const duplicateIdArray = Array.from(duplicateIds);
@@ -278,19 +292,12 @@ export class ParallelDedupOrchestrator {
     await Promise.all(
       partitions.map((files, workerIdx) => {
         return new Promise<void>((resolve, reject) => {
-          const worker = new Worker(bootstrapPath, {
-            workerData: {
-              mode: 'pass2_write',
-              files,
-              duplicateIds: duplicateIdArray,
-              outputDir: path.dirname(outputPath),
-              workerPath: targetWorkerPath,
-            },
+          const child: ChildProcess = fork(workerScriptPath, [], {
+            execArgv: process.execArgv,
           });
 
-          worker.on('message', (msg) => {
+          child.on('message', (msg: any) => {
             if (msg.type === 'pass2_done') {
-              // Aggregate worker stats
               for (const [src, s] of Object.entries(msg.stats as Record<string, any>)) {
                 if (!perSourceBreakdown[src]) {
                   perSourceBreakdown[src] = { total: 0, accepted: 0, rejected: 0, totalTokens: 0, acceptedTokens: 0, rejectedTokens: 0 };
@@ -302,16 +309,29 @@ export class ParallelDedupOrchestrator {
                 perSourceBreakdown[src].acceptedTokens += s.acceptedTokens;
                 perSourceBreakdown[src].rejectedTokens += s.rejectedTokens;
               }
-              log(`  [Worker ${workerIdx + 1}/${workerCount}] Finished streaming unique documents.`);
+              child.kill();
               resolve();
             } else if (msg.type === 'error') {
+              child.kill();
               reject(new Error(msg.error));
             }
           });
 
-          worker.on('error', reject);
-          worker.on('exit', (code) => {
-            if (code !== 0) reject(new Error(`Worker ${workerIdx} exited with code ${code}`));
+          child.on('error', (err) => {
+            reject(err);
+          });
+
+          child.on('exit', (code) => {
+            if (code !== 0 && code !== null) {
+              reject(new Error(`Worker ${workerIdx} exited with code ${code}`));
+            }
+          });
+
+          child.send({
+            mode: 'pass2_write',
+            files,
+            duplicateIds: duplicateIdArray,
+            outputDir: path.dirname(outputPath),
           });
         });
       })
