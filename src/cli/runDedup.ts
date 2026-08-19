@@ -1,5 +1,5 @@
 import '../utils/polyfill.js';
-import { DedupOrchestrator } from '../dedup/dedupOrchestrator.js';
+import { ParallelDedupOrchestrator } from '../dedup/parallelDedupOrchestrator.js';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -7,7 +7,7 @@ async function main() {
   const outputPath = args[1] || 'output/deduplicated/deduplicated.jsonl';
   const reportPath = args[2] || 'output/deduplicated/duplicates_removed.json';
 
-  const orchestrator = new DedupOrchestrator({
+  const orchestrator = new ParallelDedupOrchestrator({
     corpusInputPath,
     deduplicatedOutputPath: outputPath,
     reportOutputPath: reportPath,
