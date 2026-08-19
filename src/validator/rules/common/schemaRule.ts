@@ -26,7 +26,8 @@ export class SchemaRule implements ValidationRule {
       };
     }
 
-    if (!document.source || typeof document.source !== 'string') {
+    const source = document.source || document.plugin || (document.type === 'book' ? 'books' : undefined);
+    if (!source || typeof source !== 'string') {
       return {
         ruleName: this.name,
         severity: this.severity,

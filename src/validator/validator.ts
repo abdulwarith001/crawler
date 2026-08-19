@@ -150,10 +150,11 @@ export class Validator {
         const subdirs = new Set(items.filter((i) => i.isDirectory()).map((i) => i.name));
 
         for (const item of items) {
+          if (item.name.startsWith('.') || item.name === '.ipynb_checkpoints') continue;
           const fullPath = path.join(dir, item.name);
           if (item.isDirectory()) {
             results.push(...(await getAllJsonlFiles(fullPath)));
-          } else if (item.isFile() && item.name.endsWith('.jsonl')) {
+          } else if (item.isFile() && item.name.endsWith('.jsonl') && !item.name.includes('-checkpoint')) {
             const baseName = item.name.replace(/\.jsonl$/i, '');
             // Only skip a top-level file if an exact matching subdirectory exists (e.g. documentation.jsonl when documentation/ directory exists)
             if (dir !== transformedDir || !subdirs.has(baseName)) {
@@ -200,6 +201,12 @@ export class Validator {
 
         try {
           const doc = JSON.parse(trimmed);
+          if (doc.type === 'book' && !doc.source) {
+            doc.source = 'books';
+          }
+          if (doc.fullText && !doc.text) {
+            doc.text = doc.fullText;
+          }
           const result = await this.engine.validate(doc, doc.source || sourceName);
           this.reporter.recordResult(result);
 

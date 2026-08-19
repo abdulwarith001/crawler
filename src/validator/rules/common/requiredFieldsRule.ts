@@ -11,7 +11,7 @@ export class RequiredFieldsRule implements ValidationRule {
 
   public validate(document: any, context: ValidationContext): ValidationIssue | null {
     const title = document?.title || document?.repository || document?.name;
-    const text = document?.text;
+    const text = document?.text || document?.fullText;
 
     if (!title || typeof title !== 'string' || !title.trim()) {
       return {

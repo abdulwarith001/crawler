@@ -14,8 +14,8 @@ export class LengthRule implements ValidationRule {
   public readonly severity = ValidationSeverity.ERROR;
 
   public validate(document: any, context: ValidationContext): ValidationIssue | null {
-    const text = document?.text || '';
-    const isBook = context.source === 'books' || document?.source === 'books' || document?.plugin === 'books';
+    const text = document?.text || document?.fullText || '';
+    const isBook = context.source === 'books' || document?.source === 'books' || document?.plugin === 'books' || document?.type === 'book';
     const minLength = context.config?.minDocumentLength ?? 20;
     const maxLength = isBook ? 500_000_000 : (context.config?.maxDocumentLength ?? 5_000_000);
 
