@@ -1,50 +1,41 @@
-# 🕷️ 7-Stage Data Pipeline Documentation
+# 🕷️ Complete Pretraining Data Pipeline Documentation
 
-This directory contains detailed technical documentation for each stage of the automated multi-source dataset preparation pipeline.
-
----
-
-## 🗺️ Pipeline Architecture & Stages
-
-```
-┌─────────────┐     ┌─────────────┐     ┌──────────────┐     ┌──────────────┐
-│ Stage 1     │ ──> │ Stage 2     │ ──> │ Stage 3      │ ──> │ Stage 4      │
-│ Collectors  │     │ Extractors  │     │ Transformers │     │ Validator    │
-└─────────────┘     └─────────────┘     └──────────────┘     └──────────────┘
-                                                                     │
-┌─────────────┐     ┌─────────────┐     ┌──────────────┐             │
-│ Stage 7     │ <── │ Stage 6     │ <── │ Stage 5      │ <───────────┘
-│ Splitter    │     │ Corpus      │     │ Deduplication│
-└─────────────┘     └─────────────┘     └──────────────┘
-```
+This directory contains technical architecture documentation for each stage of the multi-source pretraining dataset preparation pipeline.
 
 ---
 
-## 📚 Stage Documentation Index
+## 🗺️ Complete End-to-End Pipeline Architecture
 
-| Stage | Document | Purpose & Responsibilities |
-|:------|:---------|:---------------------------|
-| **Stage 1** | [COLLECTORS.md](COLLECTORS.md) | Multi-plugin raw data harvesting (GitHub, DevDocs, Docs, Stack Overflow, Wikipedia, Books, Reddit, Common Crawl). |
-| **Stage 2** | [EXTRACTORS.md](EXTRACTORS.md) | Worker pools & HTML/Markdown structure extraction to `.jsonl`. |
-| **Stage 3** | [TRANSFORMERS.md](TRANSFORMERS.md) | Text formatting, section filtering, LLM instruction document assembly. |
-| **Stage 4** | [VALIDATOR.md](VALIDATOR.md) | Quality gates, universal schema rules, UTF-8 checks, rejection logging. |
-| **Stage 5** | [DEDUPLICATION_ENGINE.md](DEDUPLICATION_ENGINE.md) | MinHash & SimHash near-duplicate document removal across sources. |
-| **Stage 6** | [CORPUS_BUILDER.md](CORPUS_BUILDER.md) | Merging deduplicated data into official immutable release bundle (`corpus.jsonl`). |
-| **Stage 7** | [DATASET_SPLITTER.md](DATASET_SPLITTER.md) | Deterministic train / val / test splitting (`train.jsonl`, `val.jsonl`, `test.jsonl`). |
-| **Stage 8** | [BACKUP.md](BACKUP.md) & [PARQUET_EXPORT.md](PARQUET_EXPORT.md) | Multipart Hugging Face backup, secret filtering, checkpoint restore & ZSTD Parquet release. |
+```text
+┌──────────────┐     ┌──────────────┐     ┌───────────────┐
+│ 1. Harvest   │ ──> │ 2. Extract   │ ──> │ 3. Transform  │
+│ (Collectors) │     │ (Extractors) │     │ (Transformers)│
+└──────────────┘     └──────────────┘     └───────────────┘
+                                                  │
+┌──────────────┐     ┌──────────────┐             │
+│ 5. Dedup     │ <── │ 4. Validate  │ <───────────┘
+│ (Global Dedup│     │ (Schema & QA)│
+└──────────────┘     └──────────────┘
+       │
+       ↓
+┌──────────────┐     ┌──────────────┐     ┌───────────────┐     ┌──────────────┐
+│ 6. Select    │ ──> │ 7. Split     │ ──> │ 8. Assemble   │ ──> │ 9. Export    │
+│ (Soft Budget)│     │ (Stratified) │     │ (Final Corpus)│     │ (Parquet & HF│
+└──────────────┘     └──────────────┘     └───────────────┘     └──────────────┘
+```
 
 ---
 
-## ⚡ Execution Shortcut
+## 📚 Documentation Index
 
-Run the entire pipeline from end to end:
-
-```bash
-NODE_OPTIONS="--max-old-space-size=40960" npm run pipeline
-```
-
-Or skip raw data collection if files are already downloaded:
-
-```bash
-NODE_OPTIONS="--max-old-space-size=40960" npm run pipeline -- --skip-collect
-```
+| Step | Stage Module | CLI Command | Output Path | Document Link |
+| :--- | :--- | :--- | :--- | :--- |
+| **1** | **Collectors** | `npm run collect:<plugin>` | `output/raw/{source}/` | [COLLECTORS.md](COLLECTORS.md) |
+| **2** | **Extractors** | `npm run extract:<plugin>` | `output/extracted/{source}/` | [EXTRACTORS.md](EXTRACTORS.md) |
+| **3** | **Transformers** | `npm run transform:<plugin>` | `output/transformed/{source}/` | [TRANSFORMERS.md](TRANSFORMERS.md) |
+| **4** | **Validator** | `npm run validate` | `output/validated/{source}.jsonl` | [VALIDATOR.md](VALIDATOR.md) |
+| **5** | **Global Dedup** | `npm run dedup` | `output/deduplicated/{source}.jsonl` | [DEDUPLICATION_ENGINE.md](DEDUPLICATION_ENGINE.md) |
+| **6** | **Source Selector** | `npm run select:corpus` | `output/selected/{source}.jsonl` | [SELECTION.md](SELECTION.md) |
+| **7** | **Stratified Splitter** | `npm run split:dataset` | `output/split/{train,val,test}/` | [DATASET_SPLITTER.md](DATASET_SPLITTER.md) |
+| **8** | **Corpus Assembler** | `npm run build:corpus` | `output/final/{train,val,test}.{jsonl,txt}` | [CORPUS_BUILDER.md](CORPUS_BUILDER.md) |
+| **9** | **Parquet & Backup** | `python3 backup/export_parquet.py` | Hugging Face Dataset Repo | [PARQUET_EXPORT.md](PARQUET_EXPORT.md) & [BACKUP.md](BACKUP.md) |

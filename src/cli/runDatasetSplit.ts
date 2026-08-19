@@ -8,7 +8,9 @@ function parseArgs(args: string[]): SplitterConfigInput {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
 
-    if (arg === '--input' && args[i + 1]) {
+    if ((arg === '--input' || arg === '--input-dir') && args[i + 1]) {
+      options.inputDir = args[++i];
+    } else if (arg === '--input-path' && args[i + 1]) {
       options.inputPath = args[++i];
     } else if (arg === '--output' && args[i + 1]) {
       options.outputDir = args[++i];

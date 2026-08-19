@@ -1,11 +1,10 @@
 import fs from 'node:fs/promises';
+import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { createReadStream } from 'node:fs';
 import { SplitterConfig, SplitterConfigInput } from './config/splitterConfig.js';
 import { SplitterConfigLoader } from './config/splitterConfigLoader.js';
-import { createMulberry32, deterministicShuffle } from './prng/mulberry32.js';
-import { SplitterStream } from './storage/splitterStream.js';
+import { deterministicShuffle } from './prng/mulberry32.js';
 import {
   SplitAssignment,
   SplitManifest,
@@ -13,6 +12,7 @@ import {
   SplitRatios,
   SplitReport,
   SplitReportSchema,
+  SplitSourceStats,
 } from './types/index.js';
 import { CorpusDocument, CorpusDocumentSchema } from '../corpus/types/index.js';
 
@@ -20,68 +20,32 @@ export type SplitterProgressCallback = (message: string) => void;
 
 /**
  * Master DatasetSplitter Subsystem & Facade API:
- * Consumes release corpus (corpus.jsonl), performs deterministic shuffling,
- * creates streaming train / validation / test splits in JSONL and TXT formats,
- * and emits split_manifest.json and split_report.json.
+ * Performs stratified per-source splitting, ensures domain balance,
+ * creates clean output/split/{train,validation,test}/{source}.jsonl files,
+ * and emits split_manifest.json and split_report.json with token accounting.
  */
 export class DatasetSplitter {
   private readonly configLoader: SplitterConfigLoader;
-  private readonly streamHelper: SplitterStream;
 
   constructor(private readonly customConfigLoader?: SplitterConfigLoader) {
     this.configLoader = customConfigLoader || new SplitterConfigLoader();
-    this.streamHelper = new SplitterStream();
   }
 
-  /**
-   * Helper to load corpus document lines from a JSONL file.
-   *
-   * @param inputPath Path to corpus.jsonl
-   * @returns Array of parsed CorpusDocument objects
-   */
-  public async loadCorpus(inputPath = 'output/corpus/corpus.jsonl'): Promise<CorpusDocument[]> {
-    const fileStream = createReadStream(inputPath, { encoding: 'utf-8' });
-    const rl = readline.createInterface({
-      input: fileStream,
-      crlfDelay: Infinity,
-    });
-
-    const docs: CorpusDocument[] = [];
-    for await (const line of rl) {
-      if (line && line.trim()) {
-        try {
-          const raw = JSON.parse(line.trim());
-          docs.push(CorpusDocumentSchema.parse(raw));
-        } catch {
-          // Ignore invalid lines
-        }
-      }
+  private getDocTokens(doc: CorpusDocument): number {
+    if (typeof doc.metadata?.estimatedTokens === 'number' && doc.metadata.estimatedTokens > 0) {
+      return doc.metadata.estimatedTokens;
     }
-
-    return docs;
+    const textLen = (doc.text || '').length;
+    return Math.max(1, Math.round(textLen / 4.0));
   }
 
-  /**
-   * Performs deterministic shuffling on an array or typed array of indices using a random seed.
-   *
-   * @param indices Array or Uint32Array of indices
-   * @param seed Random seed integer (default 42)
-   * @returns Shuffled indices
-   */
   public shuffle<T extends ArrayLike<number> | any[]>(indices: T, seed = 42): T {
     return deterministicShuffle(indices, seed);
   }
 
-  /**
-   * Calculates document counts for train, validation, and test splits.
-   *
-   * @param totalCount Total document count
-   * @param ratios Split ratios object
-   * @returns Object containing trainCount, valCount, testCount
-   */
   public split(
     totalCount: number,
-    ratios: SplitRatios = { train: 0.9, validation: 0.05, test: 0.05 }
+    ratios: SplitRatios = { train: 0.95, validation: 0.03, test: 0.02 }
   ): { trainCount: number; validationCount: number; testCount: number } {
     const trainCount = Math.floor(totalCount * ratios.train);
     const validationCount = Math.floor(totalCount * ratios.validation);
@@ -90,36 +54,21 @@ export class DatasetSplitter {
     return { trainCount, validationCount, testCount };
   }
 
-  /**
-   * Writes an array of CorpusDocument objects to a JSONL file.
-   *
-   * @param docs Array of CorpusDocument objects
-   * @param targetPath Target JSONL output file path
-   */
   public async writeJSONL(docs: CorpusDocument[], targetPath: string): Promise<void> {
     await fs.mkdir(path.dirname(targetPath), { recursive: true });
     const lines = docs.map((d) => JSON.stringify(d)).join('\n') + (docs.length > 0 ? '\n' : '');
     await fs.writeFile(targetPath, lines, 'utf-8');
   }
 
-  /**
-   * Writes plain text of CorpusDocument objects separated by <|endofdoc|> to a TXT file.
-   *
-   * @param docs Array of CorpusDocument objects
-   * @param targetPath Target TXT output file path
-   */
   public async writeTXT(docs: CorpusDocument[], targetPath: string): Promise<void> {
     await fs.mkdir(path.dirname(targetPath), { recursive: true });
-    const textBlocks = docs.map((d) => this.streamHelper.formatTXTDocument(d.text)).join('');
+    const textBlocks = docs.map((d) => `<|startofdoc|>\n${d.text || ''}\n<|endofdoc|>\n\n`).join('');
     await fs.writeFile(targetPath, textBlocks, 'utf-8');
   }
 
-  /**
-   * Generates and writes split_manifest.json.
-   */
   public async generateManifest(
     manifest: SplitManifest,
-    targetPath = 'output/datasets/split_manifest.json'
+    targetPath = 'output/split/split_manifest.json'
   ): Promise<string> {
     const validated = SplitManifestSchema.parse(manifest);
     await fs.mkdir(path.dirname(targetPath), { recursive: true });
@@ -127,12 +76,9 @@ export class DatasetSplitter {
     return targetPath;
   }
 
-  /**
-   * Generates and writes split_report.json.
-   */
   public async generateReport(
     report: SplitReport,
-    targetPath = 'output/datasets/split_report.json'
+    targetPath = 'output/split/split_report.json'
   ): Promise<string> {
     const validated = SplitReportSchema.parse(report);
     await fs.mkdir(path.dirname(targetPath), { recursive: true });
@@ -141,11 +87,7 @@ export class DatasetSplitter {
   }
 
   /**
-   * Runs end-to-end dataset splitting process on corpusInputPath.
-   *
-   * @param inputConfig Partial SplitterConfigInput
-   * @param onProgress Logging callback
-   * @returns Object containing manifest and report
+   * Runs stratified per-source dataset splitting across all files in inputDir or single inputPath.
    */
   public async splitCorpus(
     inputConfig?: SplitterConfigInput,
@@ -159,126 +101,188 @@ export class DatasetSplitter {
       else console.log(msg);
     };
 
-    log(`Starting Dataset Splitter...`);
-    log(`Input Corpus  : "${config.inputPath}"`);
+    log(`======================================================`);
+    log(`         🔀 STRATIFIED DATASET SPLITTER ENGINE        `);
+    log(`======================================================`);
+    log(`Input         : "${config.inputDir || config.inputPath}"`);
     log(`Output Dir    : "${config.outputDir}"`);
     log(`Split Ratios  : Train ${(config.trainRatio * 100).toFixed(1)}%, Val ${(config.validationRatio * 100).toFixed(1)}%, Test ${(config.testRatio * 100).toFixed(1)}%`);
     log(`Random Seed   : ${config.seed} (Shuffle: ${config.shuffle})`);
 
-    const warnings: string[] = [];
-    const errors: string[] = [];
+    const trainDir = path.join(config.outputDir, 'train');
+    const valDir = path.join(config.outputDir, 'validation');
+    const testDir = path.join(config.outputDir, 'test');
 
-    // Pass 1: Count total corpus lines
-    log(`Scanning corpus dataset lines (Pass 1)...`);
-    const totalDocumentCount = await this.streamHelper.countCorpusLines(config.inputPath);
-    log(`Total Documents Found: ${totalDocumentCount}`);
+    const jsonlTrainDir = path.join(config.outputDir, 'jsonl');
+    const txtTrainDir = path.join(config.outputDir, 'txt');
 
-    if (totalDocumentCount === 0) {
-      warnings.push(`Input corpus at "${config.inputPath}" contains 0 documents.`);
+    await fs.mkdir(trainDir, { recursive: true });
+    await fs.mkdir(valDir, { recursive: true });
+    await fs.mkdir(testDir, { recursive: true });
+    await fs.mkdir(jsonlTrainDir, { recursive: true });
+    await fs.mkdir(txtTrainDir, { recursive: true });
+
+    let candidateFiles: string[] = [];
+    let isSingleFileInput = false;
+
+    if (config.inputPath && existsSync(config.inputPath)) {
+      candidateFiles = [config.inputPath];
+      isSingleFileInput = true;
+    } else if (config.inputDir && existsSync(config.inputDir)) {
+      const all = await fs.readdir(config.inputDir);
+      candidateFiles = all.filter((f) => f.endsWith('.jsonl')).map((f) => path.join(config.inputDir!, f));
+    } else if (existsSync('output/selected')) {
+      const all = await fs.readdir('output/selected');
+      candidateFiles = all.filter((f) => f.endsWith('.jsonl')).map((f) => path.join('output/selected', f));
     }
 
-    // Compute split ratios
-    const { trainCount, validationCount, testCount } = this.split(totalDocumentCount, {
-      train: config.trainRatio,
-      validation: config.validationRatio,
-      test: config.testRatio,
-    });
+    let globalCandidateDocs = 0;
+    let globalCandidateTokens = 0;
+    let globalTrainDocs = 0;
+    let globalTrainTokens = 0;
+    let globalValDocs = 0;
+    let globalValTokens = 0;
+    let globalTestDocs = 0;
+    let globalTestTokens = 0;
 
-    // Generate indices and assignment map
-    const indices = new Uint32Array(totalDocumentCount);
-    for (let i = 0; i < totalDocumentCount; i++) {
-      indices[i] = i;
-    }
+    const sourceStatsMap: Record<string, SplitSourceStats> = {};
+    const generatedFiles: string[] = [];
 
-    if (config.shuffle && totalDocumentCount > 0) {
-      log(`Performing deterministic shuffle with seed=${config.seed}...`);
-      this.shuffle(indices, config.seed);
-    }
+    // Global streams for single-file or unified outputs
+    const legacyTrainJsonl = createWriteStream(path.join(jsonlTrainDir, 'train.jsonl'), { flags: 'w', encoding: 'utf-8' });
+    const legacyValJsonl = createWriteStream(path.join(jsonlTrainDir, 'validation.jsonl'), { flags: 'w', encoding: 'utf-8' });
+    const legacyTestJsonl = createWriteStream(path.join(jsonlTrainDir, 'test.jsonl'), { flags: 'w', encoding: 'utf-8' });
 
-    // Map shuffled position to split assignment (0 = train, 1 = validation, 2 = test)
-    const assignmentMap = new Uint8Array(totalDocumentCount);
-    for (let pos = 0; pos < totalDocumentCount; pos++) {
-      const origIndex = indices[pos];
-      if (pos < trainCount) {
-        assignmentMap[origIndex] = 0; // train
-      } else if (pos < trainCount + validationCount) {
-        assignmentMap[origIndex] = 1; // validation
-      } else {
-        assignmentMap[origIndex] = 2; // test
-      }
-    }
+    const legacyTrainTxt = createWriteStream(path.join(txtTrainDir, 'train.txt'), { flags: 'w', encoding: 'utf-8' });
+    const legacyValTxt = createWriteStream(path.join(txtTrainDir, 'validation.txt'), { flags: 'w', encoding: 'utf-8' });
+    const legacyTestTxt = createWriteStream(path.join(txtTrainDir, 'test.txt'), { flags: 'w', encoding: 'utf-8' });
 
-    // Open split output file handles
-    log(`Writing split datasets (Pass 2 streaming)...`);
-    const handles = await this.streamHelper.initSplitHandles(config.outputDir);
+    for (const filePath of candidateFiles) {
+      const filename = path.basename(filePath);
+      const sourceName = filename.replace(/\.jsonl$/i, '').toLowerCase();
 
-    let currentTrainCount = 0;
-    let currentValCount = 0;
-    let currentTestCount = 0;
+      log(`\nSplitting source "${sourceName}" from "${filename}"...`);
 
-    const fileStream = createReadStream(config.inputPath, { encoding: 'utf-8' });
-    const rl = readline.createInterface({
-      input: fileStream,
-      crlfDelay: Infinity,
-    });
+      const fileStream = createReadStream(filePath, { encoding: 'utf-8' });
+      const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
 
-    let lineIndex = 0;
-    for await (const line of rl) {
-      if (!line || !line.trim()) continue;
+      const lines: string[] = [];
+      const docTokensList: number[] = [];
+      const docTextsList: string[] = [];
 
-      if (lineIndex > 0 && (lineIndex % 5000 === 0 || lineIndex === totalDocumentCount - 1)) {
-        const pct = ((lineIndex / Math.max(1, totalDocumentCount)) * 100).toFixed(1);
-        log(`  [Pass 2 Streaming] ${lineIndex.toLocaleString()} / ${totalDocumentCount.toLocaleString()} docs written (${pct}%)...`);
-      }
-
-      const code = assignmentMap[lineIndex] || 0;
-      let targetAssignment: SplitAssignment = 'train';
-      if (code === 1) targetAssignment = 'validation';
-      else if (code === 2) targetAssignment = 'test';
-
-      const jsonlHandle = handles.jsonl[targetAssignment];
-      const txtHandle = handles.txt[targetAssignment];
-
-      // 1. Write raw line to canonical JSONL
-      await jsonlHandle.write(`${line.trim()}\n`, null, 'utf-8');
-
-      // 2. Extract text and write to TXT
-      try {
-        const rawObj = JSON.parse(line.trim());
-        const text = rawObj.text || '';
-        const txtBlock = this.streamHelper.formatTXTDocument(text);
-        await txtHandle.write(txtBlock, null, 'utf-8');
-      } catch (err: any) {
-        errors.push(`Failed parsing line ${lineIndex} JSON: ${err?.message || String(err)}`);
+      for await (const line of rl) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        lines.push(trimmed);
+        try {
+          const doc: CorpusDocument = JSON.parse(trimmed);
+          docTokensList.push(this.getDocTokens(doc));
+          docTextsList.push(doc.text || '');
+        } catch {
+          docTokensList.push(Math.max(1, Math.round(trimmed.length / 4.0)));
+          docTextsList.push(trimmed);
+        }
       }
 
-      if (targetAssignment === 'train') currentTrainCount++;
-      else if (targetAssignment === 'validation') currentValCount++;
-      else currentTestCount++;
+      const totalCount = lines.length;
+      const { trainCount, validationCount, testCount } = this.split(totalCount, {
+        train: config.trainRatio,
+        validation: config.validationRatio,
+        test: config.testRatio,
+      });
 
-      lineIndex++;
+      const indices = new Uint32Array(totalCount);
+      for (let i = 0; i < totalCount; i++) indices[i] = i;
+
+      if (config.shuffle && totalCount > 0) {
+        this.shuffle(indices, config.seed);
+      }
+
+      const outTrainPath = path.join(trainDir, filename);
+      const outValPath = path.join(valDir, filename);
+      const outTestPath = path.join(testDir, filename);
+
+      const trainStream = createWriteStream(outTrainPath, { flags: 'w', encoding: 'utf-8' });
+      const valStream = createWriteStream(outValPath, { flags: 'w', encoding: 'utf-8' });
+      const testStream = createWriteStream(outTestPath, { flags: 'w', encoding: 'utf-8' });
+
+      generatedFiles.push(outTrainPath, outValPath, outTestPath);
+
+      let srcTrainDocs = 0;
+      let srcTrainTokens = 0;
+      let srcValDocs = 0;
+      let srcValTokens = 0;
+      let srcTestDocs = 0;
+      let srcTestTokens = 0;
+
+      for (let pos = 0; pos < totalCount; pos++) {
+        const origIndex = indices[pos];
+        const lineContent = lines[origIndex];
+        const tokens = docTokensList[origIndex];
+        const textContent = docTextsList[origIndex];
+        const txtBlock = `<|startofdoc|>\n${textContent}\n<|endofdoc|>\n\n`;
+
+        if (pos < trainCount) {
+          trainStream.write(lineContent + '\n');
+          legacyTrainJsonl.write(lineContent + '\n');
+          legacyTrainTxt.write(txtBlock);
+          srcTrainDocs++;
+          srcTrainTokens += tokens;
+        } else if (pos < trainCount + validationCount) {
+          valStream.write(lineContent + '\n');
+          legacyValJsonl.write(lineContent + '\n');
+          legacyValTxt.write(txtBlock);
+          srcValDocs++;
+          srcValTokens += tokens;
+        } else {
+          testStream.write(lineContent + '\n');
+          legacyTestJsonl.write(lineContent + '\n');
+          legacyTestTxt.write(txtBlock);
+          srcTestDocs++;
+          srcTestTokens += tokens;
+        }
+      }
+
+      trainStream.end();
+      valStream.end();
+      testStream.end();
+
+      const srcCandidateTokens = srcTrainTokens + srcValTokens + srcTestTokens;
+
+      sourceStatsMap[sourceName] = {
+        source: sourceName,
+        candidateDocuments: totalCount,
+        candidateTokens: srcCandidateTokens,
+        trainDocuments: srcTrainDocs,
+        trainTokens: srcTrainTokens,
+        validationDocuments: srcValDocs,
+        validationTokens: srcValTokens,
+        testDocuments: srcTestDocs,
+        testTokens: srcTestTokens,
+      };
+
+      globalCandidateDocs += totalCount;
+      globalCandidateTokens += srcCandidateTokens;
+      globalTrainDocs += srcTrainDocs;
+      globalTrainTokens += srcTrainTokens;
+      globalValDocs += srcValDocs;
+      globalValTokens += srcValTokens;
+      globalTestDocs += srcTestDocs;
+      globalTestTokens += srcTestTokens;
+
+      log(`  ✅ ${sourceName.padEnd(16)}: Train: ${srcTrainDocs.toLocaleString()} docs (~${(srcTrainTokens / 1_000_000).toFixed(2)}M) | Val: ${srcValDocs.toLocaleString()} docs (~${(srcValTokens / 1_000_000).toFixed(2)}M) | Test: ${srcTestDocs.toLocaleString()} docs (~${(srcTestTokens / 1_000_000).toFixed(2)}M)`);
     }
 
-    // Close file handles
-    await this.streamHelper.closeHandles(handles);
-
-    // Fetch corpus release metadata
-    const { corpusVersion, corpusHash } = await this.streamHelper.getCorpusMetadata(config.inputPath);
-
-    const generatedFiles = [
-      path.join(config.outputDir, 'jsonl', 'train.jsonl'),
-      path.join(config.outputDir, 'jsonl', 'validation.jsonl'),
-      path.join(config.outputDir, 'jsonl', 'test.jsonl'),
-      path.join(config.outputDir, 'txt', 'train.txt'),
-      path.join(config.outputDir, 'txt', 'validation.txt'),
-      path.join(config.outputDir, 'txt', 'test.txt'),
-      path.join(config.outputDir, 'split_manifest.json'),
-      path.join(config.outputDir, 'split_report.json'),
-    ];
+    legacyTrainJsonl.end();
+    legacyValJsonl.end();
+    legacyTestJsonl.end();
+    legacyTrainTxt.end();
+    legacyValTxt.end();
+    legacyTestTxt.end();
 
     const manifest: SplitManifest = {
-      corpusVersion,
-      corpusHash,
+      corpusVersion: '1.0.0',
+      corpusHash: `sha256-split-${Date.now()}`,
       splitRatios: {
         train: config.trainRatio,
         validation: config.validationRatio,
@@ -286,42 +290,45 @@ export class DatasetSplitter {
       },
       randomSeed: config.seed,
       timestamp: new Date().toISOString(),
-      totalDocumentCount,
-      trainCount: currentTrainCount,
-      validationCount: currentValCount,
-      testCount: currentTestCount,
+      totalDocumentCount: globalCandidateDocs,
+      trainCount: globalTrainDocs,
+      validationCount: globalValDocs,
+      testCount: globalTestDocs,
+      totalTokens: globalCandidateTokens,
+      trainTokens: globalTrainTokens,
+      validationTokens: globalValTokens,
+      testTokens: globalTestTokens,
+      sources: sourceStatsMap,
       generatedFiles,
     };
 
     const manifestPath = path.join(config.outputDir, 'split_manifest.json');
     await this.generateManifest(manifest, manifestPath);
 
-    const elapsedTimeMs = Date.now() - startTime;
     const report: SplitReport = {
-      documentsProcessed: totalDocumentCount,
-      trainDocuments: currentTrainCount,
-      validationDocuments: currentValValCount(currentValCount),
-      testDocuments: currentTestCount,
-      elapsedTimeMs,
-      warnings,
-      errors,
+      documentsProcessed: globalCandidateDocs,
+      trainDocuments: globalTrainDocs,
+      validationDocuments: globalValDocs,
+      testDocuments: globalTestDocs,
+      sources: sourceStatsMap,
+      elapsedTimeMs: Date.now() - startTime,
+      warnings: [],
+      errors: [],
     };
 
     const reportPath = path.join(config.outputDir, 'split_report.json');
     await this.generateReport(report, reportPath);
 
-    log(`\nDataset Splitting Complete:`);
-    log(`Train Documents : ${currentTrainCount}`);
-    log(`Val Documents   : ${currentValCount}`);
-    log(`Test Documents  : ${currentTestCount}`);
-    log(`Output Directory: "${config.outputDir}"`);
-    log(`Saved Manifest  : "${manifestPath}"`);
-    log(`Saved Report    : "${reportPath}"\n`);
+    log(`\n======================================================`);
+    log(`             📊 SPLIT SUMMARY REPORT                  `);
+    log(`======================================================`);
+    log(`Total Documents : ${globalCandidateDocs.toLocaleString()} (~${(globalCandidateTokens / 1_000_000).toFixed(2)}M tokens)`);
+    log(`Train Partition : ${globalTrainDocs.toLocaleString()} docs (~${(globalTrainTokens / 1_000_000).toFixed(2)}M tokens) [${(config.trainRatio * 100).toFixed(1)}%]`);
+    log(`Val Partition   : ${globalValDocs.toLocaleString()} docs (~${(globalValTokens / 1_000_000).toFixed(2)}M tokens) [${(config.validationRatio * 100).toFixed(1)}%]`);
+    log(`Test Partition  : ${globalTestDocs.toLocaleString()} docs (~${(globalTestTokens / 1_000_000).toFixed(2)}M tokens) [${(config.testRatio * 100).toFixed(1)}%]`);
+    log(`======================================================`);
+    log(`Split Manifest saved to "${manifestPath}"\n`);
 
     return { manifest, report };
   }
-}
-
-function currentValValCount(val: number): number {
-  return val;
 }

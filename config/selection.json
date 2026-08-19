@@ -1,0 +1,30 @@
+{
+  "sourceBudgets": {
+    "github": 1600000000
+  },
+  "githubLanguageBudgets": {
+    "Python": 250000000,
+    "TypeScript": 220000000,
+    "Java": 150000000,
+    "C": 130000000,
+    "C++": 120000000,
+    "CSharp": 120000000,
+    "Rust": 100000000,
+    "Go": 100000000,
+    "JavaScript": 100000000,
+    "Markdown": 100000000,
+    "Kotlin": 50000000,
+    "JSON": 45000000,
+    "YAML": 45000000,
+    "Shell": 40000000,
+    "SQL": 40000000,
+    "Swift": 40000000,
+    "HTML": 25000000,
+    "CSS": 25000000,
+    "Zig": 10000000,
+    "OCaml": 10000000
+  },
+  "inputDir": "output/deduplicated",
+  "outputDir": "output/selected",
+  "reportOutputPath": "output/selected/selection_report.json"
+}

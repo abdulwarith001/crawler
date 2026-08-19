@@ -1,110 +1,145 @@
-# ✂️ Dataset Splitter Subsystem
+# ✂️ Stratified Dataset Splitter Subsystem (`split:dataset`)
 
-The **Dataset Splitter** (`src/splitter/`) is the **FINAL stage** of the JavaScript data preparation pipeline. It reads the clean release corpus (`output/corpus/corpus.jsonl`) and creates canonical JSONL and plain-text TXT datasets (`train`, `validation`, `test`) along with release manifests and execution reports.
+The **Stratified Dataset Splitter** (`src/splitter/`) is Stage 4 of the data preparation pipeline. It reads budgeted, selected datasets from `output/selected/` and performs **independent stratified splitting** on every source dataset into canonical `train`, `validation`, and `test` partitions, preventing domain starvation in evaluation benchmarks.
+
+---
+
+## 🗺️ Position in Pipeline
 
 ```text
-Collectors ➔ Extractors ➔ Transformers ➔ Validators ➔ Deduplication Engine ➔ Corpus Builder ➔ [ DATASET SPLITTER ]
+output/transformed/ ──→ [validate] ──→ output/validated/
+                                              ↓
+                                          [dedup]
+                                              ↓
+                                   output/deduplicated/
+                                              ↓
+                                      [select:corpus]
+                                              ↓
+                                     output/selected/
+                                              ↓
+                                   ⭐ [split:dataset] ⭐
+                                              ↓
+                                       output/split/
+                                       ├── train/{source}.jsonl
+                                       ├── validation/{source}.jsonl
+                                       └── test/{source}.jsonl
+                                              ↓
+                                      [build:corpus]
+                                              ↓
+                                       output/final/
 ```
 
 ---
 
-## 🏗️ Architecture & Data Flow
+## 🏗️ Stratified Splitting Architecture
 
-```text
-src/splitter/
-├── types/                              # Zod Schemas & Split Manifest/Report Types
-│   └── index.ts
-├── config/                             # Splitter Configuration & Ratio Validator
-│   ├── splitterConfig.ts
-│   └── splitterConfigLoader.ts
-├── prng/                               # Cross-Platform Deterministic PRNG & Shuffle
-│   └── mulberry32.ts                   # 32-bit Mulberry32 PRNG & Fisher-Yates Shuffle
-├── storage/                            # Pass-1 Counter & Pass-2 Streaming Writers
-│   └── splitterStream.ts               # Open file handle manager & <|endofdoc|> TXT Formatter
-├── datasetSplitter.ts                  # Master DatasetSplitter Orchestrator & Facade API
-└── index.ts                            # Export Index File
-```
+### ⚖️ Why Stratified Per-Source Splitting?
+In a naive global random split, high-volume sources (e.g. GitHub or Common Crawl) could dominate 90%+ of the validation set, starving smaller but critical domains like **Competitive Programming**, **Textbooks**, or **Math**.
 
-### ⚡ Two-Pass High-Performance Streaming
-
-1. **Pass 1 (Scanning)**: Counts total document lines $N$ in `corpus.jsonl` in a single streaming pass.
-2. **Deterministic Shuffling**: Generates an array of indices $0..N-1$ and performs an in-place Fisher-Yates shuffle using **Mulberry32 PRNG** ($O(N)$ 32-bit integer array requiring only $\sim 4\text{ MB}$ RAM for $1,000,000$ documents).
-3. **Pass 2 (Streaming Write)**: Reads lines from `corpus.jsonl` line-by-line and streams them directly into open file handles for `train`, `validation`, and `test` splits.
+**With Stratified Splitting:**
+* Each source independently contributes its exact configured ratio (e.g. **95% Train, 3% Validation, 2% Test**).
+* Your evaluation loss curve accurately reflects code generation, math reasoning, algorithmic problem solving, and API knowledge in equal proportion.
 
 ---
 
-## 📁 Output Directory Structure (`output/datasets/`)
-
-| File Path | Description |
-| :--- | :--- |
-| `output/datasets/train.jsonl` | Canonical 90% training split in complete JSONL document format. |
-| `output/datasets/validation.jsonl` | Canonical 5% validation split in complete JSONL document format. |
-| `output/datasets/test.jsonl` | Canonical 5% test split in complete JSONL document format. |
-| `output/datasets/train.txt` | Plain-text training split separated by `<|endofdoc|>`. |
-| `output/datasets/validation.txt` | Plain-text validation split separated by `<|endofdoc|>`. |
-| `output/datasets/test.txt` | Plain-text test split separated by `<|endofdoc|>`. |
-| `output/datasets/split_manifest.json` | Manifest containing seed, SHA-256 corpus hash, ratios, counts, and generated paths. |
-| `output/datasets/split_report.json` | Performance report containing document counts, processing time, warnings, and errors. |
-
----
-
-## 📄 Plain-Text TXT Format Specification
-
-TXT files extract only document text content, stripping out metadata, IDs, titles, and source information.
-
-Documents are strictly delimited using `<|endofdoc|>`:
+## 📁 Output Directory Structure (`output/split/`)
 
 ```text
-Python is a high-level programming language.
-
-<|endofdoc|>
-
-Lists are mutable sequence data structures.
-
-<|endofdoc|>
+output/split/
+├── train/
+│   ├── github.jsonl
+│   ├── stackoverflow.jsonl
+│   ├── books.jsonl
+│   ├── reddit.jsonl
+│   ├── devdocs.jsonl
+│   ├── wikipedia_dump.jsonl
+│   ├── cp.jsonl
+│   ├── commoncrawl.jsonl
+│   └── documentation.jsonl
+├── validation/
+│   ├── github.jsonl
+│   ├── stackoverflow.jsonl
+│   └── ...
+├── test/
+│   ├── github.jsonl
+│   ├── stackoverflow.jsonl
+│   └── ...
+├── split_manifest.json
+└── split_report.json
 ```
 
 ---
 
-## 💻 CLI Usage
+## ⚙️ Configuration (`config/splitter.json`)
+
+```json
+{
+  "inputDir": "output/selected",
+  "outputDir": "output/split",
+  "trainRatio": 0.95,
+  "validationRatio": 0.03,
+  "testRatio": 0.02,
+  "seed": 42,
+  "shuffle": true,
+  "manifestOutputPath": "output/split/split_manifest.json"
+}
+```
+
+---
+
+## 💻 CLI Commands
 
 ```bash
-# Run dataset splitting with default settings (90% train, 5% val, 5% test, seed=42):
+# Run stratified split across all selected sources:
 npm run split:dataset
 
-# Run with custom input, output, ratios, and seed:
-npm run split:dataset -- --input output/corpus/corpus.jsonl --output output/datasets --train-ratio 0.80 --validation-ratio 0.10 --test-ratio 0.10 --seed 1337
+# Custom ratios via CLI flags:
+npm run split:dataset -- --train-ratio 0.95 --validation-ratio 0.03 --test-ratio 0.02 --seed 42
 ```
-
-### CLI Command Options
-
-- `--input`: Path to input corpus JSONL file (default: `output/corpus/corpus.jsonl`).
-- `--output`: Output directory path (default: `output/datasets`).
-- `--train-ratio`: Training set proportion (default: `0.90`).
-- `--validation-ratio`: Validation set proportion (default: `0.05`).
-- `--test-ratio`: Test set proportion (default: `0.05`).
-- `--seed`: Integer seed for deterministic PRNG (default: `42`).
-- `--shuffle` / `--no-shuffle`: Toggle deterministic shuffling before split (default: `true`).
 
 ---
 
-## 🔌 API Usage
+## 📊 Manifest Accounting (`output/split/split_manifest.json`)
 
-```typescript
-import { DatasetSplitter } from 'crawler';
+The split manifest records exact token and document distributions for every source:
 
-const splitter = new DatasetSplitter();
-
-// Execute complete dataset splitting process:
-const { manifest, report } = await splitter.splitCorpus({
-  inputPath: 'output/corpus/corpus.jsonl',
-  outputDir: 'datasets',
-  trainRatio: 0.90,
-  validationRatio: 0.05,
-  testRatio: 0.05,
-  seed: 42,
-  shuffle: true,
-});
-
-console.log(`Split completed: ${manifest.trainCount} train documents written.`);
+```json
+{
+  "corpusVersion": "1.0.0",
+  "corpusHash": "sha256-split-1771340000000",
+  "splitRatios": {
+    "train": 0.95,
+    "validation": 0.03,
+    "test": 0.02
+  },
+  "randomSeed": 42,
+  "totalDocumentCount": 1850000,
+  "trainCount": 1757500,
+  "validationCount": 55500,
+  "testCount": 37000,
+  "sources": {
+    "github": {
+      "source": "github",
+      "candidateDocuments": 580210,
+      "candidateTokens": 1602450000,
+      "trainDocuments": 551199,
+      "trainTokens": 1522327500,
+      "validationDocuments": 17406,
+      "validationTokens": 48073500,
+      "testDocuments": 11605,
+      "testTokens": 32049000
+    },
+    "stackoverflow": {
+      "source": "stackoverflow",
+      "candidateDocuments": 256000,
+      "candidateTokens": 401200000,
+      "trainDocuments": 243200,
+      "trainTokens": 381140000,
+      "validationDocuments": 7680,
+      "validationTokens": 12036000,
+      "testDocuments": 5120,
+      "testTokens": 8024000
+    }
+  }
+}
 ```

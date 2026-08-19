@@ -1,98 +1,107 @@
-# 🏛️ Generic Corpus Builder Subsystem
+# 🏛️ Final Master Corpus Assembly Subsystem (`build:corpus`)
 
-The **Generic Corpus Builder** (`src/corpus/`) is a Stage 5 training pipeline module positioned immediately after dataset validation.
-
-```
-Collector ➔ Extractor ➔ Transformer ➔ Validator ➔ [ CORPUS BUILDER ] ➔ Tokenizer ➔ Training
-```
+The **Corpus Assembly Engine** (`src/corpus/`) is Stage 5 of the pipeline. It reads stratified datasets from `output/split/` and merges each partition (`train`, `validation`, `test`) into final pretraining artifacts (`train.jsonl`/`train.txt`, `validation.jsonl`/`validation.txt`, `test.jsonl`/`test.txt`) and emits the master `corpus_manifest.json`.
 
 ---
 
-## 🏗️ Architecture
+## 🗺️ Position in Pipeline
 
 ```text
-src/corpus/
-├── types/                              # Universal Corpus Schema (CorpusDocument) & Metadata
-│   └── index.ts
-├── config/                             # CorpusBuilder Configuration & Defaults
-│   ├── corpusConfig.ts
-│   └── corpusConfigLoader.ts
-├── adapters/                           # Adapter Pattern Subsystem
-│   ├── adapterInterface.ts             # CorpusAdapter<T> interface contract
-│   ├── adapterRegistry.ts              # Dynamic Adapter Registry
-│   ├── githubAdapter.ts                # GitHub repository/file adapter
-│   ├── docsAdapter.ts                  # Documentation adapter
-│   ├── stackoverflowAdapter.ts          # Stack Overflow Q&A adapter
-│   ├── wikipediaAdapter.ts              # Wikipedia article adapter
-│   ├── booksAdapter.ts                  # Books & Academic Textbooks adapter
-│   ├── redditAdapter.ts                 # Reddit discussions & Q&A adapter
-│   ├── devdocsAdapter.ts                # DevDocs API & reference docs adapter
-│   └── commonCrawlAdapter.ts            # Common Crawl web documents adapter
-├── storage/                            # Dynamic Discovery & JSONL Stream Writer
-│   ├── reader.ts                       # Dynamic file discovery (output/validated/*.jsonl)
-│   └── writer.ts                       # Stream writer saving output/corpus/corpus.jsonl
-├── engine/                             # Core Execution Engine & Pipeline
-│   ├── corpusEngine.ts                 # Adapter mapping & resilient record processing
-│   └── corpusPipeline.ts               # Execution sequence
-├── corpusBuilder.ts                    # Master Orchestrator & Facade API
-└── index.ts                            # Module Export Index
+output/transformed/ ──→ [validate] ──→ output/validated/
+                                              ↓
+                                          [dedup]
+                                              ↓
+                                   output/deduplicated/
+                                              ↓
+                                      [select:corpus]
+                                              ↓
+                                     output/selected/
+                                              ↓
+                                      [split:dataset]
+                                              ↓
+                                       output/split/
+                                              ↓
+                                   ⭐ [build:corpus] ⭐
+                                              ↓
+                                       output/final/
+                                       ├── train.jsonl & train.txt
+                                       ├── validation.jsonl & validation.txt
+                                       ├── test.jsonl & test.txt
+                                       └── corpus_manifest.json
 ```
 
 ---
 
-## 📄 Universal Corpus Document Schema (`CorpusDocument`)
+## 📁 Output Artifacts (`output/final/`)
+
+| File Path | Description |
+| :--- | :--- |
+| `output/final/train.jsonl` | Master training set containing full JSON metadata for all approved sources. |
+| `output/final/train.txt` | Clean plain-text pretraining stream with `<|startofdoc|>` and `<|endofdoc|>` delimiters. |
+| `output/final/validation.jsonl` | Master validation set with complete JSON metadata across all domains. |
+| `output/final/validation.txt` | Clean plain-text validation stream for loss evaluation. |
+| `output/final/test.jsonl` | Master held-out test benchmark set for final generalisation evaluation. |
+| `output/final/test.txt` | Clean plain-text test stream for benchmark evaluations. |
+| `output/final/corpus_manifest.json` | Master audit manifest containing exact token and document counts per partition. |
+
+---
+
+## 📄 Plain-Text TXT Format Specification
+
+The `.txt` pretraining streams extract only document text content, stripped of JSON overhead, and are strictly delimited:
+
+```text
+<|startofdoc|>
+def calculate_fibonacci(n: int) -> int:
+    if n <= 1:
+        return n
+    return calculate_fibonacci(n - 1) + calculate_fibonacci(n - 2)
+<|endofdoc|>
+
+<|startofdoc|>
+# Array.prototype.map()
+The map() method of Array instances creates a new array populated with the results of calling a provided function on every element in the calling array.
+<|endofdoc|>
+```
+
+---
+
+## 💻 CLI Commands
+
+```bash
+# Assembles output/split/ into output/final/:
+npm run build:corpus
+```
+
+---
+
+## 📊 Master Release Manifest (`output/final/corpus_manifest.json`)
 
 ```json
 {
-  "id": "github-vitejs-vitejs-vite-readme-md",
-  "source": "github",
-  "plugin": "github",
-  "title": "vitejs/vite - README.md",
-  "language": "Markdown",
-  "text": "# Vite\nNext generation frontend tooling...",
-  "metadata": {
-    "repository": "vitejs/vite",
-    "license": "MIT",
-    "stars": 65000,
-    "transformedAt": "2026-08-06T15:36:58.000Z"
+  "corpusVersion": "1.0.0",
+  "assembledAt": "2026-08-19T18:05:00.000Z",
+  "totalDocuments": 1850000,
+  "totalEstimatedTokens": 3850000000,
+  "partitions": {
+    "train": {
+      "documents": 1757500,
+      "estimatedTokens": 3657500000,
+      "jsonl": "output/final/train.jsonl",
+      "txt": "output/final/train.txt"
+    },
+    "validation": {
+      "documents": 55500,
+      "estimatedTokens": 115500000,
+      "jsonl": "output/final/validation.jsonl",
+      "txt": "output/final/validation.txt"
+    },
+    "test": {
+      "documents": 37000,
+      "estimatedTokens": 77000000,
+      "jsonl": "output/final/test.jsonl",
+      "txt": "output/final/test.txt"
+    }
   }
 }
 ```
-
----
-
-## 💻 Command Usage
-
-```bash
-# Merge all validated datasets in output/validated/ into output/corpus/corpus.jsonl:
-npm run build:corpus
-
-# Custom input directory and output corpus path:
-npm run build:corpus -- custom/validated custom/corpus/corpus.jsonl
-```
-
----
-
-## 📊 Live Corpus Build Output (`output/corpus/corpus.jsonl`)
-
-* **Total Training Documents**: **14,925 documents**
-* **Corpus Size**: **135.8 MB**
-* **Breakdown**:
-  * 📚 `documentation.jsonl`: 1,268 records (`DocsAdapter`)
-  * 🐙 `github.jsonl`: 2,555 records (`GitHubAdapter`)
-  * 💬 `stackoverflow.jsonl`: 10,762 records (`StackOverflowAdapter`)
-  * 🌐 `wikipedia.jsonl`: 322 records (`WikipediaAdapter`)
-
----
-
-## 📦 Release Bundle Artifacts (`output/corpus/`)
-
-| Artifact File | Description |
-| :--- | :--- |
-| **`corpus.jsonl`** | The complete, immutable release dataset containing all deduplicated training documents. |
-| **`manifest.json`** | Release metadata: version (`1.0.0`), UTC timestamp, total document count, SHA-256 hash checksum, and release status (`IMMUTABLE_RELEASE`). |
-| **`statistics.json`** | Aggregate volume metrics: total documents, total character count, total word count, average document length. |
-| **`source_breakdown.json`** | Distribution breakdown by data source (`github`, `documentation`, `stackoverflow`, `wikipedia`) with document counts and percentages. |
-| **`license_report.json`** | Distribution count of document software/content licenses present in metadata (`MIT`, `Apache-2.0`, `CC-BY-SA-4.0`, etc.). |
-| **`corpus_hash.txt`** | Text file containing the exact SHA-256 checksum hash of `corpus.jsonl` for checksum verification. |
-

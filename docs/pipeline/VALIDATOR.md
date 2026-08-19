@@ -1,9 +1,33 @@
-# 🛡️ Universal Validation Framework
+# 🛡️ Universal Validation Framework (`validate`)
 
-The **Universal Validation Framework** (`src/validator/`) is a Stage 4 dataset quality assurance module positioned between dataset transformation and corpus building in the AI dataset training pipeline.
+The **Universal Validation Framework** (`src/validator/`) is Stage 1 of the dataset finalization pipeline. It consumes raw transformed JSONL datasets from `output/transformed/` across all 9 plugins, runs rigorous schema, UTF-8, and domain quality rule checks, and outputs clean datasets into `output/validated/`.
 
-```
-Collector ➔ Extractor ➔ Transformer ➔ [ VALIDATOR ] ➔ Corpus Builder ➔ Tokenizer ➔ Training
+---
+
+## 🗺️ Position in Pipeline
+
+```text
+output/transformed/
+       ↓
+⭐ [validate] ⭐
+       ↓
+output/validated/{source}.jsonl
+       ↓
+    [dedup]
+       ↓
+output/deduplicated/{source}.jsonl
+       ↓
+[select:corpus]
+       ↓
+output/selected/{source}.jsonl
+       ↓
+ [split:dataset]
+       ↓
+ output/split/
+       ↓
+ [build:corpus]
+       ↓
+  output/final/
 ```
 
 ---
@@ -49,9 +73,6 @@ src/validator/
 ```bash
 # Validate all transformed datasets in output/transformed/:
 npm run validate
-
-# Custom transformed directory and report output path:
-npm run validate -- custom/transformed custom/validation-report.json
 ```
 
 ---
@@ -60,44 +81,14 @@ npm run validate -- custom/transformed custom/validation-report.json
 
 Running `npm run validate` automatically writes clean datasets and rejected audit records to `output/validated/`:
 
-* 🟢 **`output/validated/github.jsonl`** (2.7 MB): Clean validated GitHub repositories ready for corpus ingestion.
-* 🟢 **`output/validated/documentation.jsonl`** (33.4 MB): Clean validated documentation pages.
-* 🟢 **`output/validated/stackoverflow.jsonl`** (75.3 MB): Clean validated Stack Overflow Q&A threads.
-* 🟢 **`output/validated/wikipedia.jsonl`** (17.0 MB): Clean validated Wikipedia articles.
-* 🔴 **`output/validated/rejected.jsonl`** (3.4 KB): Detailed audit log of all rejected records with timestamp & failure reasons.
-* 📊 **`output/validated/validation-report.json`** (1.1 KB): Complete validation summary audit report.
-
----
-
-## 📊 Sample Validation Summary Report (`output/validated/validation-report.json`)
-
-```json
-{
-  "generatedAt": "2026-08-06T15:25:28.097Z",
-  "totalDocuments": 12382,
-  "acceptedDocuments": 12370,
-  "rejectedDocuments": 12,
-  "acceptanceRate": "99.90%",
-  "durationMs": 1254,
-  "topRejectionReasons": [
-    {
-      "reason": "[CommonUtf8Rule] Document contains corrupted UTF-8 encoding or unprintable binary characters",
-      "count": 6
-    },
-    {
-      "reason": "[CommonRequiredFieldsRule] Document title is missing or empty",
-      "count": 4
-    },
-    {
-      "reason": "[CommonLengthRule] Document text length (4848599 chars) exceeds maximum threshold (2000000 chars)",
-      "count": 2
-    }
-  ],
-  "perPluginStats": {
-    "documentation": { "total": 1286, "accepted": 1286, "rejected": 0 },
-    "github": { "total": 4, "accepted": 0, "rejected": 4 },
-    "stackoverflow": { "total": 10768, "accepted": 10766, "rejected": 2 },
-    "wikipedia": { "total": 324, "accepted": 318, "rejected": 6 }
-  }
-}
-```
+* 🟢 **`output/validated/github.jsonl`**: Clean validated GitHub repositories.
+* 🟢 **`output/validated/stackoverflow.jsonl`**: Clean validated Stack Overflow Q&A threads.
+* 🟢 **`output/validated/books.jsonl`**: Clean validated textbooks.
+* 🟢 **`output/validated/reddit.jsonl`**: Clean validated Reddit dialogues.
+* 🟢 **`output/validated/devdocs.jsonl`**: Clean validated API references.
+* 🟢 **`output/validated/wikipedia_dump.jsonl`**: Clean validated Wikipedia STEM articles.
+* 🟢 **`output/validated/cp.jsonl`**: Clean validated Competitive Programming problems.
+* 🟢 **`output/validated/commoncrawl.jsonl`**: Clean validated Common Crawl web articles.
+* 🟢 **`output/validated/documentation.jsonl`**: Clean validated Framework docs.
+* 🔴 **`output/validated/rejected.jsonl`**: Detailed audit log of all rejected records with timestamp & failure reasons.
+* 📊 **`output/validated/validation-report.json`**: Complete validation summary audit report.

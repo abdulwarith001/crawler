@@ -20,6 +20,11 @@
       "description": "Standardized Stage 2 SFT dataset files",
       "paths": ["data/sft_prepared.jsonl", "data/sft", "data/sft/*"]
     },
+    "transformed": {
+      "enabled": true,
+      "description": "Transformed pretraining dataset streams ready for validation and dedup",
+      "paths": ["output/transformed", "output/transformed/*"]
+    },
     "output": {
       "enabled": false,
       "description": "Complete pipeline outputs directory (raw, corpus, datasets, deduplicated)",

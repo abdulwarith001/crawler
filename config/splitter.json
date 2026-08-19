@@ -1,0 +1,10 @@
+{
+  "inputDir": "output/selected",
+  "outputDir": "output/split",
+  "trainRatio": 0.95,
+  "validationRatio": 0.03,
+  "testRatio": 0.02,
+  "seed": 42,
+  "shuffle": true,
+  "manifestOutputPath": "output/split/split_manifest.json"
+}

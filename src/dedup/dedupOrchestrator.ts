@@ -137,6 +137,7 @@ export class DedupOrchestrator {
 
         if (buffer.length >= batchSize) {
           await this.writer.writeDocuments(buffer, outputPath);
+          await this.writer.writePerSourceDocuments(buffer, path.dirname(outputPath));
           buffer = [];
         }
       } else {
@@ -164,6 +165,7 @@ export class DedupOrchestrator {
     // Flush remaining buffer
     if (buffer.length > 0) {
       await this.writer.writeDocuments(buffer, outputPath);
+      await this.writer.writePerSourceDocuments(buffer, path.dirname(outputPath));
       buffer = [];
     }
 

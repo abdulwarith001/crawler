@@ -337,4 +337,152 @@ export class CorpusBuilder {
       durationMs,
     };
   }
+
+  /**
+   * Assembles split train, validation, and test source datasets into final master training artifacts.
+   *
+   * @param splitDir Path to split directory (default 'output/split')
+   * @param finalDir Path to final output directory (default 'output/final')
+   * @param onProgress Logging callback
+   */
+  public async assembleFinalCorpus(
+    splitDir = 'output/split',
+    finalDir = 'output/final',
+    onProgress?: CorpusProgressCallback
+  ): Promise<{
+    trainDocs: number;
+    trainTokens: number;
+    valDocs: number;
+    valTokens: number;
+    testDocs: number;
+    testTokens: number;
+    totalDocs: number;
+    totalTokens: number;
+  }> {
+    const log = (msg: string) => {
+      if (onProgress) onProgress(msg);
+      else console.log(msg);
+    };
+
+    log(`======================================================`);
+    log(`          🏛️ FINAL CORPUS ASSEMBLY ENGINE             `);
+    log(`======================================================`);
+    log(`Input Split Dir : "${splitDir}"`);
+    log(`Output Final Dir: "${finalDir}"`);
+
+    await fs.mkdir(finalDir, { recursive: true });
+
+    const partitions = ['train', 'validation', 'test'] as const;
+    const partitionMetrics: Record<string, { docs: number; tokens: number; chars: number; words: number }> = {
+      train: { docs: 0, tokens: 0, chars: 0, words: 0 },
+      validation: { docs: 0, tokens: 0, chars: 0, words: 0 },
+      test: { docs: 0, tokens: 0, chars: 0, words: 0 },
+    };
+
+    for (const part of partitions) {
+      const partDir = path.join(splitDir, part);
+      const outJsonlPath = path.join(finalDir, `${part}.jsonl`);
+      const outTxtPath = path.join(finalDir, `${part}.txt`);
+
+      log(`\nAssembling "${part}" partition...`);
+      await fs.mkdir(finalDir, { recursive: true });
+
+      const jsonlStream = (await import('node:fs')).createWriteStream(outJsonlPath, { flags: 'w', encoding: 'utf-8' });
+      const txtStream = (await import('node:fs')).createWriteStream(outTxtPath, { flags: 'w', encoding: 'utf-8' });
+
+      if (await fs.stat(partDir).then(() => true).catch(() => false)) {
+        const files = (await fs.readdir(partDir)).filter((f) => f.endsWith('.jsonl'));
+        for (const file of files) {
+          const filePath = path.join(partDir, file);
+          const fStream = (await import('node:fs')).createReadStream(filePath, { encoding: 'utf-8' });
+          const rl = (await import('node:readline')).createInterface({ input: fStream, crlfDelay: Infinity });
+
+          for await (const line of rl) {
+            const trimmed = line.trim();
+            if (!trimmed) continue;
+
+            jsonlStream.write(trimmed + '\n');
+            partitionMetrics[part].docs++;
+
+            try {
+              const doc: CorpusDocument = JSON.parse(trimmed);
+              const text = doc.text || '';
+              const tokens = typeof doc.metadata?.estimatedTokens === 'number' && doc.metadata.estimatedTokens > 0
+                ? doc.metadata.estimatedTokens
+                : Math.max(1, Math.round(text.length / 4.0));
+
+              partitionMetrics[part].tokens += tokens;
+              partitionMetrics[part].chars += text.length;
+              partitionMetrics[part].words += (text.match(/\s+/g) || []).length + 1;
+
+              txtStream.write(`<|startofdoc|>\n${text}\n<|endofdoc|>\n\n`);
+            } catch {
+              txtStream.write(`<|startofdoc|>\n${trimmed}\n<|endofdoc|>\n\n`);
+            }
+          }
+        }
+      }
+
+      jsonlStream.end();
+      txtStream.end();
+
+      log(`  ✅ Assembled "${part}": ${partitionMetrics[part].docs.toLocaleString()} docs (~${(partitionMetrics[part].tokens / 1_000_000).toFixed(2)}M tokens) -> "${outJsonlPath}" & "${outTxtPath}"`);
+    }
+
+    const totalDocs = partitionMetrics.train.docs + partitionMetrics.validation.docs + partitionMetrics.test.docs;
+    const totalTokens = partitionMetrics.train.tokens + partitionMetrics.validation.tokens + partitionMetrics.test.tokens;
+
+    const masterManifest = {
+      corpusVersion: '1.0.0',
+      assembledAt: new Date().toISOString(),
+      totalDocuments: totalDocs,
+      totalEstimatedTokens: totalTokens,
+      partitions: {
+        train: {
+          documents: partitionMetrics.train.docs,
+          estimatedTokens: partitionMetrics.train.tokens,
+          jsonl: path.join(finalDir, 'train.jsonl'),
+          txt: path.join(finalDir, 'train.txt'),
+        },
+        validation: {
+          documents: partitionMetrics.validation.docs,
+          estimatedTokens: partitionMetrics.validation.tokens,
+          jsonl: path.join(finalDir, 'validation.jsonl'),
+          txt: path.join(finalDir, 'validation.txt'),
+        },
+        test: {
+          documents: partitionMetrics.test.docs,
+          estimatedTokens: partitionMetrics.test.tokens,
+          jsonl: path.join(finalDir, 'test.jsonl'),
+          txt: path.join(finalDir, 'test.txt'),
+        },
+      },
+    };
+
+    const manifestPath = path.join(finalDir, 'corpus_manifest.json');
+    await fs.writeFile(manifestPath, JSON.stringify(masterManifest, null, 2), 'utf-8');
+
+    log(`\n======================================================`);
+    log(`         🎉 FINAL CORPUS RELEASE SUMMARY              `);
+    log(`======================================================`);
+    log(`Master Total Documents : ${totalDocs.toLocaleString()}`);
+    log(`Master Total Tokens    : ~${(totalTokens / 1_000_000).toFixed(2)}M tokens (~${totalTokens.toLocaleString()})`);
+    log(`  • Train              : ${partitionMetrics.train.docs.toLocaleString()} docs (~${(partitionMetrics.train.tokens / 1_000_000).toFixed(2)}M tokens)`);
+    log(`  • Validation         : ${partitionMetrics.validation.docs.toLocaleString()} docs (~${(partitionMetrics.validation.tokens / 1_000_000).toFixed(2)}M tokens)`);
+    log(`  • Test               : ${partitionMetrics.test.docs.toLocaleString()} docs (~${(partitionMetrics.test.tokens / 1_000_000).toFixed(2)}M tokens)`);
+    log(`======================================================`);
+    log(`Manifest saved to "${manifestPath}"\n`);
+
+    return {
+      trainDocs: partitionMetrics.train.docs,
+      trainTokens: partitionMetrics.train.tokens,
+      valDocs: partitionMetrics.validation.docs,
+      valTokens: partitionMetrics.validation.tokens,
+      testDocs: partitionMetrics.test.docs,
+      testTokens: partitionMetrics.test.tokens,
+      totalDocs,
+      totalTokens,
+    };
+  }
 }
+

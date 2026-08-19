@@ -51,6 +51,31 @@ export class DedupWriter {
   }
 
   /**
+   * Batch appends multiple unique CorpusDocument objects into their respective per-source JSONL files.
+   *
+   * @param docs Array of unique CorpusDocument objects
+   * @param baseDir Base output directory for per-source files (default 'output/deduplicated')
+   */
+  public async writePerSourceDocuments(docs: CorpusDocument[], baseDir = 'output/deduplicated'): Promise<void> {
+    if (!docs || docs.length === 0) return;
+
+    await fs.mkdir(baseDir, { recursive: true });
+
+    const bySource: Record<string, string[]> = {};
+    for (const doc of docs) {
+      const validated = CorpusDocumentSchema.parse(doc);
+      const src = (validated.source || validated.plugin || 'unknown').toLowerCase();
+      if (!bySource[src]) bySource[src] = [];
+      bySource[src].push(JSON.stringify(validated));
+    }
+
+    for (const [src, lines] of Object.entries(bySource)) {
+      const srcPath = path.join(baseDir, `${src}.jsonl`);
+      await fs.appendFile(srcPath, lines.join('\n') + '\n', 'utf-8');
+    }
+  }
+
+  /**
    * Saves audit metrics report to output/deduplicated/duplicates_removed.json.
    *
    * @param report DedupReport metrics payload

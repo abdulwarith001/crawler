@@ -101,52 +101,65 @@ HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 > **Note on Heap Memory**: For large datasets, prefix Node.js commands with `NODE_OPTIONS="--max-old-space-size=40960"` (40GB heap) to prevent JavaScript out-of-memory errors.
 
-### 1. Data Crawling & Extraction (TypeScript)
+### 1. Data Crawling & Harvesting (TypeScript)
 
 ```bash
-# Documentation collector
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc
-
-# Stack Overflow collector
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:stack
-
-# GitHub collector
+# 9 Multi-Source Pretraining Harvest Collectors:
 NODE_OPTIONS="--max-old-space-size=40960" npm run collect:github
-
-# Wikipedia collector
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:stack
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki:dump
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:devdocs
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:books
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:reddit
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:cp
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:cc
+NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc
 ```
 
 ### 2. Extract & Transform Data
 
 ```bash
-# Extract structured content from raw HTML/JSON
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:doc
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:stack
+# Extract structured content from raw formats:
 NODE_OPTIONS="--max-old-space-size=40960" npm run extract:github
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:stack
 NODE_OPTIONS="--max-old-space-size=40960" npm run extract:wiki
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:devdocs
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:books
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:reddit
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:cp
+NODE_OPTIONS="--max-old-space-size=40960" npm run extract:doc
 
-# Transform into standardized JSONL formats
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:doc
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:stack
+# Transform into standardized pretraining JSONL:
 NODE_OPTIONS="--max-old-space-size=40960" npm run transform:github
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:stack
 NODE_OPTIONS="--max-old-space-size=40960" npm run transform:wiki
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:devdocs
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:books
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:reddit
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:cp
+NODE_OPTIONS="--max-old-space-size=40960" npm run transform:doc
 ```
 
-### 3. Deduplication, Corpus Build & Binary Encoding
+### 3. Modular 5-Stage Dataset Finalization Pipeline
 
 ```bash
-# Run deduplication
+# Stage 1: Universal Quality & Schema Validation -> output/validated/
+NODE_OPTIONS="--max-old-space-size=40960" npm run validate
+
+# Stage 2: Global Cross-Source Deduplication (Exact + SimHash/MinHash) -> output/deduplicated/
 NODE_OPTIONS="--max-old-space-size=40960" npm run dedup
 
-# Build merged text corpus
+# Stage 3: Soft-Budget Source & Language Selection -> output/selected/
+NODE_OPTIONS="--max-old-space-size=40960" npm run select:corpus
+
+# Stage 4: Stratified 95/3/2 Dataset Split -> output/split/{train,validation,test}/
+NODE_OPTIONS="--max-old-space-size=40960" npm run split:dataset
+
+# Stage 5: Final Master Corpus Assembly -> output/final/{train,validation,test}.{jsonl,txt}
 NODE_OPTIONS="--max-old-space-size=40960" npm run build:corpus
 
-# Train subword BPE tokenizer
-python3 train_tokenizer.py --input output/datasets/txt/train.txt --vocab-size 32000 --output models/tokenizer
-
-# Encode corpus into binary datasets (train.bin, validation.bin, test.bin)
-python3 encode_corpus.py --tokenizer models/tokenizer --output data
+# Stage 6: Export ZSTD Parquet & Upload to Hugging Face
+python3 backup/export_parquet.py --dataset-dir output/final --repo-id your-hf-repo --upload
 ```
 
 ---
