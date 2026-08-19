@@ -93,7 +93,7 @@ export class DedupOrchestrator {
     log(`Starting Deduplication Engine...`);
     log(`Input Corpus: "${corpusInputPath}"`);
 
-    await this.writer.initPerSourceDirectory(path.dirname(outputPath));
+    await this.writer.initPerSourceDirectory(path.dirname(outputPath), corpusInputPath);
 
     let documentsProcessed = 0;
     let exactDuplicates = 0;

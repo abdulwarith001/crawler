@@ -53,13 +53,15 @@ export class DedupWriter {
   /**
    * Cleans any previous per-source .jsonl files in output directory.
    */
-  public async initPerSourceDirectory(baseDir = 'output/deduplicated'): Promise<void> {
+  public async initPerSourceDirectory(baseDir = 'output/deduplicated', inputPath?: string): Promise<void> {
     await fs.mkdir(baseDir, { recursive: true });
     try {
       const files = await fs.readdir(baseDir);
+      const absInput = inputPath ? path.resolve(inputPath) : '';
       for (const f of files) {
-        if (f.endsWith('.jsonl')) {
-          await fs.unlink(path.join(baseDir, f));
+        const full = path.resolve(path.join(baseDir, f));
+        if (f.endsWith('.jsonl') && full !== absInput) {
+          await fs.unlink(full);
         }
       }
     } catch {

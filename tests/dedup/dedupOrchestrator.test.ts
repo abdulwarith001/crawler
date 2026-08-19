@@ -86,9 +86,11 @@ describe('DedupOrchestrator Master Orchestrator Integration Tests', () => {
     expect(report.nearDuplicates).toBe(1);
     expect(report.removalPercentage).toBe(50);
 
-    const dedupContent = await fs.readFile(outputDedupPath, 'utf-8');
-    const lines = dedupContent.trim().split('\n');
-    expect(lines).toHaveLength(2);
+    const src1Content = await fs.readFile(path.join(tmpDir, 'src-1.jsonl'), 'utf-8');
+    expect(src1Content.trim().split('\n')).toHaveLength(1);
+
+    const src4Content = await fs.readFile(path.join(tmpDir, 'src-4.jsonl'), 'utf-8');
+    expect(src4Content.trim().split('\n')).toHaveLength(1);
 
     const reportContent = JSON.parse(await fs.readFile(outputReportPath, 'utf-8'));
     expect(reportContent.uniqueDocuments).toBe(2);
