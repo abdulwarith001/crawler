@@ -93,7 +93,7 @@ export class DedupOrchestrator {
     log(`Starting Deduplication Engine...`);
     log(`Input Corpus: "${corpusInputPath}"`);
 
-    await this.writer.initOutputFile(outputPath);
+    await this.writer.initPerSourceDirectory(path.dirname(outputPath));
 
     let documentsProcessed = 0;
     let exactDuplicates = 0;
@@ -138,7 +138,6 @@ export class DedupOrchestrator {
         buffer.push(result.documentToKeep);
 
         if (buffer.length >= batchSize) {
-          await this.writer.writeDocuments(buffer, outputPath);
           await this.writer.writePerSourceDocuments(buffer, path.dirname(outputPath));
           buffer = [];
         }
@@ -166,7 +165,6 @@ export class DedupOrchestrator {
 
     // Flush remaining buffer
     if (buffer.length > 0) {
-      await this.writer.writeDocuments(buffer, outputPath);
       await this.writer.writePerSourceDocuments(buffer, path.dirname(outputPath));
       buffer = [];
     }

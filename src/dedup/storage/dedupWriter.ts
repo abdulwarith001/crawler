@@ -51,6 +51,23 @@ export class DedupWriter {
   }
 
   /**
+   * Cleans any previous per-source .jsonl files in output directory.
+   */
+  public async initPerSourceDirectory(baseDir = 'output/deduplicated'): Promise<void> {
+    await fs.mkdir(baseDir, { recursive: true });
+    try {
+      const files = await fs.readdir(baseDir);
+      for (const f of files) {
+        if (f.endsWith('.jsonl')) {
+          await fs.unlink(path.join(baseDir, f));
+        }
+      }
+    } catch {
+      // Ignore directory read errors
+    }
+  }
+
+  /**
    * Batch appends multiple unique CorpusDocument objects into their respective per-source JSONL files.
    *
    * @param docs Array of unique CorpusDocument objects
@@ -63,10 +80,9 @@ export class DedupWriter {
 
     const bySource: Record<string, string[]> = {};
     for (const doc of docs) {
-      const validated = CorpusDocumentSchema.parse(doc);
-      const src = (validated.source || validated.plugin || 'unknown').toLowerCase();
+      const src = (doc.source || doc.plugin || 'unknown').toLowerCase();
       if (!bySource[src]) bySource[src] = [];
-      bySource[src].push(JSON.stringify(validated));
+      bySource[src].push(JSON.stringify(doc));
     }
 
     for (const [src, lines] of Object.entries(bySource)) {
