@@ -120,6 +120,8 @@ export class DedupOrchestrator {
       // Non-blocking fallback
     }
 
+    log(`Scanning and streaming candidate documents from "${corpusInputPath}"...`);
+
     for await (const doc of this.pipeline.stream(corpusInputPath)) {
       documentsProcessed++;
       const source = (doc.source || doc.plugin || 'unknown').toLowerCase();
@@ -152,12 +154,12 @@ export class DedupOrchestrator {
         }
       }
 
-      if (documentsProcessed % 1000 === 0) {
+      if (documentsProcessed === 1 || documentsProcessed % 1000 === 0) {
         if (totalEstimatedDocuments && totalEstimatedDocuments > 0) {
           const pct = ((documentsProcessed / totalEstimatedDocuments) * 100).toFixed(1);
-          log(`Processed ${documentsProcessed.toLocaleString()} / ${totalEstimatedDocuments.toLocaleString()} (${pct}%) documents... (${uniqueDocuments.toLocaleString()} unique, ${(exactDuplicates + nearDuplicates).toLocaleString()} duplicates removed)`);
+          log(`  [Deduplication Streaming] ${documentsProcessed.toLocaleString()} / ${totalEstimatedDocuments.toLocaleString()} (${pct}%) docs... (${uniqueDocuments.toLocaleString()} unique, ${(exactDuplicates + nearDuplicates).toLocaleString()} duplicates removed)`);
         } else {
-          log(`Processed ${documentsProcessed.toLocaleString()} documents... (${uniqueDocuments.toLocaleString()} unique, ${(exactDuplicates + nearDuplicates).toLocaleString()} duplicates removed)`);
+          log(`  [Deduplication Streaming] ${documentsProcessed.toLocaleString()} docs... (${uniqueDocuments.toLocaleString()} unique, ${(exactDuplicates + nearDuplicates).toLocaleString()} duplicates removed)`);
         }
       }
     }

@@ -68,8 +68,7 @@ export class DedupReader {
       for await (const line of rl) {
         if (!line || !line.trim()) continue;
         try {
-          const raw = JSON.parse(line.trim());
-          const doc = CorpusDocumentSchema.parse(raw);
+          const doc: CorpusDocument = JSON.parse(line.trim());
           yield doc;
         } catch {
           // Skip invalid single JSONL lines
