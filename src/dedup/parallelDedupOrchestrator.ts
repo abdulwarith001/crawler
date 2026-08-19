@@ -231,7 +231,10 @@ export class ParallelDedupOrchestrator {
         lastLogDocCount = totalDocsEvaluated;
         const elapsedSec = Math.max(1, (Date.now() - startTime) / 1000);
         const rate = Math.round(totalDocsEvaluated / elapsedSec);
-        log(`  [Pass 1 Indexing] ${totalDocsEvaluated.toLocaleString()} docs indexed... (${duplicateIds.size.toLocaleString()} duplicates found, ${rate.toLocaleString()} docs/s)`);
+        const pct = ((totalDocsEvaluated / 5879418) * 100).toFixed(1);
+        const remainingDocs = Math.max(0, 5879418 - totalDocsEvaluated);
+        const etaSec = rate > 0 ? Math.round(remainingDocs / rate) : 0;
+        log(`  [Pass 1 Indexing] ${totalDocsEvaluated.toLocaleString()} / ~5.88M (${pct}%) docs... (${duplicateIds.size.toLocaleString()} duplicates found | ${rate.toLocaleString()} docs/s | ETA: ${etaSec}s)`);
       }
     };
 
@@ -271,7 +274,7 @@ export class ParallelDedupOrchestrator {
     );
 
     const pass1Duration = ((Date.now() - startTime) / 1000).toFixed(1);
-    log(`✅ [PASS 1 COMPLETE] Processed ${totalDocsEvaluated.toLocaleString()} documents in ${pass1Duration}s.`);
+    log(`\n✅ [PASS 1 COMPLETE] Processed ${totalDocsEvaluated.toLocaleString()} documents in ${pass1Duration}s.`);
     log(`   Identified ${duplicateIds.size.toLocaleString()} duplicates (${exactDuplicates.toLocaleString()} exact, ${nearDuplicates.toLocaleString()} near-duplicates).`);
 
     // Stream audit log records to disk
@@ -284,10 +287,11 @@ export class ParallelDedupOrchestrator {
     // PASS 2: PARALLEL DIRECT STREAM WRITING
     // ==========================================
     const pass2Start = Date.now();
-    log(`\n🚀 [PASS 2/2] Parallel Streaming Unique Documents across ${workerCount} workers...`);
+    log(`\n🚀 [PASS 2/2] Parallel Streaming Unique Documents across ${workerCount} worker processes...`);
 
     const perSourceBreakdown: Record<string, { total: number; accepted: number; rejected: number; totalTokens: number; acceptedTokens: number; rejectedTokens: number }> = {};
     const duplicateIdArray = Array.from(duplicateIds);
+    let pass2CompletedWorkers = 0;
 
     await Promise.all(
       partitions.map((files, workerIdx) => {
@@ -298,6 +302,7 @@ export class ParallelDedupOrchestrator {
 
           child.on('message', (msg: any) => {
             if (msg.type === 'pass2_done') {
+              pass2CompletedWorkers++;
               for (const [src, s] of Object.entries(msg.stats as Record<string, any>)) {
                 if (!perSourceBreakdown[src]) {
                   perSourceBreakdown[src] = { total: 0, accepted: 0, rejected: 0, totalTokens: 0, acceptedTokens: 0, rejectedTokens: 0 };
@@ -309,6 +314,8 @@ export class ParallelDedupOrchestrator {
                 perSourceBreakdown[src].acceptedTokens += s.acceptedTokens;
                 perSourceBreakdown[src].rejectedTokens += s.rejectedTokens;
               }
+              const p2Elapsed = Math.max(1, (Date.now() - pass2Start) / 1000);
+              log(`  [Pass 2 Writing] Worker ${pass2CompletedWorkers}/${workerCount} finished writing partition (${p2Elapsed.toFixed(1)}s elapsed)...`);
               child.kill();
               resolve();
             } else if (msg.type === 'error') {
