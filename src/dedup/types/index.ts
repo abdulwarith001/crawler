@@ -28,7 +28,11 @@ export interface DedupReport {
   removalPercentage: number;
   perStrategyBreakdown: Record<string, number>;
   perSourceBreakdown?: Record<string, SourceDedupStats>;
+  peakThroughputDocsPerSec?: number;
+  tailThroughputDocsPerSec?: number;
+  tailEfficiencyPercentage?: number;
   durationMs: number;
+  generatedAt?: string;
 }
 
 export const DedupReportSchema = z.object({
@@ -49,7 +53,11 @@ export const DedupReportSchema = z.object({
     acceptedTokens: z.number().nonnegative().optional(),
     rejectedTokens: z.number().nonnegative().optional(),
   })).optional(),
+  peakThroughputDocsPerSec: z.number().nonnegative().optional(),
+  tailThroughputDocsPerSec: z.number().nonnegative().optional(),
+  tailEfficiencyPercentage: z.number().nonnegative().optional(),
   durationMs: z.number().nonnegative(),
+  generatedAt: z.string().optional(),
 });
 
 export interface DuplicateAuditRecord {

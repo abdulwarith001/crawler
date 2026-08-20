@@ -129,6 +129,9 @@ export class ParallelDedupOrchestrator {
     let nearDuplicates = 0;
     let lastLogDocCount = 0;
     let filesProcessedPass1 = 0;
+    let peakDocsPerSec = 0;
+    let tailStartTimestamp = 0;
+    let tailStartDocs = 0;
 
     const processFingerprints = (fingerprints: DocumentFingerprint[]) => {
       for (const fp of fingerprints) {
@@ -226,7 +229,14 @@ export class ParallelDedupOrchestrator {
         lastLogDocCount = totalDocsEvaluated;
         const elapsedSec = Math.max(1, (Date.now() - startTime) / 1000);
         const rate = Math.round(totalDocsEvaluated / elapsedSec);
+        if (rate > peakDocsPerSec) peakDocsPerSec = rate;
+
         const pct = Math.min(100, (totalDocsEvaluated / 5879418) * 100);
+        if (pct >= 80 && tailStartTimestamp === 0) {
+          tailStartTimestamp = Date.now();
+          tailStartDocs = totalDocsEvaluated;
+        }
+
         const barWidth = 20;
         const filled = Math.round((pct / 100) * barWidth);
         const bar = '█'.repeat(filled) + '░'.repeat(Math.max(0, barWidth - filled));
@@ -396,6 +406,11 @@ export class ParallelDedupOrchestrator {
         ? Math.round(((exactDuplicates + nearDuplicates) / totalDocsEvaluated) * 10000) / 100
         : 0;
 
+    const tailDurationSec = tailStartTimestamp > 0 ? Math.max(1, (Date.now() - tailStartTimestamp) / 1000) : 1;
+    const tailDocs = Math.max(0, totalDocsEvaluated - tailStartDocs);
+    const tailRate = Math.round(tailDocs / tailDurationSec);
+    const tailEfficiencyPct = peakDocsPerSec > 0 ? Math.min(100, Math.round((tailRate / peakDocsPerSec) * 100)) : 100;
+
     const report: DedupReport = {
       documentsProcessed: totalDocsEvaluated,
       exactDuplicates,
@@ -407,7 +422,11 @@ export class ParallelDedupOrchestrator {
       removalPercentage,
       perStrategyBreakdown,
       perSourceBreakdown,
+      peakThroughputDocsPerSec: peakDocsPerSec,
+      tailThroughputDocsPerSec: tailRate,
+      tailEfficiencyPercentage: tailEfficiencyPct,
       durationMs: totalDuration,
+      generatedAt: new Date().toISOString(),
     };
 
     await this.writer.writeReport(report, reportPath);
@@ -422,6 +441,8 @@ export class ParallelDedupOrchestrator {
     log(`  Duplicate Token Savings   : ~${(totalTokensRejected / 1_000_000).toFixed(1)}M tokens removed`);
     log(`  Overall Removal Rate      : ${removalPercentage}%`);
     log(`  Total Execution Time      : ${(totalDuration / 1000).toFixed(1)}s (${(totalDuration / 60000).toFixed(1)} min)`);
+    
+    log(`  Tail Efficiency (80-100%) : ${tailEfficiencyPct}% (${tailRate.toLocaleString()} docs/s tail vs ${peakDocsPerSec.toLocaleString()} docs/s peak)`);
     log(`------------------------------------------------------`);
     log(`  📌 Per-Source Acceptance & Token Breakdown:`);
     for (const [src, stats] of Object.entries(perSourceBreakdown)) {
