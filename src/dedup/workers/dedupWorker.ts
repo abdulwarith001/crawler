@@ -46,82 +46,79 @@ function estimateTokens(doc: CorpusDocument): number {
   return Number(docAny.estimatedTokens || docAny.metadata?.estimatedTokens || Math.ceil(((doc.text?.length || 0) + (docAny.fullText?.length || 0)) / 4)) || 0;
 }
 
-async function runPass1(files: string[]) {
+async function processSingleFilePass1(filePath: string) {
+  if (!existsSync(filePath)) {
+    process.send?.({ type: 'file_processed_pass1', filePath, fingerprints: [], processedCount: 0 });
+    return;
+  }
+
   const fingerprints: DocumentFingerprint[] = [];
   let processedCount = 0;
 
-  for (const filePath of files) {
-    if (!existsSync(filePath)) continue;
-    const fileStream = createReadStream(filePath, { encoding: 'utf-8' });
-    const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+  const fileStream = createReadStream(filePath, { encoding: 'utf-8' });
+  const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
 
-    for await (const line of rl) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
+  for await (const line of rl) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
 
-      try {
-        const doc: CorpusDocument = JSON.parse(trimmed);
-        const text = doc.text || (doc as any).fullText || '';
-        if (!text) continue;
+    try {
+      const doc: CorpusDocument = JSON.parse(trimmed);
+      const text = doc.text || (doc as any).fullText || '';
+      if (!text) continue;
 
-        const source = (doc.source || doc.plugin || 'unknown').toLowerCase();
-        const exactHash = computeExactHash(text);
-        const normalizedHash = computeNormalizedHash(text);
-        const tokens = estimateTokens(doc);
-        const qualityScore = qualityScorer.scoreDocument(doc);
+      const source = (doc.source || doc.plugin || 'unknown').toLowerCase();
+      const exactHash = computeExactHash(text);
+      const normalizedHash = computeNormalizedHash(text);
+      const tokens = estimateTokens(doc);
+      const qualityScore = qualityScorer.scoreDocument(doc);
 
-        const fp: DocumentFingerprint = {
-          id: doc.id,
-          source,
-          exactHash,
-          normalizedHash,
-          tokens,
-          qualityScore,
-        };
+      const fp: DocumentFingerprint = {
+        id: doc.id,
+        source,
+        exactHash,
+        normalizedHash,
+        tokens,
+        qualityScore,
+      };
 
-        // Source-specific signatures
-        if (source === 'github') {
-          const simRes = simHashStrategy.checkAndIndex(doc);
-          fp.simHash = simRes.signature;
-          const codeRes = codeSimilarityStrategy.checkAndIndex(doc);
-          fp.astHash = codeRes.signature;
-        } else if (source === 'documentation' || source === 'devdocs' || source === 'wikipedia_dump') {
-          const simRes = simHashStrategy.checkAndIndex(doc);
-          fp.simHash = simRes.signature;
-        } else if (source === 'stackoverflow' || source === 'reddit' || source === 'commoncrawl') {
-          const minRes = minHashStrategy.checkAndIndex(doc);
-          fp.simHash = minRes.signature;
-        }
-
-        fingerprints.push(fp);
-        processedCount++;
-
-        if (fingerprints.length >= 2500) {
-          process.send?.({ type: 'fingerprints', batch: fingerprints, count: processedCount });
-          fingerprints.length = 0;
-        }
-      } catch {
-        // Skip malformed line
+      if (source === 'github') {
+        const simRes = simHashStrategy.checkAndIndex(doc);
+        fp.simHash = simRes.signature;
+        const codeRes = codeSimilarityStrategy.checkAndIndex(doc);
+        fp.astHash = codeRes.signature;
+      } else if (source === 'documentation' || source === 'devdocs' || source === 'wikipedia_dump') {
+        const simRes = simHashStrategy.checkAndIndex(doc);
+        fp.simHash = simRes.signature;
+      } else if (source === 'stackoverflow' || source === 'reddit' || source === 'commoncrawl') {
+        const minRes = minHashStrategy.checkAndIndex(doc);
+        fp.simHash = minRes.signature;
       }
+
+      fingerprints.push(fp);
+      processedCount++;
+    } catch {
+      // Skip malformed line
     }
   }
 
-  if (fingerprints.length > 0) {
-    process.send?.({ type: 'fingerprints', batch: fingerprints, count: processedCount });
-  }
-
-  process.send?.({ type: 'pass1_done', totalProcessed: processedCount });
+  process.send?.({ type: 'file_processed_pass1', filePath, fingerprints, processedCount });
 }
 
-async function runPass2(files: string[], duplicateIdArray: string[], outputDir: string) {
-  const duplicateSet = new Set(duplicateIdArray);
+let activeDuplicateSet: Set<string> | null = null;
+
+async function processSingleFilePass2(filePath: string, duplicateIdArray: string[], outputDir: string) {
+  if (!activeDuplicateSet && duplicateIdArray) {
+    activeDuplicateSet = new Set(duplicateIdArray);
+  }
+  const duplicateSet = activeDuplicateSet || new Set();
+
   const sourceStreams: Record<string, any> = {};
   const stats: Record<string, { total: number; accepted: number; rejected: number; totalTokens: number; acceptedTokens: number; rejectedTokens: number }> = {};
 
   await fs.mkdir(outputDir, { recursive: true });
 
-  for (const filePath of files) {
-    if (!existsSync(filePath)) continue;
+  if (existsSync(filePath)) {
     const fileStream = createReadStream(filePath, { encoding: 'utf-8' });
     const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
 
@@ -164,16 +161,16 @@ async function runPass2(files: string[], duplicateIdArray: string[], outputDir: 
     Object.values(sourceStreams).map((s: any) => new Promise((resolve) => s.end(resolve)))
   );
 
-  process.send?.({ type: 'pass2_done', stats });
+  process.send?.({ type: 'file_processed_pass2', filePath, stats });
 }
 
 process.on('message', (msg: any) => {
-  if (msg.mode === 'pass1_fingerprint') {
-    runPass1(msg.files).catch((err) => {
+  if (msg.mode === 'process_file_pass1') {
+    processSingleFilePass1(msg.filePath).catch((err) => {
       process.send?.({ type: 'error', error: String(err) });
     });
-  } else if (msg.mode === 'pass2_write') {
-    runPass2(msg.files, msg.duplicateIds, msg.outputDir).catch((err) => {
+  } else if (msg.mode === 'process_file_pass2') {
+    processSingleFilePass2(msg.filePath, msg.duplicateIds, msg.outputDir).catch((err) => {
       process.send?.({ type: 'error', error: String(err) });
     });
   }

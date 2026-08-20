@@ -17,8 +17,8 @@ export type DedupProgressCallback = (message: string) => void;
 
 /**
  * ParallelDedupOrchestrator:
- * High-Throughput Multi-Core Parallel Map-Reduce Deduplication Engine.
- * Spawns child worker processes across CPU cores for maximum parallel throughput with live streaming progress.
+ * Dynamic Work-Stealing Multi-Core Parallel Map-Reduce Deduplication Engine.
+ * Features central task queueing so workers never sit idle.
  */
 export class ParallelDedupOrchestrator {
   private readonly config: DedupConfig;
@@ -61,7 +61,7 @@ export class ParallelDedupOrchestrator {
   }
 
   /**
-   * Executes high-throughput multi-threaded two-pass deduplication.
+   * Executes dynamic work-stealing multi-threaded two-pass deduplication.
    */
   public async runDeduplication(
     corpusInputPath = this.config.corpusInputPath,
@@ -77,7 +77,7 @@ export class ParallelDedupOrchestrator {
 
     const numCores = Math.max(1, os.cpus().length);
     log(`======================================================`);
-    log(`     ⚡ HIGH-THROUGHPUT PARALLEL DEDUP ENGINE        `);
+    log(`  ⚡ DYNAMIC WORK-STEALING PARALLEL DEDUP ENGINE     `);
     log(`======================================================`);
     log(`Input Corpus : "${corpusInputPath}"`);
     log(`Output Dir   : "${path.dirname(outputPath)}"`);
@@ -102,13 +102,7 @@ export class ParallelDedupOrchestrator {
       };
     }
 
-    // Partition files across workers (balanced between 8 and 32 worker processes)
     const workerCount = Math.min(numCores, inputFiles.length, 32);
-    const partitions: string[][] = Array.from({ length: workerCount }, () => []);
-    inputFiles.forEach((file, idx) => {
-      partitions[idx % workerCount].push(file);
-    });
-
     const auditLogPath = path.join(path.dirname(outputPath), 'duplicates_removed_log.jsonl');
     await this.writer.initPerSourceDirectory(path.dirname(outputPath), corpusInputPath);
     await this.writer.initAuditLog(auditLogPath);
@@ -117,9 +111,9 @@ export class ParallelDedupOrchestrator {
     const workerScriptPath = path.resolve(__dirname, isTs ? 'workers/dedupWorker.ts' : 'workers/dedupWorker.js');
 
     // ==========================================
-    // PASS 1: PARALLEL FINGERPRINTING & INDEXING
+    // PASS 1: DYNAMIC WORK-STEALING FINGERPRINTING
     // ==========================================
-    log(`\n🚀 [PASS 1/2] Parallel Fingerprinting across ${workerCount} worker processes...`);
+    log(`\n🚀 [PASS 1/2] Parallel Fingerprinting across ${workerCount} dynamic workers...`);
 
     const globalExactHashes = new Map<string, { id: string; score: number }>();
     const globalNormalizedHashes = new Map<string, { id: string; score: number }>();
@@ -134,9 +128,10 @@ export class ParallelDedupOrchestrator {
     let exactDuplicates = 0;
     let nearDuplicates = 0;
     let lastLogDocCount = 0;
+    let filesProcessedPass1 = 0;
 
-    const processBatch = (batch: DocumentFingerprint[]) => {
-      for (const fp of batch) {
+    const processFingerprints = (fingerprints: DocumentFingerprint[]) => {
+      for (const fp of fingerprints) {
         totalDocsEvaluated++;
 
         // 1. Tier 1: Global Exact Hash
@@ -227,54 +222,75 @@ export class ParallelDedupOrchestrator {
         }
       }
 
-      if (totalDocsEvaluated - lastLogDocCount >= 50000) {
+      if (totalDocsEvaluated - lastLogDocCount >= 10000) {
         lastLogDocCount = totalDocsEvaluated;
         const elapsedSec = Math.max(1, (Date.now() - startTime) / 1000);
         const rate = Math.round(totalDocsEvaluated / elapsedSec);
-        const pct = ((totalDocsEvaluated / 5879418) * 100).toFixed(1);
+        const pct = Math.min(100, (totalDocsEvaluated / 5879418) * 100);
+        const barWidth = 20;
+        const filled = Math.round((pct / 100) * barWidth);
+        const bar = '█'.repeat(filled) + '░'.repeat(Math.max(0, barWidth - filled));
         const remainingDocs = Math.max(0, 5879418 - totalDocsEvaluated);
         const etaSec = rate > 0 ? Math.round(remainingDocs / rate) : 0;
-        log(`  [Pass 1 Indexing] ${totalDocsEvaluated.toLocaleString()} / ~5.88M (${pct}%) docs... (${duplicateIds.size.toLocaleString()} duplicates found | ${rate.toLocaleString()} docs/s | ETA: ${etaSec}s)`);
+        const mins = Math.floor(etaSec / 60);
+        const secs = etaSec % 60;
+        const etaStr = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+        log(`  [Pass 1] [${bar}] ${pct.toFixed(1)}% | ${totalDocsEvaluated.toLocaleString()} / ~5.88M | ${filesProcessedPass1}/${inputFiles.length} files | ${duplicateIds.size.toLocaleString()} dupes | ${rate.toLocaleString()} docs/s | ETA: ${etaStr}`);
       }
     };
 
-    // Run Pass 1 across child worker processes
-    await Promise.all(
-      partitions.map((files, workerIdx) => {
-        return new Promise<void>((resolve, reject) => {
-          const child: ChildProcess = fork(workerScriptPath, [], {
-            execArgv: process.execArgv,
-          });
+    // Shared Dynamic Task Queue
+    const pass1FileQueue = [...inputFiles];
 
-          child.on('message', (msg: any) => {
-            if (msg.type === 'fingerprints') {
-              processBatch(msg.batch);
-            } else if (msg.type === 'pass1_done') {
-              child.kill();
-              resolve();
-            } else if (msg.type === 'error') {
-              child.kill();
-              reject(new Error(msg.error));
-            }
-          });
+    await new Promise<void>((resolve, reject) => {
+      let activeWorkers = workerCount;
 
-          child.on('error', (err) => {
-            reject(err);
-          });
-
-          child.on('exit', (code) => {
-            if (code !== 0 && code !== null) {
-              reject(new Error(`Worker ${workerIdx} exited with code ${code}`));
-            }
-          });
-
-          child.send({ mode: 'pass1_fingerprint', files });
+      for (let i = 0; i < workerCount; i++) {
+        const child: ChildProcess = fork(workerScriptPath, [], {
+          execArgv: process.execArgv,
         });
-      })
-    );
+
+        const assignNextFile = () => {
+          if (pass1FileQueue.length > 0) {
+            const nextFile = pass1FileQueue.shift()!;
+            child.send({ mode: 'process_file_pass1', filePath: nextFile });
+          } else {
+            child.kill();
+            activeWorkers--;
+            if (activeWorkers === 0) {
+              resolve();
+            }
+          }
+        };
+
+        child.on('message', (msg: any) => {
+          if (msg.type === 'file_processed_pass1') {
+            filesProcessedPass1++;
+            processFingerprints(msg.fingerprints);
+            assignNextFile();
+          } else if (msg.type === 'error') {
+            child.kill();
+            reject(new Error(msg.error));
+          }
+        });
+
+        child.on('error', (err) => {
+          reject(err);
+        });
+
+        child.on('exit', (code) => {
+          if (code !== 0 && code !== null && pass1FileQueue.length > 0) {
+            reject(new Error(`Worker exited with code ${code} while files remained in queue`));
+          }
+        });
+
+        // Seed initial file
+        assignNextFile();
+      }
+    });
 
     const pass1Duration = ((Date.now() - startTime) / 1000).toFixed(1);
-    log(`\n✅ [PASS 1 COMPLETE] Processed ${totalDocsEvaluated.toLocaleString()} documents in ${pass1Duration}s.`);
+    log(`\n✅ [PASS 1 COMPLETE] Processed ${totalDocsEvaluated.toLocaleString()} documents across ${filesProcessedPass1} files in ${pass1Duration}s.`);
     log(`   Identified ${duplicateIds.size.toLocaleString()} duplicates (${exactDuplicates.toLocaleString()} exact, ${nearDuplicates.toLocaleString()} near-duplicates).`);
 
     // Stream audit log records to disk
@@ -284,65 +300,83 @@ export class ParallelDedupOrchestrator {
     }
 
     // ==========================================
-    // PASS 2: PARALLEL DIRECT STREAM WRITING
+    // PASS 2: DYNAMIC WORK-STEALING STREAM WRITING
     // ==========================================
     const pass2Start = Date.now();
-    log(`\n🚀 [PASS 2/2] Parallel Streaming Unique Documents across ${workerCount} worker processes...`);
+    log(`\n🚀 [PASS 2/2] Parallel Streaming Unique Documents across ${workerCount} dynamic workers...`);
 
     const perSourceBreakdown: Record<string, { total: number; accepted: number; rejected: number; totalTokens: number; acceptedTokens: number; rejectedTokens: number }> = {};
     const duplicateIdArray = Array.from(duplicateIds);
-    let pass2CompletedWorkers = 0;
+    const pass2FileQueue = [...inputFiles];
+    let filesProcessedPass2 = 0;
 
-    await Promise.all(
-      partitions.map((files, workerIdx) => {
-        return new Promise<void>((resolve, reject) => {
-          const child: ChildProcess = fork(workerScriptPath, [], {
-            execArgv: process.execArgv,
-          });
+    await new Promise<void>((resolve, reject) => {
+      let activeWorkers = workerCount;
 
-          child.on('message', (msg: any) => {
-            if (msg.type === 'pass2_done') {
-              pass2CompletedWorkers++;
-              for (const [src, s] of Object.entries(msg.stats as Record<string, any>)) {
-                if (!perSourceBreakdown[src]) {
-                  perSourceBreakdown[src] = { total: 0, accepted: 0, rejected: 0, totalTokens: 0, acceptedTokens: 0, rejectedTokens: 0 };
-                }
-                perSourceBreakdown[src].total += s.total;
-                perSourceBreakdown[src].accepted += s.accepted;
-                perSourceBreakdown[src].rejected += s.rejected;
-                perSourceBreakdown[src].totalTokens += s.totalTokens;
-                perSourceBreakdown[src].acceptedTokens += s.acceptedTokens;
-                perSourceBreakdown[src].rejectedTokens += s.rejectedTokens;
-              }
-              const p2Elapsed = Math.max(1, (Date.now() - pass2Start) / 1000);
-              log(`  [Pass 2 Writing] Worker ${pass2CompletedWorkers}/${workerCount} finished writing partition (${p2Elapsed.toFixed(1)}s elapsed)...`);
-              child.kill();
-              resolve();
-            } else if (msg.type === 'error') {
-              child.kill();
-              reject(new Error(msg.error));
-            }
-          });
-
-          child.on('error', (err) => {
-            reject(err);
-          });
-
-          child.on('exit', (code) => {
-            if (code !== 0 && code !== null) {
-              reject(new Error(`Worker ${workerIdx} exited with code ${code}`));
-            }
-          });
-
-          child.send({
-            mode: 'pass2_write',
-            files,
-            duplicateIds: duplicateIdArray,
-            outputDir: path.dirname(outputPath),
-          });
+      for (let i = 0; i < workerCount; i++) {
+        const child: ChildProcess = fork(workerScriptPath, [], {
+          execArgv: process.execArgv,
         });
-      })
-    );
+
+        const assignNextFile = () => {
+          if (pass2FileQueue.length > 0) {
+            const nextFile = pass2FileQueue.shift()!;
+            child.send({
+              mode: 'process_file_pass2',
+              filePath: nextFile,
+              duplicateIds: duplicateIdArray,
+              outputDir: path.dirname(outputPath),
+            });
+          } else {
+            child.kill();
+            activeWorkers--;
+            if (activeWorkers === 0) {
+              resolve();
+            }
+          }
+        };
+
+        child.on('message', (msg: any) => {
+          if (msg.type === 'file_processed_pass2') {
+            filesProcessedPass2++;
+            for (const [src, s] of Object.entries(msg.stats as Record<string, any>)) {
+              if (!perSourceBreakdown[src]) {
+                perSourceBreakdown[src] = { total: 0, accepted: 0, rejected: 0, totalTokens: 0, acceptedTokens: 0, rejectedTokens: 0 };
+              }
+              perSourceBreakdown[src].total += s.total;
+              perSourceBreakdown[src].accepted += s.accepted;
+              perSourceBreakdown[src].rejected += s.rejected;
+              perSourceBreakdown[src].totalTokens += s.totalTokens;
+              perSourceBreakdown[src].acceptedTokens += s.acceptedTokens;
+              perSourceBreakdown[src].rejectedTokens += s.rejectedTokens;
+            }
+
+            if (filesProcessedPass2 % 250 === 0 || filesProcessedPass2 === inputFiles.length) {
+              const p2Elapsed = Math.max(1, (Date.now() - pass2Start) / 1000);
+              const p2Pct = ((filesProcessedPass2 / inputFiles.length) * 100).toFixed(1);
+              log(`  [Pass 2 Writing] ${filesProcessedPass2}/${inputFiles.length} (${p2Pct}%) files written (${p2Elapsed.toFixed(1)}s elapsed)...`);
+            }
+            assignNextFile();
+          } else if (msg.type === 'error') {
+            child.kill();
+            reject(new Error(msg.error));
+          }
+        });
+
+        child.on('error', (err) => {
+          reject(err);
+        });
+
+        child.on('exit', (code) => {
+          if (code !== 0 && code !== null && pass2FileQueue.length > 0) {
+            reject(new Error(`Worker exited with code ${code} while files remained in queue`));
+          }
+        });
+
+        // Seed initial file
+        assignNextFile();
+      }
+    });
 
     const totalDuration = Date.now() - startTime;
     let totalTokensProcessed = 0;
