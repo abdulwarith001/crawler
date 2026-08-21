@@ -32,13 +32,13 @@ This document provides a detailed breakdown of the **4 core steps** for training
 
 ---
 
-## Step 1: Train Tokenizer (`train_tokenizer.py`)
+## Step 1: Train Tokenizer (`cli/pretraining/train_tokenizer.py`)
 
 ### Description
-Reads the split training text from the Dataset Splitter (`output/datasets/txt/train.txt`), normalizes the Unicode characters, applies pre-tokenization regex splitters, computes byte-pair frequencies, and iteratively learns subword merge rules up to your target vocabulary size (`--vocab-size`).
+Reads the split training text from the Final Corpus Release (`output/final/train.txt`), normalizes the Unicode characters, applies pre-tokenization regex splitters, computes byte-pair frequencies, and iteratively learns subword merge rules up to your target vocabulary size (`--vocab-size`).
 
 ### Output Artifacts
-Saved in `--output` directory (default: `models/tokenizer/`):
+Saved in `--output` directory (e.g. `models/v2/tokenizer/`):
 - `tokenizer.json`: Master tokenizer state & configuration.
 - `vocab.json`: Token string to integer ID mapping.
 - `merges.txt`: BPE subword pair merge priorities.
@@ -47,17 +47,17 @@ Saved in `--output` directory (default: `models/tokenizer/`):
 
 ### Command Syntax & Invocation Examples
 ```bash
-# Basic Training
-PYTHONPATH=. python3 train_tokenizer.py \
-    --input output/datasets/txt/train.txt \
-    --vocab-size 32000 \
-    --output models/tokenizer
+# Basic Training with 32,768 vocabulary
+PYTHONPATH=. python3 cli/pretraining/train_tokenizer.py \
+    --input output/final/train.txt \
+    --vocab-size 32768 \
+    --output models/v2/tokenizer
 
 # Verbose Mode with Detailed Statistics Summary
-PYTHONPATH=. python3 train_tokenizer.py \
-    -i output/datasets/txt/train.txt \
-    -v 32000 \
-    -o models/tokenizer \
+PYTHONPATH=. python3 cli/pretraining/train_tokenizer.py \
+    -i output/final/train.txt \
+    -v 32768 \
+    -o models/v2/tokenizer \
     --verbose \
     --stats
 ```
@@ -66,22 +66,22 @@ PYTHONPATH=. python3 train_tokenizer.py \
 
 | Argument | Short | Type | Default | Description |
 |:---------|:------|:-----|:--------|:------------|
-| `--input` | `-i` | `str` | `output/datasets/txt/train.txt` | Path to raw text or JSONL input corpus file (output of Dataset Splitter). |
-| `--output` | `-o` | `str` | `models/tokenizer` | Directory path where tokenizer artifacts will be saved. |
-| `--vocab-size` | `-v` | `int` | `32000` | Target vocabulary size (e.g. 32000 for standard LLaMA/GPT style). |
+| `--input` | `-i` | `str` | `output/final/train.txt` | Path to raw text or JSONL input corpus file (output of Stage 8 Corpus Builder). |
+| `--output` | `-o` | `str` | `models/v2/tokenizer` | Directory path where tokenizer artifacts will be saved. |
+| `--vocab-size` | `-v` | `int` | `32768` | Target vocabulary size (32,768 for Tensor Core aligned LLaMA/GPT style). |
 | `--lowercase` | - | `flag` | `False` | Converts all corpus text to lowercase during Unicode NFKC normalization. |
 | `--verbose` | - | `flag` | `False` | Enables detailed logging of BPE merge operations during training. |
 | `--stats` | - | `flag` | `False` | Prints corpus tokenization and vocabulary statistics report upon completion. |
 
 ---
 
-## Step 2: Stream Encode Corpus (`encode_corpus.py`)
+## Step 2: Stream Encode Corpus (`cli/pretraining/encode_corpus.py`)
 
 ### Description
-Takes pre-split dataset text files (`output/datasets/txt/train.txt`, `validation.txt`, `test.txt`) and converts them directly into zero-memory-footprint binary token streams (`train.bin`, `validation.bin`, `test.bin`). It uses memory-mapped `uint16` / `uint32` arrays, allowing multi-gigabyte corpora to be trained efficiently without exceeding system RAM.
+Takes pre-split dataset text files (`output/final/train.txt`, `validation.txt`, `test.txt`) and converts them directly into zero-memory-footprint binary token streams (`train.bin`, `validation.bin`, `test.bin`). It uses memory-mapped `uint16` / `uint32` arrays, allowing multi-gigabyte corpora to be trained efficiently without exceeding system RAM.
 
 ### Output Artifacts
-Saved in `--output` directory (default: `data/`):
+Saved in `--output` directory (e.g. `data/v2/`):
 - `train.bin`: Binary array of token IDs for training split.
 - `validation.bin`: Binary array of token IDs for validation split.
 - `test.bin`: Binary array of token IDs for test split (if test file exists).
@@ -90,21 +90,13 @@ Saved in `--output` directory (default: `data/`):
 ### Command Syntax & Invocation Examples
 
 #### Option A: Pre-Split Dataset Encoding (Recommended)
-When using pre-split files from `npm run split:dataset`:
+When using pre-split files from Stage 8 (`output/final/`):
 ```bash
-# Point to dataset directory (or omit --corpus to auto-detect output/datasets/txt/):
-PYTHONPATH=. python3 encode_corpus.py \
-    --corpus output/datasets/txt \
-    --tokenizer models/tokenizer \
-    --output data \
-    --verbose \
-    --stats
-
-# Or point directly to specific train file:
-PYTHONPATH=. python3 encode_corpus.py \
-    --corpus output/datasets/txt/train.txt \
-    --tokenizer models/tokenizer \
-    --output data \
+# Point to final release directory (encodes train.bin, validation.bin, and test.bin automatically):
+PYTHONPATH=. python3 cli/pretraining/encode_corpus.py \
+    --corpus output/final \
+    --tokenizer models/v2/tokenizer \
+    --output data/v2 \
     --verbose \
     --stats
 ```
@@ -151,7 +143,7 @@ Saved in versioned subdirectory under `--checkpoint-dir` (default: `checkpoints/
 
 #### Option A: Fast Local Testing (Mac M1/M2/M3 or CPU)
 ```bash
-PYTHONPATH=. python3 train.py \
+PYTHONPATH=. python3 cli/pretraining/train.py \
     --preset tiny \
     --dataset-dir data \
     --checkpoint-dir checkpoints \
@@ -160,18 +152,10 @@ PYTHONPATH=. python3 train.py \
     --context-length 512
 ```
 
-#### Option B: Full GPU / CUDA Pre-training (RunPod / Cloud Server)
+#### Option B: Full GPU / CUDA Pre-training using train.yaml (Recommended)
 ```bash
-# Running in foreground (keep terminal window open):
-PYTHONPATH=. python3 train.py \
-    --preset medium \
-    --dataset-dir data/v1 \
-    --checkpoint-dir checkpoints \
-    --version v1 \
-    --epochs 5 \
-    --batch-size 4 \
-    --gradient-accumulation-steps 8 \
-    --learning-rate 3e-4
+# Running with train.yaml configuration:
+PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/train.yaml
 ```
 
 #### Option C: Persistent Cloud Background Execution (`tmux` or `nohup`)
@@ -179,26 +163,20 @@ Closing a browser or terminal tab kills foreground processes. Run inside `tmux` 
 ```bash
 # Recommended: tmux
 tmux new -s train
-PYTHONPATH=. python3 train.py --preset medium --dataset-dir data/v1 --checkpoint-dir checkpoints --epochs 5 --batch-size 4 --gradient-accumulation-steps 8
+PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/train.yaml
 # Detach: Press Ctrl+B then D. Re-attach later: tmux attach -t train
 
 # Alternative: nohup
-PYTHONPATH=. nohup python3 train.py --preset medium --dataset-dir data/v1 --checkpoint-dir checkpoints --epochs 5 --batch-size 4 --gradient-accumulation-steps 8 > training.log 2>&1 &
+PYTHONPATH=. nohup python3 cli/pretraining/train.py --config config/yaml/train.yaml > training.log 2>&1 &
 tail -f training.log
 ```
 
 #### Option D: Resuming Training from a Checkpoint (`--resume-checkpoint`)
 If training is interrupted, resume seamlessly from any saved step checkpoint without losing optimizer or learning rate state:
 ```bash
-PYTHONPATH=. python3 train.py \
-    --preset medium \
-    --dataset-dir data/v1 \
-    --checkpoint-dir checkpoints \
-    --version v1 \
-    --epochs 5 \
-    --batch-size 4 \
-    --gradient-accumulation-steps 8 \
-    --resume-checkpoint checkpoints/v1/checkpoint_medium_step_15000.pt
+PYTHONPATH=. python3 cli/pretraining/train.py \
+    --config config/yaml/train.yaml \
+    --resume-checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt
 ```
 
 ### Available Architecture Presets
