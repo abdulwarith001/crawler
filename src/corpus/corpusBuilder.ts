@@ -401,7 +401,9 @@ export class CorpusBuilder {
             const trimmed = line.trim();
             if (!trimmed) continue;
 
-            jsonlStream.write(trimmed + '\n');
+            if (!jsonlStream.write(trimmed + '\n')) {
+              await new Promise<void>((resolve) => jsonlStream.once('drain', resolve));
+            }
             partitionMetrics[part].docs++;
 
             try {
@@ -415,16 +417,20 @@ export class CorpusBuilder {
               partitionMetrics[part].chars += text.length;
               partitionMetrics[part].words += (text.match(/\s+/g) || []).length + 1;
 
-              txtStream.write(`<|startofdoc|>\n${text}\n<|endofdoc|>\n\n`);
+              if (!txtStream.write(`<|startofdoc|>\n${text}\n<|endofdoc|>\n\n`)) {
+                await new Promise<void>((resolve) => txtStream.once('drain', resolve));
+              }
             } catch {
-              txtStream.write(`<|startofdoc|>\n${trimmed}\n<|endofdoc|>\n\n`);
+              if (!txtStream.write(`<|startofdoc|>\n${trimmed}\n<|endofdoc|>\n\n`)) {
+                await new Promise<void>((resolve) => txtStream.once('drain', resolve));
+              }
             }
           }
         }
       }
 
-      jsonlStream.end();
-      txtStream.end();
+      await new Promise<void>((resolve) => jsonlStream.end(() => resolve()));
+      await new Promise<void>((resolve) => txtStream.end(() => resolve()));
 
       log(`  ✅ Assembled "${part}": ${partitionMetrics[part].docs.toLocaleString()} docs (~${(partitionMetrics[part].tokens / 1_000_000).toFixed(2)}M tokens) -> "${outJsonlPath}" & "${outTxtPath}"`);
     }

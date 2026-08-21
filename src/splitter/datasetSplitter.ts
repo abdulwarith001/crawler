@@ -112,15 +112,12 @@ export class DatasetSplitter {
     const trainDir = path.join(config.outputDir, 'train');
     const valDir = path.join(config.outputDir, 'validation');
     const testDir = path.join(config.outputDir, 'test');
-
     const jsonlTrainDir = path.join(config.outputDir, 'jsonl');
     const txtTrainDir = path.join(config.outputDir, 'txt');
 
     await fs.mkdir(trainDir, { recursive: true });
     await fs.mkdir(valDir, { recursive: true });
     await fs.mkdir(testDir, { recursive: true });
-    await fs.mkdir(jsonlTrainDir, { recursive: true });
-    await fs.mkdir(txtTrainDir, { recursive: true });
 
     let candidateFiles: string[] = [];
     let isSingleFileInput = false;
@@ -136,6 +133,11 @@ export class DatasetSplitter {
       candidateFiles = all.filter((f) => f.endsWith('.jsonl')).map((f) => path.join('output/selected', f));
     }
 
+    if (isSingleFileInput) {
+      await fs.mkdir(jsonlTrainDir, { recursive: true });
+      await fs.mkdir(txtTrainDir, { recursive: true });
+    }
+
     let globalCandidateDocs = 0;
     let globalCandidateTokens = 0;
     let globalTrainDocs = 0;
@@ -148,14 +150,14 @@ export class DatasetSplitter {
     const sourceStatsMap: Record<string, SplitSourceStats> = {};
     const generatedFiles: string[] = [];
 
-    // Global streams for single-file or unified outputs
-    const legacyTrainJsonl = createWriteStream(path.join(jsonlTrainDir, 'train.jsonl'), { flags: 'w', encoding: 'utf-8' });
-    const legacyValJsonl = createWriteStream(path.join(jsonlTrainDir, 'validation.jsonl'), { flags: 'w', encoding: 'utf-8' });
-    const legacyTestJsonl = createWriteStream(path.join(jsonlTrainDir, 'test.jsonl'), { flags: 'w', encoding: 'utf-8' });
+    // Global streams for single-file outputs only
+    const legacyTrainJsonl = isSingleFileInput ? createWriteStream(path.join(jsonlTrainDir, 'train.jsonl'), { flags: 'w', encoding: 'utf-8' }) : null;
+    const legacyValJsonl = isSingleFileInput ? createWriteStream(path.join(jsonlTrainDir, 'validation.jsonl'), { flags: 'w', encoding: 'utf-8' }) : null;
+    const legacyTestJsonl = isSingleFileInput ? createWriteStream(path.join(jsonlTrainDir, 'test.jsonl'), { flags: 'w', encoding: 'utf-8' }) : null;
 
-    const legacyTrainTxt = createWriteStream(path.join(txtTrainDir, 'train.txt'), { flags: 'w', encoding: 'utf-8' });
-    const legacyValTxt = createWriteStream(path.join(txtTrainDir, 'validation.txt'), { flags: 'w', encoding: 'utf-8' });
-    const legacyTestTxt = createWriteStream(path.join(txtTrainDir, 'test.txt'), { flags: 'w', encoding: 'utf-8' });
+    const legacyTrainTxt = isSingleFileInput ? createWriteStream(path.join(txtTrainDir, 'train.txt'), { flags: 'w', encoding: 'utf-8' }) : null;
+    const legacyValTxt = isSingleFileInput ? createWriteStream(path.join(txtTrainDir, 'validation.txt'), { flags: 'w', encoding: 'utf-8' }) : null;
+    const legacyTestTxt = isSingleFileInput ? createWriteStream(path.join(txtTrainDir, 'test.txt'), { flags: 'w', encoding: 'utf-8' }) : null;
 
     for (const filePath of candidateFiles) {
       const filename = path.basename(filePath);
@@ -214,8 +216,8 @@ export class DatasetSplitter {
       let srcTestDocs = 0;
       let srcTestTokens = 0;
 
-      const writeBatch = async (stream: WriteStream, batch: string[]) => {
-        if (batch.length === 0) return;
+      const writeBatch = async (stream: WriteStream | null, batch: string[]) => {
+        if (!stream || batch.length === 0) return;
         for (let i = 0; i < batch.length; i++) {
           if (!stream.write(batch[i] + '\n')) {
             await new Promise<void>((resolve) => stream.once('drain', resolve));
@@ -347,12 +349,12 @@ export class DatasetSplitter {
       log(`  ✅ ${sourceName.padEnd(16)}: Train: ${srcTrainDocs.toLocaleString()} docs (~${(srcTrainTokens / 1_000_000).toFixed(2)}M) | Val: ${srcValDocs.toLocaleString()} docs (~${(srcValTokens / 1_000_000).toFixed(2)}M) | Test: ${srcTestDocs.toLocaleString()} docs (~${(srcTestTokens / 1_000_000).toFixed(2)}M)`);
     }
 
-    await new Promise<void>((resolve) => legacyTrainJsonl.end(() => resolve()));
-    await new Promise<void>((resolve) => legacyValJsonl.end(() => resolve()));
-    await new Promise<void>((resolve) => legacyTestJsonl.end(() => resolve()));
-    await new Promise<void>((resolve) => legacyTrainTxt.end(() => resolve()));
-    await new Promise<void>((resolve) => legacyValTxt.end(() => resolve()));
-    await new Promise<void>((resolve) => legacyTestTxt.end(() => resolve()));
+    if (legacyTrainJsonl) await new Promise<void>((resolve) => legacyTrainJsonl.end(() => resolve()));
+    if (legacyValJsonl) await new Promise<void>((resolve) => legacyValJsonl.end(() => resolve()));
+    if (legacyTestJsonl) await new Promise<void>((resolve) => legacyTestJsonl.end(() => resolve()));
+    if (legacyTrainTxt) await new Promise<void>((resolve) => legacyTrainTxt.end(() => resolve()));
+    if (legacyValTxt) await new Promise<void>((resolve) => legacyValTxt.end(() => resolve()));
+    if (legacyTestTxt) await new Promise<void>((resolve) => legacyTestTxt.end(() => resolve()));
 
     const manifest: SplitManifest = {
       corpusVersion: '1.0.0',
