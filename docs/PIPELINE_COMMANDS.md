@@ -7,7 +7,7 @@ Complete step-by-step guide to run the entire data pipeline from raw collection 
 ## Pipeline Overview
 
 ```
-collect → extract → transform → validate → dedup → corpus → split → backup
+collect → extract → transform → validate → dedup → select → split → corpus → export / backup
 ```
 
 ---
@@ -17,7 +17,7 @@ collect → extract → transform → validate → dedup → corpus → split �
 All commands should be run from the project root directory. For large datasets, prefix with memory allocation:
 
 ```bash
-NODE_OPTIONS="--max-old-space-size=40960"
+NODE_OPTIONS="--max-old-space-size=32768"
 ```
 
 ---
@@ -28,32 +28,32 @@ Crawls APIs, websites, and repositories to gather raw data.
 
 ```bash
 # Stack Overflow — fetches top-voted Q&A threads per tag
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:stack
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:stack
 
 # Wikipedia (Targeted BFS) — BFS crawls from seed articles
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:wiki
 
 # Wikipedia (Bulk XML Dump) — streams 100M-500M+ tokens of STEM theory on the fly from Wikimedia CDN
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki:dump
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:wiki:dump
 
 # DevDocs — high-throughput offline documentation archives (React, Python, Rust, Tailwind, etc.)
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:devdocs
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:devdocs
 
 # Documentation — crawls official docs sites (React, Python, MDN, etc.)
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:doc
 
 # GitHub — automated multi-source repository discovery, ranking & downloading
 npm run github:discover
 npm run github:append
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:github
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:github
 
 # Books — tag-based fast discovery and downloads full-text books & textbooks
 npm run books:discover
 npm run books:append
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:books
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:books
 
 # Reddit — zero-auth open archive streaming for technical & scientific subreddits
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:reddit
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:reddit
 
 # Common Crawl — high-throughput WET stream pre-training engine (500M-2B+ tokens, ideal for RunPod)
 npm run collect:cc
@@ -67,35 +67,37 @@ npm run collect:cc -- --concurrency 16 --target-tokens 500000000 --max-files 25
 
 ## Stage 2: Extract (Parse & Structure)
 
-8 parallel workers parse raw data into structured JSONL records.
+Parallel workers parse raw data into structured JSONL records.
 
 ```bash
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:stack
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:wiki
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:doc
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:github
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:books
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:reddit
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:stack
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:wiki
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:doc
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:github
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:books
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:reddit
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:cp
 ```
 
-**Output:** `output/extracted/{source}/*.jsonl` (1 file per tag/seed/domain/repo/book/subreddit)
+**Output:** `output/extracted/{source}/*.jsonl`
 
 ---
 
 ## Stage 3: Transform (Build LLM Documents)
 
-Formats extracted records into LLM-ready instruction documents with quality gates.
+Formats extracted records into LLM-ready pretraining/instruction documents with quality metadata.
 
 ```bash
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:stack
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:wiki
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:doc
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:github
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:books
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:reddit
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:stack
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:wiki
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:doc
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:github
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:books
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:reddit
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:cp
 ```
 
-**Output:** `output/transformed/{source}/*.jsonl` (1-to-1 mapping with extracted files)
+**Output:** `output/transformed/{source}.jsonl`
 
 ---
 
@@ -104,7 +106,7 @@ NODE_OPTIONS="--max-old-space-size=40960" npm run transform:reddit
 Runs universal + source-specific validation rules across ALL transformed datasets at once.
 
 ```bash
-NODE_OPTIONS="--max-old-space-size=40960" npm run validate
+NODE_OPTIONS="--max-old-space-size=32768" npm run validate
 ```
 
 **Output:**
@@ -113,55 +115,6 @@ NODE_OPTIONS="--max-old-space-size=40960" npm run validate
 
 ---
 
-## Stage 5: Deduplicate (Remove Near-Duplicates)
-
-Removes near-duplicate records using SimHash/MinHash strategies.
-
-```bash
-NODE_OPTIONS="--max-old-space-size=40960" npm run dedup
-```
-
-**Output:** `output/deduped/`
-
----
-
-## Stage 6: Build Corpus (Merge into Single File)
-
-Merges all deduplicated records from all sources into a single consolidated training file.
-
-```bash
-NODE_OPTIONS="--max-old-space-size=40960" npm run build:corpus
-```
-
-**Output:** `output/corpus/`
-
----
-
-## Stage 7: Split Dataset (Train/Val/Test)
-
-Splits the final corpus into train, validation, and test sets.
-
-```bash
-NODE_OPTIONS="--max-old-space-size=40960" npm run split:dataset
-```
-
-**Output:** `output/datasets/train.jsonl`, `output/datasets/val.jsonl`, `output/datasets/test.jsonl`, `output/datasets/txt/train.txt`
-
----
-
-## Stage 8: Backup (Sync to HuggingFace)
-
-Backs up pipeline outputs and model artifacts to HuggingFace Hub.
-
-### Default (backs up all enabled stages from config)
-
-```bash
-python3 backup/backup.py --repo your-username/crawler-backup --private
-```
-
-### Backup only specific stages
-
-```bash
 python3 backup/backup.py --repo your-username/crawler-backup --only corpus checkpoints models --private
 ```
 
@@ -224,53 +177,77 @@ Run the complete pipeline end-to-end:
 
 ```bash
 # ──────────────────────────────────────
-# STAGE 1: COLLECT
+# STAGE 1: COLLECT (RAW DATA)
 # ──────────────────────────────────────
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:stack
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:github
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:stack
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:wiki
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:wiki:dump
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:doc
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:devdocs
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:github
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:books
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:reddit
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:cp
+NODE_OPTIONS="--max-old-space-size=32768" npm run collect:cc
 
 # ──────────────────────────────────────
-# STAGE 2: EXTRACT
+# STAGE 2: EXTRACT (STRUCTURED PARSING)
 # ──────────────────────────────────────
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:stack
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:wiki
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:doc
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:github
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:stack
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:wiki
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:doc
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:devdocs
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:github
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:books
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:reddit
+NODE_OPTIONS="--max-old-space-size=32768" npm run extract:cp
 
 # ──────────────────────────────────────
-# STAGE 3: TRANSFORM
+# STAGE 3: TRANSFORM (LLM DOCUMENTS)
 # ──────────────────────────────────────
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:stack
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:wiki
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:doc
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:github
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:stack
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:wiki
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:doc
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:devdocs
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:github
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:books
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:reddit
+NODE_OPTIONS="--max-old-space-size=32768" npm run transform:cp
 
 # ──────────────────────────────────────
-# STAGE 4: VALIDATE
+# STAGE 4: VALIDATE (QUALITY GATES)
 # ──────────────────────────────────────
-NODE_OPTIONS="--max-old-space-size=40960" npm run validate
+NODE_OPTIONS="--max-old-space-size=32768" npm run validate
 
 # ──────────────────────────────────────
-# STAGE 5: DEDUPLICATE
+# STAGE 5: DEDUPLICATE (5-STAGE GLOBAL DEDUP)
 # ──────────────────────────────────────
-NODE_OPTIONS="--max-old-space-size=40960" npm run dedup
+NODE_OPTIONS="--max-old-space-size=32768" npm run dedup -- --resume
 
 # ──────────────────────────────────────
-# STAGE 6: BUILD CORPUS
+# STAGE 6: SOURCE SELECTION & WHOLE-REPO BALANCING
 # ──────────────────────────────────────
-NODE_OPTIONS="--max-old-space-size=40960" npm run build:corpus
+NODE_OPTIONS="--max-old-space-size=32768" npm run select:corpus
 
 # ──────────────────────────────────────
-# STAGE 7: SPLIT DATASET
+# STAGE 7: STRATIFIED DATASET SPLITTER (95/3/2)
 # ──────────────────────────────────────
-NODE_OPTIONS="--max-old-space-size=40960" npm run split:dataset
+NODE_OPTIONS="--max-old-space-size=32768" npm run split:dataset
 
 # ──────────────────────────────────────
-# STAGE 8: BACKUP TO HUGGINGFACE
+# STAGE 8: FINAL CORPUS RELEASE BUILDER
 # ──────────────────────────────────────
-python3 backup/backup.py --repo your-username/crawler-backup --private
+NODE_OPTIONS="--max-old-space-size=32768" npm run build:corpus
+
+# ──────────────────────────────────────
+# STAGE 9: PARQUET EXPORT & HUGGING FACE PUBLISH
+# ──────────────────────────────────────
+python3 backup/export_parquet.py --dataset-dir output/final --repo-id enigmare/v2-crawler --upload
+
+# ──────────────────────────────────────
+# STAGE 10: BACKUP PIPELINE ARTIFACTS
+# ──────────────────────────────────────
+python3 backup/backup.py --repo enigmare/v2-crawler-pipeline-backup --private
 ```
 
 ---
