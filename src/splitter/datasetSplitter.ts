@@ -94,7 +94,7 @@ export class DatasetSplitter {
     onProgress?: SplitterProgressCallback
   ): Promise<{ manifest: SplitManifest; report: SplitReport }> {
     const startTime = Date.now();
-    const config = this.configLoader.load(inputConfig);
+    const config = this.configLoader.load(inputConfig, 'config/splitter.json');
 
     const log = (msg: string) => {
       if (onProgress) onProgress(msg);
