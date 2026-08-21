@@ -42,6 +42,7 @@
     "select": "NODE_OPTIONS='--max-old-space-size=32768' tsx src/cli/runSourceSelection.ts",
     "split:dataset": "NODE_OPTIONS='--max-old-space-size=32768' tsx src/cli/runDatasetSplit.ts",
     "build:corpus": "NODE_OPTIONS='--max-old-space-size=32768' tsx src/cli/runCorpusBuild.ts",
+    "prepare:tokenizer": "NODE_OPTIONS='--max-old-space-size=32768' tsx src/cli/runTokenizerPreparation.ts",
     "pipeline": "NODE_OPTIONS='--max-old-space-size=32768' tsx src/cli/runPipeline.ts",
     "export:sft": "tsx src/cli/exportSftDataset.ts",
     "build": "tsc",

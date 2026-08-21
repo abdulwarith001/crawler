@@ -57,26 +57,43 @@ def main(args_list: List[str] = None) -> int:
         help="Display detailed training progress and BPE merge logs",
     )
     parser.add_argument(
-        "--stats",
-        action="store_true",
-        help="Display corpus & vocabulary training statistics summary upon completion",
+        "--config",
+        "-c",
+        type=str,
+        default=None,
+        help="Path to YAML configuration file (e.g. config/yaml/tokenizer.yaml)",
     )
 
     args = parser.parse_args(args_list)
 
+    # Optional YAML config loading
+    yaml_config = {}
+    if args.config and os.path.exists(args.config):
+        try:
+            import yaml
+            with open(args.config, "r", encoding="utf-8") as f:
+                yaml_config = yaml.safe_load(f) or {}
+        except ImportError:
+            pass
+
+    vocab_size = args.vocab_size if args.vocab_size != 32000 else yaml_config.get("vocab_size", args.vocab_size)
+    output_dir = args.output if args.output != "models/tokenizer" else yaml_config.get("output_dir", args.output)
+    special_tokens = yaml_config.get("special_tokens", ["<pad>", "<unk>", "<bos>", "<eos>"])
+
     input_path = args.input
     if not input_path:
-        default_txt = os.path.join("output", "datasets", "txt", "train.txt")
-        default_jsonl = os.path.join("output", "corpus", "corpus.jsonl")
-        if os.path.exists(default_txt):
-            input_path = default_txt
-        elif os.path.exists(default_jsonl):
-            input_path = default_jsonl
-        else:
-            print("Error: No input corpus provided and default paths ('output/datasets/txt/train.txt', 'output/corpus/corpus.jsonl') do not exist.", file=sys.stderr)
-            return 1
+        candidates = [
+            os.path.join("output", "tokenizer", "train.txt"),
+            os.path.join("output", "final", "train.txt"),
+            os.path.join("output", "datasets", "txt", "train.txt"),
+            os.path.join("output", "corpus", "corpus.jsonl"),
+        ]
+        for cand in candidates:
+            if os.path.exists(cand):
+                input_path = cand
+                break
 
-    if not os.path.exists(input_path):
+    if not input_path or not os.path.exists(input_path):
         print(f"Error: Input corpus file '{input_path}' not found.", file=sys.stderr)
         return 1
 
@@ -84,8 +101,8 @@ def main(args_list: List[str] = None) -> int:
     print("      Production BPE Tokenizer Training Engine (Python 3.12)    ")
     print("=================================================================")
     print(f"Corpus Input Path  : {input_path}")
-    print(f"Target Vocab Size  : {args.vocab_size}")
-    print(f"Model Output Path  : {args.output}")
+    print(f"Target Vocab Size  : {vocab_size}")
+    print(f"Model Output Path  : {output_dir}")
     print(f"Normalize Lowercase: {args.lowercase}")
     print("-----------------------------------------------------------------")
 
@@ -99,8 +116,8 @@ def main(args_list: List[str] = None) -> int:
         preserve_indentation=True,
     )
     tokenizer_config = TokenizerConfig(
-        vocab_size=args.vocab_size,
-        special_tokens=["<pad>", "<unk>", "<bos>", "<eos>", "<mask animate>".replace(" animate", "")],
+        vocab_size=vocab_size,
+        special_tokens=special_tokens,
         normalizer_config=norm_config,
     )
 
@@ -111,16 +128,16 @@ def main(args_list: List[str] = None) -> int:
     stats = tokenizer.train(input_path, verbose=args.verbose)
 
     # Save Artifacts
-    print(f"\nSaving Tokenizer Model Artifacts to '{args.output}'...")
-    tokenizer.save(args.output)
+    print(f"\nSaving Tokenizer Model Artifacts to '{output_dir}'...")
+    tokenizer.save(output_dir)
 
     print("\n✓ Training & Model Serialization Complete!")
-    print(f"Generated Artifacts in '{args.output}':")
-    print(f"  - {os.path.join(args.output, 'tokenizer.json')}")
-    print(f"  - {os.path.join(args.output, 'vocab.json')}")
-    print(f"  - {os.path.join(args.output, 'merges.txt')}")
-    print(f"  - {os.path.join(args.output, 'metadata.json')}")
-    print(f"  - {os.path.join(args.output, 'tokenizer.stats.json')}")
+    print(f"Generated Artifacts in '{output_dir}':")
+    print(f"  - {os.path.join(output_dir, 'tokenizer.json')}")
+    print(f"  - {os.path.join(output_dir, 'vocab.json')}")
+    print(f"  - {os.path.join(output_dir, 'merges.txt')}")
+    print(f"  - {os.path.join(output_dir, 'metadata.json')}")
+    print(f"  - {os.path.join(output_dir, 'tokenizer.stats.json')}")
 
     if args.stats:
         print("\n=================== Corpus & Training Statistics ===================")

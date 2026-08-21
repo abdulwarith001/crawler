@@ -254,49 +254,51 @@ python3 backup/backup.py --repo enigmare/v2-crawler-pipeline-backup --private
 
 ## Part 2: Custom GPT Model Training (4 Steps)
 
-Detailed reference: [docs/trainer/TRAINING_GUIDE.md](file:///Users/engmare/personal-projects/crawler/llm/trainer/TRAINING_GUIDE.md)
+Detailed reference: [docs/trainer/TRAINING_GUIDE.md](file:///Users/engmare/personal-projects/crawler/docs/trainer/TRAINING_GUIDE.md)
 
 ```
-train.jsonl → 1. train_tokenizer.py → 2. encode_corpus.py → 3. train.py → 4. generate.py
+output/selected/ → 1. prepare:tokenizer → 2. train_tokenizer.py → 3. encode_corpus.py → 4. train.py
 ```
 
-### Step 1: Train BPE Tokenizer
+### Step 1: Prepare & Train BPE Tokenizer (32,768 Vocab)
 
-Trains subword BPE vocabulary and merge rules from the merged corpus:
+1. Sample a deterministic ~100M token pretraining corpus directly from selected sources:
+```bash
+npm run prepare:tokenizer
+```
+**Output:** `output/tokenizer/train.txt`, `train.jsonl`, `tokenizer_manifest.json`
+
+2. Train 32,768-vocab BPE subword vocabulary and merge rules (~20 seconds):
+```bash
+PYTHONPATH=. python3 cli/pretraining/train_tokenizer.py --config config/yaml/tokenizer.yaml --stats
+```
+**Output:** `models/v2/tokenizer/` (`tokenizer.json`, `vocab.json`, `merges.txt`, `metadata.json`)
+
+---
+
+### Step 2: Encode 3.17B Corpus to Binary Streams
+
+Converts assembled final dataset text files (`output/final/train.txt`, `validation.txt`, `test.txt`) into zero-copy binary token streams (`train.bin`, `validation.bin`, `test.bin`):
 
 ```bash
-PYTHONPATH=. python3 train_tokenizer.py \
-    --input output/datasets/txt/train.txt \
-    --vocab-size 32000 \
-    --output models/tokenizer \
-    --verbose \
+PYTHONPATH=. python3 cli/pretraining/encode_corpus.py \
+    --corpus output/final \
+    --tokenizer models/v2/tokenizer \
+    --output data/v2 \
     --stats
 ```
 
-**Output:** `models/tokenizer/` (`tokenizer.json`, `vocab.json`, `merges.txt`)
+**Output:** `data/v2/train.bin`, `data/v2/validation.bin`, `data/v2/test.bin`, `data/v2/metadata.json`
 
-### Step 2: Encode Corpus to Binary
+---
 
-Converts pre-split dataset text files (`train.txt`, `validation.txt`, `test.txt`) into zero-copy binary token streams (`train.bin`, `validation.bin`, `test.bin`):
-
-```bash
-PYTHONPATH=. python3 encode_corpus.py \
-    --corpus output/datasets/txt \
-    --tokenizer models/tokenizer \
-    --output data \
-    --verbose \
-    --stats
-```
-
-> [!NOTE]
-> - **Dataset location**: `--corpus` accepts either a directory path (e.g. `--corpus output/datasets/txt`) or a specific file (e.g. `--corpus output/datasets/txt/train.txt`). If `--corpus` is omitted, `encode_corpus.py` automatically defaults to `output/datasets/txt/`.
-> - **No re-splitting**: `encode_corpus.py` automatically detects pre-split files (`train.txt`, `validation.txt`, `test.txt`) inside the specified folder or alongside `train.txt` and encodes each split directly without re-splitting. The `--train-split` parameter is not needed for pre-split datasets.
-
-**Output:** `data/train.bin`, `data/validation.bin`, `data/test.bin`, `data/metadata.json`
-
-### Step 3: Train Custom GPT Model
+### Step 3: Train 336M Custom GPT Model @ 2048 Context
 
 Trains autoregressive language model on the binary token stream:
+
+```bash
+PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/train.yaml
+```
 
 ```bash
 # Local testing on Mac (Tiny preset)

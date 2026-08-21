@@ -1,0 +1,9 @@
+{
+  "inputDir": "output/selected",
+  "selectionReportPath": "output/selected/selection_report.json",
+  "outputDir": "output/tokenizer",
+  "targetTokens": 100000000,
+  "seed": 42,
+  "shuffle": true,
+  "sourceOverrides": {}
+}
