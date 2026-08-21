@@ -217,9 +217,10 @@ export class DatasetSplitter {
 
       const writeBatch = async (stream: WriteStream, batch: string[]) => {
         if (batch.length === 0) return;
-        const payload = batch.join('\n') + '\n';
-        if (!stream.write(payload)) {
-          await new Promise<void>((resolve) => stream.once('drain', resolve));
+        for (let i = 0; i < batch.length; i++) {
+          if (!stream.write(batch[i] + '\n')) {
+            await new Promise<void>((resolve) => stream.once('drain', resolve));
+          }
         }
       };
 
