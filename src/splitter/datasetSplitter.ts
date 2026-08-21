@@ -163,28 +163,14 @@ export class DatasetSplitter {
 
       log(`\nSplitting source "${sourceName}" from "${filename}"...`);
 
-      const fileStream = createReadStream(filePath, { encoding: 'utf-8' });
-      const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
-
-      const lines: string[] = [];
-      const docTokensList: number[] = [];
-      const docTextsList: string[] = [];
-
-      for await (const line of rl) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        lines.push(trimmed);
-        try {
-          const doc: CorpusDocument = JSON.parse(trimmed);
-          docTokensList.push(this.getDocTokens(doc));
-          docTextsList.push(doc.text || '');
-        } catch {
-          docTokensList.push(Math.max(1, Math.round(trimmed.length / 4.0)));
-          docTextsList.push(trimmed);
-        }
+      // Pass 1: Quick streaming line count (O(1) memory)
+      let totalCount = 0;
+      const countStream = createReadStream(filePath, { encoding: 'utf-8' });
+      const countRl = readline.createInterface({ input: countStream, crlfDelay: Infinity });
+      for await (const line of countRl) {
+        if (line.trim()) totalCount++;
       }
 
-      const totalCount = lines.length;
       const { trainCount, validationCount, testCount } = this.split(totalCount, {
         train: config.trainRatio,
         validation: config.validationRatio,
@@ -196,6 +182,19 @@ export class DatasetSplitter {
 
       if (config.shuffle && totalCount > 0) {
         this.shuffle(indices, config.seed);
+      }
+
+      // Compact 1-byte assignment table (0 = train, 1 = val, 2 = test)
+      const assignment = new Uint8Array(totalCount);
+      for (let pos = 0; pos < totalCount; pos++) {
+        const origIdx = indices[pos];
+        if (pos < trainCount) {
+          assignment[origIdx] = 0;
+        } else if (pos < trainCount + validationCount) {
+          assignment[origIdx] = 1;
+        } else {
+          assignment[origIdx] = 2;
+        }
       }
 
       const outTrainPath = path.join(trainDir, filename);
@@ -234,16 +233,32 @@ export class DatasetSplitter {
       let legacyValTxtBatch: string[] = [];
       let legacyTestTxtBatch: string[] = [];
 
-      for (let pos = 0; pos < totalCount; pos++) {
-        const origIndex = indices[pos];
-        const lineContent = lines[origIndex];
-        const tokens = docTokensList[origIndex];
-        const textContent = docTextsList[origIndex];
-        const txtBlock = `<|startofdoc|>\n${textContent}\n<|endofdoc|>\n`;
+      // Pass 2: Stream documents line-by-line directly to destination streams (O(1) memory)
+      const dataStream = createReadStream(filePath, { encoding: 'utf-8' });
+      const dataRl = readline.createInterface({ input: dataStream, crlfDelay: Infinity });
+      let docIdx = 0;
 
-        if (pos < trainCount) {
-          trainBatch.push(lineContent);
-          legacyTrainBatch.push(lineContent);
+      for await (const line of dataRl) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+
+        let tokens = 0;
+        let textContent = '';
+        try {
+          const doc: CorpusDocument = JSON.parse(trimmed);
+          tokens = this.getDocTokens(doc);
+          textContent = doc.text || '';
+        } catch {
+          tokens = Math.max(1, Math.round(trimmed.length / 4.0));
+          textContent = trimmed;
+        }
+
+        const txtBlock = `<|startofdoc|>\n${textContent}\n<|endofdoc|>\n`;
+        const assign = assignment[docIdx++];
+
+        if (assign === 0) {
+          trainBatch.push(trimmed);
+          legacyTrainBatch.push(trimmed);
           legacyTrainTxtBatch.push(txtBlock);
           srcTrainDocs++;
           srcTrainTokens += tokens;
@@ -256,9 +271,9 @@ export class DatasetSplitter {
             legacyTrainBatch = [];
             legacyTrainTxtBatch = [];
           }
-        } else if (pos < trainCount + validationCount) {
-          valBatch.push(lineContent);
-          legacyValBatch.push(lineContent);
+        } else if (assign === 1) {
+          valBatch.push(trimmed);
+          legacyValBatch.push(trimmed);
           legacyValTxtBatch.push(txtBlock);
           srcValDocs++;
           srcValTokens += tokens;
@@ -272,8 +287,8 @@ export class DatasetSplitter {
             legacyValTxtBatch = [];
           }
         } else {
-          testBatch.push(lineContent);
-          legacyTestBatch.push(lineContent);
+          testBatch.push(trimmed);
+          legacyTestBatch.push(trimmed);
           legacyTestTxtBatch.push(txtBlock);
           srcTestDocs++;
           srcTestTokens += tokens;
