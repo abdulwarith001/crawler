@@ -63,6 +63,11 @@ def main(args_list: List[str] = None) -> int:
         default=None,
         help="Path to YAML configuration file (e.g. config/yaml/tokenizer.yaml)",
     )
+    parser.add_argument(
+        "--stats",
+        action="store_true",
+        help="Display corpus & vocabulary training statistics summary upon completion",
+    )
 
     args = parser.parse_args(args_list)
 
