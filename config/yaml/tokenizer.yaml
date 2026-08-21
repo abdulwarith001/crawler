@@ -1,4 +1,5 @@
 # Default Tokenizer Training Configuration
+input: output/tokenizer/train.txt
 vocab_size: 32768
 special_tokens:
   - "<pad>"

@@ -80,7 +80,7 @@ def main(args_list: List[str] = None) -> int:
     output_dir = args.output if args.output != "models/tokenizer" else yaml_config.get("output_dir", args.output)
     special_tokens = yaml_config.get("special_tokens", ["<pad>", "<unk>", "<bos>", "<eos>"])
 
-    input_path = args.input
+    input_path = args.input or yaml_config.get("input")
     if not input_path:
         candidates = [
             os.path.join("output", "tokenizer", "train.txt"),

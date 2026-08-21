@@ -36,6 +36,7 @@ This directory contains technical architecture documentation for each stage of t
 | **4** | **Validator** | `npm run validate` | `output/validated/{source}.jsonl` | [VALIDATOR.md](VALIDATOR.md) |
 | **5** | **Global Dedup** | `npm run dedup` | `output/deduplicated/{source}.jsonl` | [DEDUPLICATION_ENGINE.md](DEDUPLICATION_ENGINE.md) |
 | **6** | **Source Selector** | `npm run select:corpus` | `output/selected/{source}.jsonl` | [SELECTION.md](SELECTION.md) |
-| **7** | **Stratified Splitter** | `npm run split:dataset` | `output/split/{train,val,test}/` | [DATASET_SPLITTER.md](DATASET_SPLITTER.md) |
-| **8** | **Corpus Assembler** | `npm run build:corpus` | `output/final/{train,val,test}.{jsonl,txt}` | [CORPUS_BUILDER.md](CORPUS_BUILDER.md) |
-| **9** | **Parquet & Backup** | `python3 backup/export_parquet.py` | Hugging Face Dataset Repo | [PARQUET_EXPORT.md](PARQUET_EXPORT.md) & [BACKUP.md](BACKUP.md) |
+| **7** | **Tokenizer Preparer** | `npm run prepare:tokenizer` | `output/tokenizer/train.{txt,jsonl}` | [TOKENIZER_PREPARATION.md](TOKENIZER_PREPARATION.md) |
+| **8** | **Stratified Splitter** | `npm run split:dataset` | `output/split/{train,val,test}/` | [DATASET_SPLITTER.md](DATASET_SPLITTER.md) |
+| **9** | **Corpus Assembler** | `npm run build:corpus` | `output/final/{train,val,test}.{jsonl,txt}` | [CORPUS_BUILDER.md](CORPUS_BUILDER.md) |
+| **10**| **Parquet & Backup** | `python3 backup/export_parquet.py` | Hugging Face Dataset Repo | [PARQUET_EXPORT.md](PARQUET_EXPORT.md) & [BACKUP.md](BACKUP.md) |
