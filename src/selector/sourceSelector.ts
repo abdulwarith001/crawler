@@ -75,7 +75,9 @@ export class SourceSelector {
     }
 
     const files = await fs.readdir(config.inputDir);
-    const jsonlFiles = files.filter((f) => f.endsWith('.jsonl') && f !== 'deduplicated.jsonl');
+    const jsonlFiles = files.filter(
+      (f) => f.endsWith('.jsonl') && f !== 'deduplicated.jsonl' && f !== 'duplicates_removed_log.jsonl'
+    );
 
     let totalCandidateTokens = 0;
     let totalCandidateDocs = 0;
@@ -129,6 +131,16 @@ export class SourceSelector {
       const budgetStr = sReport.configuredBudget ? `Budget: ${(sReport.configuredBudget / 1_000_000).toFixed(1)}M` : `Budget: 100% Uncapped`;
       const overshootStr = sReport.overshootTokens > 0 ? ` (+${(sReport.overshootTokens / 1_000).toFixed(1)}k overshoot)` : '';
       log(`• ${src.padEnd(16)}: ~${(sReport.selectedTokens / 1_000_000).toFixed(2)}M tokens / ${sReport.selectedDocuments.toLocaleString()} docs [${budgetStr}]${overshootStr}`);
+
+      if (src === 'github' && sReport.languages) {
+        log(`\n  📌 GitHub Language Distribution:`);
+        for (const [lang, lStats] of Object.entries(sReport.languages)) {
+          const lBudgetStr = lStats.configuredBudget ? ` / ${(lStats.configuredBudget / 1_000_000).toFixed(1)}M budget` : '';
+          const lOvershootStr = lStats.overshootTokens > 0 ? ` (+${(lStats.overshootTokens / 1_000).toFixed(1)}k)` : '';
+          log(`    - ${lang.padEnd(14)}: ~${(lStats.selectedTokens / 1_000_000).toFixed(2)}M tokens (${lStats.selectedDocuments.toLocaleString()} docs)${lBudgetStr}${lOvershootStr}`);
+        }
+        log(``);
+      }
     }
     log(`======================================================`);
     log(`Selection Report saved to "${config.reportOutputPath}"\n`);
@@ -249,12 +261,17 @@ export class SourceSelector {
     const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
 
     log(`  • Profiling candidate repositories and language compositions...`);
+    let lastProfileLog = 0;
 
     for await (const line of rl) {
       const trimmed = line.trim();
       if (!trimmed) continue;
 
       candidateDocs++;
+      if (candidateDocs - lastProfileLog >= 250000) {
+        lastProfileLog = candidateDocs;
+        log(`    - Scanned ${candidateDocs.toLocaleString()} GitHub documents (${repoProfiles.size.toLocaleString()} repos discovered)...`);
+      }
       try {
         const doc: CorpusDocument = JSON.parse(trimmed);
         const tokens = this.getDocTokens(doc);
