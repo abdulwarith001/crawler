@@ -61,7 +61,7 @@ export class DedupWriter {
       const absInput = inputPath ? path.resolve(inputPath) : '';
       for (const f of files) {
         const full = path.resolve(path.join(baseDir, f));
-        if (f.endsWith('.jsonl') && full !== absInput) {
+        if (f.endsWith('.jsonl') && f !== 'duplicates_removed_log.jsonl' && full !== absInput) {
           await fs.unlink(full);
         }
       }

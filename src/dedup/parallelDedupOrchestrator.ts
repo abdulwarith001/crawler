@@ -135,17 +135,12 @@ export class ParallelDedupOrchestrator {
     }
 
     const workerCount = Math.min(numCores, inputFiles.length, 32);
-    const auditLogPath = path.join(path.dirname(outputPath), 'duplicates_removed_log.jsonl');
-    await this.writer.initPerSourceDirectory(path.dirname(outputPath), corpusInputPath);
+    const auditLogPath = path.resolve(path.dirname(outputPath), 'duplicates_removed_log.jsonl');
 
-    const isTs = __filename.endsWith('.ts');
-    const workerScriptPath = path.resolve(__dirname, isTs ? 'workers/dedupWorker.ts' : 'workers/dedupWorker.js');
-
-    const resolvedAuditLogPath = path.resolve(path.dirname(outputPath), 'duplicates_removed_log.jsonl');
     let hasValidAuditLog = false;
     try {
-      if (existsSync(resolvedAuditLogPath)) {
-        const stats = statSync(resolvedAuditLogPath);
+      if (existsSync(auditLogPath)) {
+        const stats = statSync(auditLogPath);
         if (stats.size > 0) {
           hasValidAuditLog = true;
         }
@@ -157,6 +152,11 @@ export class ParallelDedupOrchestrator {
     const isResumeRequested = process.argv.includes('--resume') || !!(this.config as any).resume;
     const canResume = isResumeRequested && hasValidAuditLog;
 
+    await this.writer.initPerSourceDirectory(path.dirname(outputPath), corpusInputPath);
+
+    const isTs = __filename.endsWith('.ts');
+    const workerScriptPath = path.resolve(__dirname, isTs ? 'workers/dedupWorker.ts' : 'workers/dedupWorker.js');
+
     let duplicateIds = new Set<string>();
     let totalDocsEvaluated = 0;
     let exactDuplicates = 0;
@@ -167,15 +167,15 @@ export class ParallelDedupOrchestrator {
     const perStrategyBreakdown: Record<string, number> = {};
 
     if (canResume) {
-      log(`\n🔄 [RESUME MODE] Found existing duplicate audit log at "${resolvedAuditLogPath}".`);
+      log(`\n🔄 [RESUME MODE] Found existing duplicate audit log at "${auditLogPath}".`);
       log(`⏩ Skipping Pass 1 (Fingerprinting & Indexing)...`);
-      duplicateIds = await this.loadDuplicateIdsFromAuditLog(resolvedAuditLogPath, log);
+      duplicateIds = await this.loadDuplicateIdsFromAuditLog(auditLogPath, log);
       exactDuplicates = duplicateIds.size;
     } else {
       if (isResumeRequested && !hasValidAuditLog) {
-        log(`\n⚠️ [--resume specified] Audit log "${resolvedAuditLogPath}" not found or empty. Running full Pass 1.`);
+        log(`\n⚠️ [--resume specified] Audit log "${auditLogPath}" not found or empty. Running full Pass 1.`);
       }
-      await this.writer.initAuditLog(resolvedAuditLogPath);
+      await this.writer.initAuditLog(auditLogPath);
       // ==========================================
       // PASS 1: DYNAMIC WORK-STEALING FINGERPRINTING
       // ==========================================
