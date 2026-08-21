@@ -106,13 +106,36 @@ async function processSingleFilePass1(filePath: string) {
 }
 
 let activeDuplicateSet: Set<string> | null = null;
+let activeOutputDir: string = 'output/deduplicated';
 
-async function processSingleFilePass2(filePath: string, duplicateIdArray: string[], outputDir: string) {
-  if (!activeDuplicateSet && duplicateIdArray) {
-    activeDuplicateSet = new Set(duplicateIdArray);
+async function initPass2Worker(auditLogPath: string, outputDir: string) {
+  activeOutputDir = outputDir;
+  activeDuplicateSet = new Set<string>();
+
+  if (existsSync(auditLogPath)) {
+    const fileStream = createReadStream(auditLogPath, { encoding: 'utf-8' });
+    const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
+
+    for await (const line of rl) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const record = JSON.parse(trimmed);
+        const id = record.documentId || record.duplicateId || record.duplicateDocId || record.id || record.docId;
+        if (id) {
+          activeDuplicateSet.add(id);
+        }
+      } catch {
+        // Skip malformed lines
+      }
+    }
   }
-  const duplicateSet = activeDuplicateSet || new Set();
 
+  process.send?.({ type: 'pass2_initialized', count: activeDuplicateSet.size });
+}
+
+async function processSingleFilePass2(filePath: string, outputDir = activeOutputDir) {
+  const duplicateSet = activeDuplicateSet || new Set();
   const sourceStreams: Record<string, any> = {};
   const stats: Record<string, { total: number; accepted: number; rejected: number; totalTokens: number; acceptedTokens: number; rejectedTokens: number }> = {};
 
@@ -169,8 +192,12 @@ process.on('message', (msg: any) => {
     processSingleFilePass1(msg.filePath).catch((err) => {
       process.send?.({ type: 'error', error: String(err) });
     });
+  } else if (msg.mode === 'init_pass2') {
+    initPass2Worker(msg.auditLogPath, msg.outputDir).catch((err) => {
+      process.send?.({ type: 'error', error: String(err) });
+    });
   } else if (msg.mode === 'process_file_pass2') {
-    processSingleFilePass2(msg.filePath, msg.duplicateIds, msg.outputDir).catch((err) => {
+    processSingleFilePass2(msg.filePath, msg.outputDir).catch((err) => {
       process.send?.({ type: 'error', error: String(err) });
     });
   }

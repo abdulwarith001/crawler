@@ -374,7 +374,6 @@ export class ParallelDedupOrchestrator {
     log(`\n🚀 [PASS 2/2] Parallel Streaming Unique Documents across ${workerCount} dynamic workers...`);
 
     const perSourceBreakdown: Record<string, { total: number; accepted: number; rejected: number; totalTokens: number; acceptedTokens: number; rejectedTokens: number }> = {};
-    const duplicateIdArray = Array.from(duplicateIds);
     const pass2FileQueue = [...inputFiles];
     let filesProcessedPass2 = 0;
 
@@ -392,8 +391,6 @@ export class ParallelDedupOrchestrator {
             child.send({
               mode: 'process_file_pass2',
               filePath: nextFile,
-              duplicateIds: duplicateIdArray,
-              outputDir: path.dirname(outputPath),
             });
           } else {
             child.kill();
@@ -405,7 +402,9 @@ export class ParallelDedupOrchestrator {
         };
 
         child.on('message', (msg: any) => {
-          if (msg.type === 'file_processed_pass2') {
+          if (msg.type === 'pass2_initialized') {
+            assignNextFile();
+          } else if (msg.type === 'file_processed_pass2') {
             filesProcessedPass2++;
             for (const [src, s] of Object.entries(msg.stats as Record<string, any>)) {
               if (!perSourceBreakdown[src]) {
@@ -419,10 +418,14 @@ export class ParallelDedupOrchestrator {
               perSourceBreakdown[src].rejectedTokens += s.rejectedTokens;
             }
 
-            if (filesProcessedPass2 % 250 === 0 || filesProcessedPass2 === inputFiles.length) {
+            if (filesProcessedPass2 % 50 === 0 || filesProcessedPass2 === inputFiles.length) {
               const p2Elapsed = Math.max(1, (Date.now() - pass2Start) / 1000);
-              const p2Pct = ((filesProcessedPass2 / inputFiles.length) * 100).toFixed(1);
-              log(`  [Pass 2 Writing] ${filesProcessedPass2}/${inputFiles.length} (${p2Pct}%) files written (${p2Elapsed.toFixed(1)}s elapsed)...`);
+              const p2Pct = Math.min(100, (filesProcessedPass2 / inputFiles.length) * 100);
+              const barWidth = 20;
+              const filled = Math.round((p2Pct / 100) * barWidth);
+              const bar = '█'.repeat(filled) + '░'.repeat(Math.max(0, barWidth - filled));
+              const fileRate = (filesProcessedPass2 / p2Elapsed).toFixed(1);
+              log(`  [Pass 2] [${bar}] ${p2Pct.toFixed(1)}% | ${filesProcessedPass2}/${inputFiles.length} files written | ${fileRate} files/s (${p2Elapsed.toFixed(1)}s elapsed)`);
             }
             assignNextFile();
           } else if (msg.type === 'error') {
@@ -441,8 +444,12 @@ export class ParallelDedupOrchestrator {
           }
         });
 
-        // Seed initial file
-        assignNextFile();
+        // Initialize worker with audit log path once
+        child.send({
+          mode: 'init_pass2',
+          auditLogPath,
+          outputDir: path.dirname(outputPath),
+        });
       }
     });
 
