@@ -1,5 +1,5 @@
 import fs from 'node:fs/promises';
-import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, WriteStream } from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { SplitterConfig, SplitterConfigInput } from './config/splitterConfig.js';
@@ -215,37 +215,95 @@ export class DatasetSplitter {
       let srcTestDocs = 0;
       let srcTestTokens = 0;
 
+      const writeBatch = async (stream: WriteStream, batch: string[]) => {
+        if (batch.length === 0) return;
+        const payload = batch.join('\n') + '\n';
+        if (!stream.write(payload)) {
+          await new Promise<void>((resolve) => stream.once('drain', resolve));
+        }
+      };
+
+      let trainBatch: string[] = [];
+      let valBatch: string[] = [];
+      let testBatch: string[] = [];
+      let legacyTrainBatch: string[] = [];
+      let legacyValBatch: string[] = [];
+      let legacyTestBatch: string[] = [];
+      let legacyTrainTxtBatch: string[] = [];
+      let legacyValTxtBatch: string[] = [];
+      let legacyTestTxtBatch: string[] = [];
+
       for (let pos = 0; pos < totalCount; pos++) {
         const origIndex = indices[pos];
         const lineContent = lines[origIndex];
         const tokens = docTokensList[origIndex];
         const textContent = docTextsList[origIndex];
-        const txtBlock = `<|startofdoc|>\n${textContent}\n<|endofdoc|>\n\n`;
+        const txtBlock = `<|startofdoc|>\n${textContent}\n<|endofdoc|>\n`;
 
         if (pos < trainCount) {
-          trainStream.write(lineContent + '\n');
-          legacyTrainJsonl.write(lineContent + '\n');
-          legacyTrainTxt.write(txtBlock);
+          trainBatch.push(lineContent);
+          legacyTrainBatch.push(lineContent);
+          legacyTrainTxtBatch.push(txtBlock);
           srcTrainDocs++;
           srcTrainTokens += tokens;
+
+          if (trainBatch.length >= 2000) {
+            await writeBatch(trainStream, trainBatch);
+            await writeBatch(legacyTrainJsonl, legacyTrainBatch);
+            await writeBatch(legacyTrainTxt, legacyTrainTxtBatch);
+            trainBatch = [];
+            legacyTrainBatch = [];
+            legacyTrainTxtBatch = [];
+          }
         } else if (pos < trainCount + validationCount) {
-          valStream.write(lineContent + '\n');
-          legacyValJsonl.write(lineContent + '\n');
-          legacyValTxt.write(txtBlock);
+          valBatch.push(lineContent);
+          legacyValBatch.push(lineContent);
+          legacyValTxtBatch.push(txtBlock);
           srcValDocs++;
           srcValTokens += tokens;
+
+          if (valBatch.length >= 2000) {
+            await writeBatch(valStream, valBatch);
+            await writeBatch(legacyValJsonl, legacyValBatch);
+            await writeBatch(legacyValTxt, legacyValTxtBatch);
+            valBatch = [];
+            legacyValBatch = [];
+            legacyValTxtBatch = [];
+          }
         } else {
-          testStream.write(lineContent + '\n');
-          legacyTestJsonl.write(lineContent + '\n');
-          legacyTestTxt.write(txtBlock);
+          testBatch.push(lineContent);
+          legacyTestBatch.push(lineContent);
+          legacyTestTxtBatch.push(txtBlock);
           srcTestDocs++;
           srcTestTokens += tokens;
+
+          if (testBatch.length >= 2000) {
+            await writeBatch(testStream, testBatch);
+            await writeBatch(legacyTestJsonl, legacyTestBatch);
+            await writeBatch(legacyTestTxt, legacyTestTxtBatch);
+            testBatch = [];
+            legacyTestBatch = [];
+            legacyTestTxtBatch = [];
+          }
         }
       }
 
-      trainStream.end();
-      valStream.end();
-      testStream.end();
+      // Flush remaining batches
+      await writeBatch(trainStream, trainBatch);
+      await writeBatch(legacyTrainJsonl, legacyTrainBatch);
+      await writeBatch(legacyTrainTxt, legacyTrainTxtBatch);
+
+      await writeBatch(valStream, valBatch);
+      await writeBatch(legacyValJsonl, legacyValBatch);
+      await writeBatch(legacyValTxt, legacyValTxtBatch);
+
+      await writeBatch(testStream, testBatch);
+      await writeBatch(legacyTestJsonl, legacyTestBatch);
+      await writeBatch(legacyTestTxt, legacyTestTxtBatch);
+
+      await new Promise<void>((resolve) => trainStream.end(() => resolve()));
+      await new Promise<void>((resolve) => valStream.end(() => resolve()));
+      await new Promise<void>((resolve) => testStream.end(() => resolve()));
 
       const srcCandidateTokens = srcTrainTokens + srcValTokens + srcTestTokens;
 
@@ -273,12 +331,12 @@ export class DatasetSplitter {
       log(`  ✅ ${sourceName.padEnd(16)}: Train: ${srcTrainDocs.toLocaleString()} docs (~${(srcTrainTokens / 1_000_000).toFixed(2)}M) | Val: ${srcValDocs.toLocaleString()} docs (~${(srcValTokens / 1_000_000).toFixed(2)}M) | Test: ${srcTestDocs.toLocaleString()} docs (~${(srcTestTokens / 1_000_000).toFixed(2)}M)`);
     }
 
-    legacyTrainJsonl.end();
-    legacyValJsonl.end();
-    legacyTestJsonl.end();
-    legacyTrainTxt.end();
-    legacyValTxt.end();
-    legacyTestTxt.end();
+    await new Promise<void>((resolve) => legacyTrainJsonl.end(() => resolve()));
+    await new Promise<void>((resolve) => legacyValJsonl.end(() => resolve()));
+    await new Promise<void>((resolve) => legacyTestJsonl.end(() => resolve()));
+    await new Promise<void>((resolve) => legacyTrainTxt.end(() => resolve()));
+    await new Promise<void>((resolve) => legacyValTxt.end(() => resolve()));
+    await new Promise<void>((resolve) => legacyTestTxt.end(() => resolve()));
 
     const manifest: SplitManifest = {
       corpusVersion: '1.0.0',
