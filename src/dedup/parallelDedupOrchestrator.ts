@@ -141,7 +141,22 @@ export class ParallelDedupOrchestrator {
     const isTs = __filename.endsWith('.ts');
     const workerScriptPath = path.resolve(__dirname, isTs ? 'workers/dedupWorker.ts' : 'workers/dedupWorker.js');
 
-    const canResume = (process.argv.includes('--resume') || !!(this.config as any).resume) && existsSync(auditLogPath) && statSync(auditLogPath).size > 0;
+    const resolvedAuditLogPath = path.resolve(path.dirname(outputPath), 'duplicates_removed_log.jsonl');
+    let hasValidAuditLog = false;
+    try {
+      if (existsSync(resolvedAuditLogPath)) {
+        const stats = statSync(resolvedAuditLogPath);
+        if (stats.size > 0) {
+          hasValidAuditLog = true;
+        }
+      }
+    } catch {
+      hasValidAuditLog = false;
+    }
+
+    const isResumeRequested = process.argv.includes('--resume') || !!(this.config as any).resume;
+    const canResume = isResumeRequested && hasValidAuditLog;
+
     let duplicateIds = new Set<string>();
     let totalDocsEvaluated = 0;
     let exactDuplicates = 0;
@@ -152,12 +167,15 @@ export class ParallelDedupOrchestrator {
     const perStrategyBreakdown: Record<string, number> = {};
 
     if (canResume) {
-      log(`\n🔄 [RESUME MODE] Found existing duplicate audit log at "${auditLogPath}".`);
+      log(`\n🔄 [RESUME MODE] Found existing duplicate audit log at "${resolvedAuditLogPath}".`);
       log(`⏩ Skipping Pass 1 (Fingerprinting & Indexing)...`);
-      duplicateIds = await this.loadDuplicateIdsFromAuditLog(auditLogPath, log);
+      duplicateIds = await this.loadDuplicateIdsFromAuditLog(resolvedAuditLogPath, log);
       exactDuplicates = duplicateIds.size;
     } else {
-      await this.writer.initAuditLog(auditLogPath);
+      if (isResumeRequested && !hasValidAuditLog) {
+        log(`\n⚠️ [--resume specified] Audit log "${resolvedAuditLogPath}" not found or empty. Running full Pass 1.`);
+      }
+      await this.writer.initAuditLog(resolvedAuditLogPath);
       // ==========================================
       // PASS 1: DYNAMIC WORK-STEALING FINGERPRINTING
       // ==========================================
