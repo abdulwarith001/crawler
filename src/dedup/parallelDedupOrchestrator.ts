@@ -1,5 +1,7 @@
 import { fork, ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import readline from 'node:readline';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +20,7 @@ export type DedupProgressCallback = (message: string) => void;
 /**
  * ParallelDedupOrchestrator:
  * Dynamic Work-Stealing Multi-Core Parallel Map-Reduce Deduplication Engine.
- * Features central task queueing so workers never sit idle.
+ * Features central task queueing so workers never sit idle, and full --resume support.
  */
 export class ParallelDedupOrchestrator {
   private readonly config: DedupConfig;
@@ -30,6 +32,36 @@ export class ParallelDedupOrchestrator {
     this.config = configLoader.load(inputConfig);
     this.reader = new DedupReader();
     this.writer = new DedupWriter();
+  }
+
+  /**
+   * Loads duplicate IDs directly from an existing audit log file.
+   */
+  private async loadDuplicateIdsFromAuditLog(auditLogPath: string, log: DedupProgressCallback): Promise<Set<string>> {
+    const duplicateIds = new Set<string>();
+    const start = Date.now();
+    const fileStream = createReadStream(auditLogPath, { encoding: 'utf-8' });
+    const rl = readline.createInterface({
+      input: fileStream,
+      crlfDelay: Infinity,
+    });
+
+    for await (const line of rl) {
+      if (!line.trim()) continue;
+      try {
+        const record = JSON.parse(line);
+        const id = record.documentId || record.duplicateId || record.duplicateDocId || record.id || record.docId;
+        if (id) {
+          duplicateIds.add(id);
+        }
+      } catch {
+        // Skip malformed lines
+      }
+    }
+
+    const elapsed = ((Date.now() - start) / 1000).toFixed(1);
+    log(`  ✅ [RESUME] Loaded ${duplicateIds.size.toLocaleString()} duplicate IDs from audit log in ${elapsed}s.`);
+    return duplicateIds;
   }
 
   /**
@@ -105,35 +137,42 @@ export class ParallelDedupOrchestrator {
     const workerCount = Math.min(numCores, inputFiles.length, 32);
     const auditLogPath = path.join(path.dirname(outputPath), 'duplicates_removed_log.jsonl');
     await this.writer.initPerSourceDirectory(path.dirname(outputPath), corpusInputPath);
-    await this.writer.initAuditLog(auditLogPath);
 
     const isTs = __filename.endsWith('.ts');
     const workerScriptPath = path.resolve(__dirname, isTs ? 'workers/dedupWorker.ts' : 'workers/dedupWorker.js');
 
-    // ==========================================
-    // PASS 1: DYNAMIC WORK-STEALING FINGERPRINTING
-    // ==========================================
-    log(`\n🚀 [PASS 1/2] Parallel Fingerprinting across ${workerCount} dynamic workers...`);
-
-    const globalExactHashes = new Map<string, { id: string; score: number }>();
-    const globalNormalizedHashes = new Map<string, { id: string; score: number }>();
-    const sourceSimHashes = new Map<string, Map<string, { id: string; score: number }>>();
-    const sourceAstHashes = new Map<string, Map<string, { id: string; score: number }>>();
-
-    const duplicateIds = new Set<string>();
-    const auditRecords: DuplicateAuditRecord[] = [];
-    const perStrategyBreakdown: Record<string, number> = {};
-
+    const canResume = (process.argv.includes('--resume') || !!(this.config as any).resume) && existsSync(auditLogPath) && statSync(auditLogPath).size > 0;
+    let duplicateIds = new Set<string>();
     let totalDocsEvaluated = 0;
     let exactDuplicates = 0;
     let nearDuplicates = 0;
-    let lastLogDocCount = 0;
-    let filesProcessedPass1 = 0;
     let peakDocsPerSec = 0;
     let tailStartTimestamp = 0;
     let tailStartDocs = 0;
+    const perStrategyBreakdown: Record<string, number> = {};
 
-    const processFingerprints = (fingerprints: DocumentFingerprint[]) => {
+    if (canResume) {
+      log(`\n🔄 [RESUME MODE] Found existing duplicate audit log at "${auditLogPath}".`);
+      log(`⏩ Skipping Pass 1 (Fingerprinting & Indexing)...`);
+      duplicateIds = await this.loadDuplicateIdsFromAuditLog(auditLogPath, log);
+      exactDuplicates = duplicateIds.size;
+    } else {
+      await this.writer.initAuditLog(auditLogPath);
+      // ==========================================
+      // PASS 1: DYNAMIC WORK-STEALING FINGERPRINTING
+      // ==========================================
+      log(`\n🚀 [PASS 1/2] Parallel Fingerprinting across ${workerCount} dynamic workers...`);
+
+      const globalExactHashes = new Map<string, { id: string; score: number }>();
+      const globalNormalizedHashes = new Map<string, { id: string; score: number }>();
+      const sourceSimHashes = new Map<string, Map<string, { id: string; score: number }>>();
+      const sourceAstHashes = new Map<string, Map<string, { id: string; score: number }>>();
+
+      const auditRecords: DuplicateAuditRecord[] = [];
+      let lastLogDocCount = 0;
+      let filesProcessedPass1 = 0;
+
+      const processFingerprints = (fingerprints: DocumentFingerprint[]) => {
       for (const fp of fingerprints) {
         totalDocsEvaluated++;
 
@@ -308,6 +347,7 @@ export class ParallelDedupOrchestrator {
       log(`Writing ${auditRecords.length.toLocaleString()} duplicate audit records to "${auditLogPath}"...`);
       await this.writer.writeAuditRecords(auditRecords, auditLogPath);
     }
+  }
 
     // ==========================================
     // PASS 2: DYNAMIC WORK-STEALING STREAM WRITING

@@ -12,6 +12,7 @@ export const DedupConfigSchema = z.object({
   shingleSize: z.number().int().min(1).default(5),
   numHashes: z.number().int().min(8).default(64),
   batchSize: z.number().int().positive().default(1000),
+  resume: z.boolean().default(false),
 });
 
 export type DedupConfig = z.infer<typeof DedupConfigSchema>;
