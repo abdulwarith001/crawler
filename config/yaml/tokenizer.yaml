@@ -1,11 +1,10 @@
 # Default Tokenizer Training Configuration
-vocab_size: 32000
+vocab_size: 32768
 special_tokens:
   - "<pad>"
   - "<unk>"
   - "<bos>"
   - "<eos>"
-  - "<mask animate>"
 normalizer: nfc
 pretokenizer: regex
-output_dir: models/tokenizer
+output_dir: models/v2/tokenizer

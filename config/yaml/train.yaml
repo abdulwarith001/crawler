@@ -1,13 +1,13 @@
 # Default Stage 1 Pre-training Configuration
 preset: medium
-dataset_dir: data/v1
+dataset_dir: data/v2
 checkpoint_dir: checkpoints
-version: v1_calibrated
-context_length: 1024
-batch_size: 4
+version: v2
+context_length: 2048
+batch_size: 2
 gradient_accumulation_steps: 8
 learning_rate: 5e-5
 epochs: 1
 seed: 42
 max_checkpoints: 2
-tokenizer_path: models/v1/tokenizer
+tokenizer_path: models/v2/tokenizer

@@ -269,6 +269,7 @@ def main():
     parser.add_argument("--repo", "-r", type=str, default=None, help="Hugging Face Dataset repo ID (e.g. username/v2-crawler-parquet)")
     parser.add_argument("--private", action="store_true", default=False, help="Set Hugging Face repo as private")
     parser.add_argument("--public", action="store_true", default=False, help="Set Hugging Face repo as public")
+    parser.add_argument("--include-paths", nargs="+", default=None, help="Additional files or directories to copy into the upload bundle (e.g. config output/final/corpus_manifest.json)")
 
     args = parser.parse_args()
 
@@ -276,9 +277,10 @@ def main():
     input_path = args.input
     if not input_path:
         candidates = [
+            "output/final/train.jsonl",
+            "output/final",
             "output/corpus/corpus.jsonl",
             "output/deduplicated/deduplicated.jsonl",
-            "output/transformed/github",
             "output/transformed",
         ]
         for c in candidates:
@@ -298,7 +300,39 @@ def main():
         compression=args.compression,
     )
 
-    # 2. Upload if requested
+    # 2. Copy manifests & additional files into output directory
+    auto_manifests = [
+        "output/final/corpus_manifest.json",
+        "output/split/split_manifest.json",
+        "output/selected/selection_report.json",
+        "output/deduplicated/duplicates_removed.json",
+    ]
+    for m in auto_manifests:
+        if os.path.exists(m):
+            dest = os.path.join(args.output_dir, os.path.basename(m))
+            try:
+                import shutil
+                shutil.copy2(m, dest)
+                print(f"[Bundle] Copied manifest '{m}' -> '{dest}'")
+            except Exception:
+                pass
+
+    if args.include_paths:
+        import shutil
+        for inc_path in args.include_paths:
+            if os.path.exists(inc_path):
+                dest_name = os.path.basename(inc_path.rstrip("/\\"))
+                dest = os.path.join(args.output_dir, dest_name)
+                try:
+                    if os.path.isdir(inc_path):
+                        shutil.copytree(inc_path, dest, dirs_exist_ok=True)
+                    else:
+                        shutil.copy2(inc_path, dest)
+                    print(f"[Bundle] Copied additional path '{inc_path}' -> '{dest}'")
+                except Exception as e:
+                    print(f"[Bundle Warning] Failed to copy '{inc_path}': {e}")
+
+    # 3. Upload if requested
     if args.upload:
         if not args.repo:
             print("\n❌ Error: --repo is required when --upload is specified (e.g. --repo username/v2-crawler-parquet)")
