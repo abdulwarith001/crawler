@@ -132,15 +132,15 @@ PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/train.yaml
 ## 5. Checkpointing, Step-Level Resume & Fault Tolerance
 
 ### Mid-Epoch Resume Command:
-If your spot instance is interrupted or you pause training, resume seamlessly from any periodic or emergency checkpoint:
+If your training job is paused or interrupted, resume seamlessly from any periodic or emergency checkpoint:
 
 ```bash
-torchrun \
+PYTHONPATH=. torchrun \
   --standalone \
-  --nproc_per_node=4 \
+  --nproc_per_node=gpu \
   cli/pretraining/train.py \
   --config config/yaml/train.yaml \
-  --resume checkpoints/v2/checkpoint_medium_step_25000.pt
+  --resume checkpoints/v2/checkpoint_medium_emergency_step_17.pt
 ```
 
 ### What Checkpoints Store:
@@ -149,17 +149,40 @@ torchrun \
 * **Step-Level Sampler Cursor:** `samples_consumed` and `microsteps_consumed`. On resume, the sampler fast-forwards its cursor to ensure **0 repeated samples** and **0 skipped samples**.
 * **Multi-Rank RNG States:** Python, NumPy, PyTorch CPU, and PyTorch CUDA RNG states across all ranks.
 
-### Coordinated `SIGTERM` / Preemption Handling:
-When receiving a spot preemption signal (`SIGTERM` / `SIGINT`):
-1. The engine sets a non-blocking shutdown flag.
-2. It completes the active optimizer update safely.
-3. Synchronizes all ranks with `dist.barrier()`.
-4. Rank 0 saves `checkpoints/v2/checkpoint_medium_emergency_step_<N>.pt`.
-5. Cleanly shuts down process groups without corrupting checkpoint files.
+---
+
+## 6. Dual-Path Graceful Shutdown Architecture
+
+To ensure 100% data integrity and zero broken-pipe errors on multi-GPU training nodes, the engine provides two decoupled shutdown paths:
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  PATH A: Primary File-Based Stop (Zero Signals, Code 0)      │
+│  PYTHONPATH=. python3 cli/pretraining/stop.py [--wait]      │
+│    └─ Writes 'training/STOP' flag file                      │
+│    └─ Detected by rank 0 at nearest optimizer step          │
+│    └─ Broadcasts shutdown across all ranks                  │
+│    └─ Saves emergency checkpoint atomically                 │
+│    └─ All ranks synchronize barrier & destroy process group │
+│    └─ torchrun exits normally with Code 0                   │
+└─────────────────────────────────────────────────────────────┘
+                               │
+┌──────────────────────────────▼──────────────────────────────┐
+│  PATH B: Interactive Terminal Fallback (SIGINT / Ctrl+C)    │
+│  Ctrl + C (1st)  -> Requests graceful step boundary stop    │
+│  Ctrl + C (2nd+) -> Shielded & ignored during disk writing  │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Stopping an Active Background / tmux Training Run:
+```bash
+# In another terminal window or SSH session:
+PYTHONPATH=. python3 cli/pretraining/stop.py --wait
+```
 
 ---
 
-## 6. Live Metrics, Diagnostics & Scaling Efficiency
+## 7. Live Metrics, Diagnostics & Scaling Efficiency
 
 ### Startup Diagnostic Table (Rank 0):
 ```text
