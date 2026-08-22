@@ -103,6 +103,7 @@ def run_training(
     global_batch_size: int = None,
     tokenizer_path: str = None,
     vocab_size: int = None,
+    num_workers: int = 0,
 ) -> None:
     # 1. Initialize Distributed Environment (torchrun or single-GPU)
     is_dist, rank, world_size, device = init_distributed()
@@ -175,7 +176,6 @@ def run_training(
     if os.path.exists(train_file):
         if is_rank_0():
             print(f"[Dataset] Loading memory-mapped pre-tokenized corpus from '{dataset_dir}' (Shared Page Cache)...")
-        num_workers = int(config_dict.get("num_workers", 0))
         dl_config = TrainingConfig(
             batch_size=batch_size,
             context_length=context_length,
@@ -280,13 +280,14 @@ def main(args_list: List[str] = None) -> int:
             demo=args.demo,
             tokenizer_path=merged_config.get("tokenizer_path"),
             vocab_size=int(merged_config["vocab_size"]) if "vocab_size" in merged_config and merged_config["vocab_size"] is not None else None,
+            num_workers=int(merged_config.get("num_workers", 0)),
         )
-    except FileNotFoundError as err:
-        print(err)
+    except Exception as err:
+        print(f"\n❌ [Training Execution Error] {err}")
+        import traceback
+        traceback.print_exc()
         return 1
-    except ConfigurationError as err:
-        print(err)
-        return 1
+
     return 0
 
 

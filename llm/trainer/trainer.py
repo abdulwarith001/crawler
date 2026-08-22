@@ -40,6 +40,7 @@ from llm.trainer.distributed import (
     is_rank_0,
     unwrap_model,
 )
+import torch.distributed as dist
 import signal
 
 
@@ -166,12 +167,27 @@ class GPTTrainer:
         self._last_train_loss: Optional[float] = None
         self._best_train_loss: Optional[float] = None
         self._shutdown_requested = False
+        self._shutdown_signal_count = 0
+        self._is_saving_checkpoint = False
 
         # Register non-blocking signal handlers for graceful spot/preemption shutdown
         def _signal_handler(signum, frame):
-            self._shutdown_requested = True
-            if is_rank_0():
-                print(f"\n[Trainer Notice] Signal {signum} received. Safely completing current step, saving checkpoint, and shutting down...")
+            self._shutdown_signal_count += 1
+            if self._shutdown_signal_count == 1:
+                self._shutdown_requested = True
+                if is_rank_0():
+                    print(f"\n[Trainer Notice] Signal {signum} received. Safely completing current optimizer step and saving emergency checkpoint...")
+            elif self._shutdown_signal_count == 2:
+                if is_rank_0():
+                    if self._is_saving_checkpoint:
+                        print("\n[Trainer Notice] Emergency checkpoint is currently being saved to disk. Please wait... (Press Ctrl+C once more to force kill).")
+                    else:
+                        print("\n[Trainer Notice] Shutdown already in progress. Finishing active step... (Press Ctrl+C once more to force kill).")
+            elif self._shutdown_signal_count >= 3:
+                if is_rank_0():
+                    print("\n[Trainer Force Exit] Force exit requested (3rd interrupt). Checkpoint may be incomplete or lost. Exiting immediately.")
+                import os as _os
+                _os._exit(130)
 
         try:
             signal.signal(signal.SIGTERM, _signal_handler)
@@ -465,14 +481,14 @@ class GPTTrainer:
                         barrier()
 
                     # 4. Handle Safe-Boundary Signal Shutdown (SIGTERM / SIGINT)
-                    if self._shutdown_requested:
-                        # Ignore subsequent signals during atomic checkpoint write
-                        try:
-                            signal.signal(signal.SIGINT, signal.SIG_IGN)
-                            signal.signal(signal.SIGTERM, signal.SIG_IGN)
-                        except Exception:
-                            pass
+                    should_shutdown = self._shutdown_requested
+                    if is_distributed():
+                        flag_tensor = torch.tensor([1 if should_shutdown else 0], dtype=torch.int, device=self.device)
+                        dist.all_reduce(flag_tensor, op=dist.ReduceOp.MAX)
+                        should_shutdown = (flag_tensor.item() > 0)
 
+                    if should_shutdown:
+                        self._is_saving_checkpoint = True
                         tag = self._get_preset_tag()
                         if is_rank_0():
                             print(f"\n[Trainer Shutdown] Reached safe optimizer step {self.global_step}. Saving emergency checkpoint...")
@@ -500,6 +516,9 @@ class GPTTrainer:
                             device=self.device,
                         )
                         barrier()
+                        self._is_saving_checkpoint = False
+
+                        self._cleanup_dataloader()
                         cleanup_distributed()
                         return self._get_final_summary(save_final_checkpoint=False)
 
@@ -507,11 +526,21 @@ class GPTTrainer:
                     if self.config.max_steps is not None and self.global_step >= self.config.max_steps:
                         if is_rank_0():
                             print(f"\n[Trainer] Reached maximum target steps ({self.config.max_steps}). Training complete.")
+                        self._cleanup_dataloader()
                         return self._get_final_summary()
 
         if is_rank_0():
             print("\n[Trainer] Multi-epoch training completed successfully.")
+        self._cleanup_dataloader()
         return self._get_final_summary()
+
+    def _cleanup_dataloader(self) -> None:
+        """Gracefully terminate DataLoader background workers to prevent hanging or worker kill signals."""
+        try:
+            if hasattr(self.train_dataloader, "_iterator") and self.train_dataloader._iterator is not None:
+                self.train_dataloader._iterator._shutdown_workers()
+        except Exception:
+            pass
 
     def _get_preset_tag(self) -> str:
         """Infer model preset architecture tag for checkpoint filenames."""
@@ -623,3 +652,7 @@ class GPTTrainer:
             "device": str(self.device),
             "tokens_per_sec": round(tokens_per_sec, 2),
         }
+
+
+# Export alias for convenience
+Trainer = GPTTrainer
