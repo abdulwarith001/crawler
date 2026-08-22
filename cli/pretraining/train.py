@@ -101,6 +101,8 @@ def run_training(
     resolved_config: dict = None,
     demo: bool = False,
     global_batch_size: int = None,
+    tokenizer_path: str = None,
+    vocab_size: int = None,
 ) -> None:
     # 1. Initialize Distributed Environment (torchrun or single-GPU)
     is_dist, rank, world_size, device = init_distributed()
@@ -133,7 +135,27 @@ def run_training(
         device=device,
     )
 
-    model_config = get_preset(preset_name, context_length=context_length)
+    # 3. Resolve exact vocab_size from tokenizer metadata / vocab
+    if vocab_size is None and tokenizer_path and os.path.exists(tokenizer_path):
+        import json
+        vocab_file = os.path.join(tokenizer_path, "vocab.json")
+        meta_file = os.path.join(tokenizer_path, "metadata.json")
+        if os.path.exists(vocab_file):
+            try:
+                with open(vocab_file, "r") as f:
+                    vocab_size = len(json.load(f))
+            except Exception:
+                pass
+        elif os.path.exists(meta_file):
+            try:
+                with open(meta_file, "r") as f:
+                    vocab_size = json.load(f).get("vocab_size")
+            except Exception:
+                pass
+    if vocab_size is None:
+        vocab_size = 32768
+
+    model_config = get_preset(preset_name, vocab_size=vocab_size, context_length=context_length)
     trainer_config = TrainerConfig(
         batch_size=batch_size,
         gradient_accumulation_steps=gradient_accumulation_steps,
@@ -252,6 +274,8 @@ def main(args_list: List[str] = None) -> int:
             max_checkpoints_to_keep=int(merged_config.get("max_checkpoints", 2)),
             resolved_config=merged_config,
             demo=args.demo,
+            tokenizer_path=merged_config.get("tokenizer_path"),
+            vocab_size=int(merged_config["vocab_size"]) if "vocab_size" in merged_config and merged_config["vocab_size"] is not None else None,
         )
     except FileNotFoundError as err:
         print(err)

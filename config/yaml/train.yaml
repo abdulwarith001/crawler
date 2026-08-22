@@ -7,6 +7,7 @@ tokenizer_path: models/v2/tokenizer
 
 # Sequence & Model Configuration
 context_length: 2048
+vocab_size: 32768
 
 # Global Batch Invariant Configuration
 # - batch_size: per-GPU micro-batch size
