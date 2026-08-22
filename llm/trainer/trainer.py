@@ -161,33 +161,25 @@ class GPTTrainer:
         self.manifest_generator = ManifestGenerator(output_dir=self.versioned_output_dir)
 
         # State tracking
+        self.state = "RUNNING"
         self.global_step = 0
         self.current_epoch = 0
         self.best_eval_loss = float("inf")
         self._last_train_loss: Optional[float] = None
         self._best_train_loss: Optional[float] = None
         self._shutdown_requested = False
-        self._shutdown_signal_count = 0
-        self._is_saving_checkpoint = False
 
         # Register non-blocking signal handlers for graceful spot/preemption shutdown
         def _signal_handler(signum, frame):
-            self._shutdown_signal_count += 1
-            if self._shutdown_signal_count == 1:
-                self._shutdown_requested = True
+            if self._shutdown_requested:
                 if is_rank_0():
-                    print(f"\n[Trainer Notice] Signal {signum} received. Safely completing current optimizer step and saving emergency checkpoint...")
-            elif self._shutdown_signal_count == 2:
-                if is_rank_0():
-                    if self._is_saving_checkpoint:
-                        print("\n[Trainer Notice] Emergency checkpoint is currently being saved to disk. Please wait... (Press Ctrl+C once more to force kill).")
-                    else:
-                        print("\n[Trainer Notice] Shutdown already in progress. Finishing active step... (Press Ctrl+C once more to force kill).")
-            elif self._shutdown_signal_count >= 3:
-                if is_rank_0():
-                    print("\n[Trainer Force Exit] Force exit requested (3rd interrupt). Checkpoint may be incomplete or lost. Exiting immediately.")
-                import os as _os
-                _os._exit(130)
+                    print("\n[Trainer] Graceful shutdown already in progress. Ignoring additional SIGINT/Ctrl+C until checkpointing completes.")
+                return
+
+            self._shutdown_requested = True
+            self.state = "SHUTDOWN_REQUESTED"
+            if is_rank_0():
+                print(f"\n[Trainer] SIGINT received — graceful shutdown requested. Pressing Ctrl+C again will be ignored until checkpointing completes.")
 
         try:
             signal.signal(signal.SIGTERM, _signal_handler)
@@ -488,13 +480,14 @@ class GPTTrainer:
                         should_shutdown = (flag_tensor.item() > 0)
 
                     if should_shutdown:
-                        self._is_saving_checkpoint = True
+                        self.state = "SAVING_CHECKPOINT"
                         tag = self._get_preset_tag()
+                        ckpt_name = f"checkpoint_{tag}_emergency_step_{self.global_step}.pt"
                         if is_rank_0():
-                            print(f"\n[Trainer Shutdown] Reached safe optimizer step {self.global_step}. Saving emergency checkpoint...")
+                            print(f"\n[Trainer] Reached safe optimizer step {self.global_step}. Saving emergency checkpoint...")
                         barrier()
-                        self.checkpoint_manager.save_checkpoint(
-                            file_name=f"checkpoint_{tag}_emergency_step_{self.global_step}.pt",
+                        saved_path = self.checkpoint_manager.save_checkpoint(
+                            file_name=ckpt_name,
                             model=self.model,
                             optimizer=self.optimizer,
                             scheduler=self.scheduler,
@@ -516,11 +509,11 @@ class GPTTrainer:
                             device=self.device,
                         )
                         barrier()
-                        self._is_saving_checkpoint = False
-
+                        self.state = "SYNCHRONIZING"
                         self._cleanup_dataloader()
                         cleanup_distributed()
-                        return self._get_final_summary(save_final_checkpoint=False)
+                        self.state = "CLEAN_EXIT"
+                        return self._get_final_summary(save_final_checkpoint=False, emergency_checkpoint_path=saved_path, interrupted=True)
 
                     # Check max_steps cutoff
                     if self.config.max_steps is not None and self.global_step >= self.config.max_steps:
@@ -559,7 +552,12 @@ class GPTTrainer:
             return "large"
         return f"{nl}L_{d}d"
 
-    def _get_final_summary(self, save_final_checkpoint: bool = True) -> Dict[str, Any]:
+    def _get_final_summary(
+        self,
+        save_final_checkpoint: bool = True,
+        emergency_checkpoint_path: Optional[str] = None,
+        interrupted: bool = False,
+    ) -> Dict[str, Any]:
         """Generate summary report dictionary, save final checkpoint, and generate model manifest."""
         tag = self._get_preset_tag()
         file_name = f"checkpoint_{tag}_final.pt"
@@ -567,7 +565,7 @@ class GPTTrainer:
         global_batch = getattr(self.config, "global_batch_size", None) or (self.config.batch_size * world_size * self.config.gradient_accumulation_steps)
         seq_len = self.model_config.context_length
 
-        final_path = os.path.join(self.versioned_output_dir, file_name)
+        final_path = emergency_checkpoint_path if (interrupted and emergency_checkpoint_path) else os.path.join(self.versioned_output_dir, file_name)
         if save_final_checkpoint:
             barrier()
             final_path = self.checkpoint_manager.save_checkpoint(
@@ -646,6 +644,8 @@ class GPTTrainer:
             "total_epochs": self.current_epoch + 1,
             "best_eval_loss": round(self.best_eval_loss, 4) if self.best_eval_loss != float("inf") else None,
             "checkpoint_path": final_path,
+            "emergency_checkpoint_path": emergency_checkpoint_path if interrupted else None,
+            "interrupted": interrupted,
             "manifest_path": manifest_path,
             "model_name": self.model_name,
             "model_version": self.model_version,

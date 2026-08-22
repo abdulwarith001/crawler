@@ -219,14 +219,55 @@ def run_training(
         dataset_dir=dataset_dir,
     )
 
-    summary = trainer.train()
-    if is_rank_0():
-        print("\nTraining completed successfully!")
-        print(summary)
+    try:
+        summary = trainer.train()
+        if is_rank_0():
+            if summary.get("interrupted"):
+                ckpt = summary.get("checkpoint_path") or summary.get("emergency_checkpoint_path")
+                print("\n" + "=" * 62)
+                print("[Trainer] Training interrupted safely.")
+                print(f"[Trainer] Emergency checkpoint saved at step {summary.get('global_step')}: '{ckpt}'")
+                print("[Trainer] Distributed cleanup complete.")
+                print("[Trainer] Resume with:")
+                print(f"  PYTHONPATH=. torchrun --standalone --nproc_per_node=gpu cli/pretraining/train.py --config config/yaml/train.yaml --resume {ckpt}")
+                print("=" * 62)
+            else:
+                print("\n" + "=" * 62)
+                print("[Trainer] Training completed successfully!")
+                print(f"[Trainer] Final model checkpoint: '{summary.get('checkpoint_path')}'")
+                print("=" * 62)
+        return summary
+    finally:
+        cleanup_distributed()
 
 
-def main(args_list: List[str] = None) -> int:
-    parser = argparse.ArgumentParser(description="CLI GPT Stage 1 Pre-training Execution Entrypoint")
+def main(args_list=None) -> int:
+    """CLI entrypoint for Stage 1 pre-training."""
+    # 0. Auto-spawn under DDP torchrun if multiple GPUs detected and not already launched
+    if "WORLD_SIZE" not in os.environ and torch.cuda.is_available() and torch.cuda.device_count() > 1:
+        from torch.distributed.run import main as torchrun_main
+        raw_args = sys.argv[1:] if args_list is None else args_list
+        torchrun_args = [
+            "torchrun",
+            "--standalone",
+            f"--nproc_per_node={torch.cuda.device_count()}",
+            os.path.abspath(__file__),
+        ] + raw_args
+        sys.argv = torchrun_args
+        try:
+            torchrun_main()
+            return 0
+        except KeyboardInterrupt:
+            return 0
+        except Exception as e:
+            if "SignalException" in type(e).__name__ or "signal: 2" in str(e):
+                return 0
+            raise e
+
+    parser = argparse.ArgumentParser(
+        description="Stage 1 Pre-training CLI for GPT Foundation Models (Single-GPU & Multi-GPU DDP)",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
     parser.add_argument("--config", "-cfg", type=str, default="config/yaml/train.yaml", help="Path to Stage 1 YAML config file")
     parser.add_argument("--preset", "-p", type=str, default=None, help="Preset architecture ('tiny', 'medium', etc.)")
     parser.add_argument("--epochs", "-e", type=int, default=None, help="Training epochs")

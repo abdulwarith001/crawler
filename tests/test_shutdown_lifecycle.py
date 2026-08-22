@@ -63,20 +63,18 @@ class TestShutdownLifecycle(unittest.TestCase):
             model_config=self.model_config,
         )
 
+        self.assertEqual(trainer.state, "RUNNING")
         self.assertFalse(trainer._shutdown_requested)
-        self.assertEqual(trainer._shutdown_signal_count, 0)
-        self.assertFalse(trainer._is_saving_checkpoint)
 
         # Simulate 1st SIGINT
         os.kill(os.getpid(), signal.SIGINT)
         self.assertTrue(trainer._shutdown_requested)
-        self.assertEqual(trainer._shutdown_signal_count, 1)
+        self.assertEqual(trainer.state, "SHUTDOWN_REQUESTED")
 
-        # Simulate 2nd SIGINT (during saving)
-        trainer._is_saving_checkpoint = True
+        # Simulate 2nd SIGINT (during shutdown)
         os.kill(os.getpid(), signal.SIGINT)
         self.assertTrue(trainer._shutdown_requested)
-        self.assertEqual(trainer._shutdown_signal_count, 2)
+        self.assertEqual(trainer.state, "SHUTDOWN_REQUESTED")
 
     def test_graceful_shutdown_produces_emergency_checkpoint(self):
         """Verify graceful shutdown finishes active step and produces emergency checkpoint."""
@@ -99,6 +97,8 @@ class TestShutdownLifecycle(unittest.TestCase):
 
         self.assertTrue(len(emergency_ckpts) >= 1, f"Expected emergency checkpoint, found: {files}")
         self.assertIsNotNone(summary)
+        self.assertTrue(summary.get("interrupted", False))
+        self.assertIn("emergency_checkpoint_path", summary)
 
 
 if __name__ == "__main__":
