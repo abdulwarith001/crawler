@@ -472,7 +472,21 @@ class GPTTrainer:
                         )
                         barrier()
 
-                    # 4. Handle Safe-Boundary Signal Shutdown (SIGTERM / SIGINT)
+                    # 4. Handle Safe-Boundary Signal / File-based Stop Shutdown
+                    stop_files = ["training/STOP", os.path.join(self.versioned_output_dir, "STOP")]
+                    if any(os.path.exists(sf) for sf in stop_files):
+                        if not self._shutdown_requested:
+                            self._shutdown_requested = True
+                            self.state = "SHUTDOWN_REQUESTED"
+                            if is_rank_0():
+                                print(f"\n[Trainer] 🛑 Graceful stop trigger file detected. Safely completing current optimizer step...")
+                                for sf in stop_files:
+                                    if os.path.exists(sf):
+                                        try:
+                                            os.remove(sf)
+                                        except Exception:
+                                            pass
+
                     should_shutdown = self._shutdown_requested
                     if is_distributed():
                         flag_tensor = torch.tensor([1 if should_shutdown else 0], dtype=torch.int, device=self.device)
@@ -511,7 +525,6 @@ class GPTTrainer:
                         barrier()
                         self.state = "SYNCHRONIZING"
                         self._cleanup_dataloader()
-                        cleanup_distributed()
                         self.state = "CLEAN_EXIT"
                         return self._get_final_summary(save_final_checkpoint=False, emergency_checkpoint_path=saved_path, interrupted=True)
 

@@ -126,6 +126,10 @@ def cleanup_distributed() -> None:
     """Destroy distributed process group cleanly on shutdown."""
     if is_distributed():
         try:
+            dist.barrier()
+        except Exception:
+            pass
+        try:
             dist.destroy_process_group()
         except Exception:
             pass
