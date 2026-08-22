@@ -82,10 +82,13 @@ def init_distributed(
         if "MASTER_PORT" not in os.environ:
             os.environ["MASTER_PORT"] = "29500"
 
+        init_device_id = None
         if torch.cuda.is_available():
             resolved_backend = backend or "nccl"
             torch.cuda.set_device(local_rank)
             device = torch.device(f"cuda:{local_rank}")
+            init_device_id = device
+            torch.set_float32_matmul_precision("high")
         else:
             resolved_backend = backend or "gloo"
             if "GLOO_SOCKET_IFNAME" not in os.environ and sys.platform == "darwin":
@@ -100,13 +103,20 @@ def init_distributed(
             master_port = os.environ.get("MASTER_PORT", "29500")
             init_method = f"tcp://127.0.0.1:{master_port}"
 
-        dist.init_process_group(
-            backend=resolved_backend,
-            init_method=init_method,
-            timeout=timeout,
-            world_size=world_size,
-            rank=rank,
-        )
+        init_kwargs = {
+            "backend": resolved_backend,
+            "init_method": init_method,
+            "timeout": timeout,
+            "world_size": world_size,
+            "rank": rank,
+        }
+        if init_device_id is not None and resolved_backend == "nccl":
+            try:
+                dist.init_process_group(**init_kwargs, device_id=init_device_id)
+            except TypeError:
+                dist.init_process_group(**init_kwargs)
+        else:
+            dist.init_process_group(**init_kwargs)
 
     device = torch.device(f"cuda:{local_rank}" if torch.cuda.is_available() else "cpu")
     return True, rank, world_size, device

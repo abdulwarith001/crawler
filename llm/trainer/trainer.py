@@ -260,6 +260,11 @@ class GPTTrainer:
         steps_per_epoch = len(self.train_dataloader) // self.config.gradient_accumulation_steps
         total_epochs = self.config.epochs
         total_steps = steps_per_epoch * total_epochs
+        world_size = get_world_size()
+        global_batch = getattr(self.config, "global_batch_size", None) or (self.config.batch_size * world_size * self.config.gradient_accumulation_steps)
+        seq_len = self.model_config.context_length
+        tokens_per_step = global_batch * seq_len
+        total_tokens = total_steps * tokens_per_step
 
         print("=" * 62)
         print("                  EPOCH ROADMAP")
@@ -277,8 +282,8 @@ class GPTTrainer:
         print("-" * 62)
         print(f"  Steps/Epoch       : {steps_per_epoch:,}")
         print(f"  Total Steps       : {total_steps:,}")
-        print(f"  Tokens/Step       : {self.config.effective_batch_size * self.model_config.context_length:,}")
-        print(f"  Total Tokens      : {total_steps * self.config.effective_batch_size * self.model_config.context_length:,}")
+        print(f"  Tokens/Step       : {tokens_per_step:,}")
+        print(f"  Total Tokens      : {total_tokens:,}")
         print("=" * 62)
         print()
 
@@ -302,7 +307,7 @@ class GPTTrainer:
         seq_len = self.model_config.context_length
         world_size = get_world_size()
         global_batch = getattr(self.config, "global_batch_size", None) or (self.config.batch_size * world_size * self.config.gradient_accumulation_steps)
-        total_dataset_tokens = total_batches * global_batch * seq_len
+        total_dataset_tokens = total_batches * self.config.batch_size * world_size * seq_len
 
         # Initialize history run metadata and system info (Rank 0 only)
         if is_rank_0():
