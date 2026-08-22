@@ -1,13 +1,24 @@
-# Default Stage 1 Pre-training Configuration
+# Production Stage 1 Pre-training Configuration for V2 339M GPT Foundation Model
 preset: medium
 dataset_dir: data/v2
 checkpoint_dir: checkpoints
 version: v2
+tokenizer_path: models/v2/tokenizer
+
+# Sequence & Model Configuration
 context_length: 2048
+
+# Global Batch Invariant Configuration
+# - batch_size: per-GPU micro-batch size
+# - global_batch_size: fixed total sequences per optimizer update (across all GPUs and accumulation steps)
+# - The trainer dynamically resolves gradient accumulation steps: G = global_batch_size // (batch_size * world_size)
 batch_size: 2
-gradient_accumulation_steps: 8
-learning_rate: 5e-5
+global_batch_size: 16
+
+# Optimization & Precision
+learning_rate: 1e-4
 epochs: 1
 seed: 42
-max_checkpoints: 2
-tokenizer_path: models/v2/tokenizer
+max_checkpoints: 3
+mixed_precision: bf16
+compile: true

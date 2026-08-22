@@ -11,14 +11,23 @@ import torch.nn as nn
 from llm.config.model_config import ModelConfig
 from llm.optimizer.adamw import GPTAdamW
 from llm.scheduler.base_scheduler import BaseScheduler
+from llm.trainer.distributed import (
+    gather_rng_states,
+    get_rank,
+    get_world_size,
+    is_distributed,
+    is_rank_0,
+    restore_rng_states,
+    unwrap_model,
+)
 from .config import TrainerConfig
 from .exceptions import CheckpointError
 
 
 class CheckpointManager:
     """
-    State serialization manager saving and loading training checkpoints with atomic file IO
-    and numeric step rotation policies.
+    State serialization manager saving and loading training checkpoints with atomic file IO,
+    step-level cursor tracking, multi-rank RNG state handling, and numeric step rotation policies.
     """
 
     STEP_CHECKPOINT_REGEX = re.compile(r"^checkpoint_.*_step_(\d+)\.pt$")
@@ -33,7 +42,8 @@ class CheckpointManager:
         """
         self.output_dir = output_dir
         self.max_to_keep = max_to_keep
-        os.makedirs(self.output_dir, exist_ok=True)
+        if is_rank_0():
+            os.makedirs(self.output_dir, exist_ok=True)
 
     def save_checkpoint(
         self,
@@ -48,47 +58,58 @@ class CheckpointManager:
         is_periodic: bool = False,
         model_config: Optional[ModelConfig] = None,
         model_version: Optional[str] = None,
-    ) -> str:
+        samples_consumed: int = 0,
+        microsteps_consumed: int = 0,
+        sampler_epoch: int = 0,
+        world_size: Optional[int] = None,
+        global_batch_size: Optional[int] = None,
+        local_batch_size: Optional[int] = None,
+        gradient_accumulation_steps: Optional[int] = None,
+        tokens_per_step: Optional[int] = None,
+        context_length: Optional[int] = None,
+        dataset_sha256: Optional[str] = None,
+        tokenizer_sha256: Optional[str] = None,
+        device: Optional[torch.device] = None,
+    ) -> Optional[str]:
         """
-        Save complete training checkpoint to disk atomically using temporary files.
-        
-        Args:
-            file_name: Target filename string.
-            model: GPTModel instance.
-            optimizer: GPTAdamW instance.
-            scheduler: BaseScheduler instance.
-            config: TrainerConfig instance.
-            step: Current step integer.
-            epoch: Current epoch integer.
-            best_loss: Best validation loss float.
-            is_periodic: True if this is a step-based periodic checkpoint eligible for rotation deletion.
-            
-        Returns:
-            Absolute file path string of saved checkpoint.
+        Save complete training checkpoint to disk atomically.
+        Only Rank 0 performs disk I/O; all ranks participate in RNG gathering.
         """
+        target_device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        multi_rank_rng = gather_rng_states(target_device)
+
+        if not is_rank_0():
+            return None
+
         checkpoint_path = os.path.join(self.output_dir, file_name)
         tmp_path = checkpoint_path + ".tmp"
 
-        # PyTorch RNG state dictionary
-        rng_states = {
-            "torch_seed": torch.get_rng_state(),
-            "cuda_seed": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
-        }
-
-        # Handle unwrapped compiled model if needed
-        unwrapped_model = model._orig_mod if hasattr(model, "_orig_mod") else model
+        # Unwrap model from DDP and torch.compile
+        raw_model = unwrap_model(model)
 
         checkpoint = {
             "step": step,
             "epoch": epoch,
+            "sampler_epoch": sampler_epoch,
+            "samples_consumed": samples_consumed,
+            "microsteps_consumed": microsteps_consumed,
+            "optimizer_steps": step,
             "best_loss": best_loss,
-            "model_state_dict": unwrapped_model.state_dict(),
+            "model_state_dict": raw_model.state_dict(),
             "optimizer_state_dict": optimizer.state_dict() if optimizer is not None else None,
             "scheduler_state_dict": scheduler.state_dict() if scheduler is not None else None,
-            "rng_states": rng_states,
+            "rng_states": multi_rank_rng,
             "config": config,
             "model_config": model_config.to_dict() if model_config else None,
             "model_version": model_version,
+            "world_size": world_size or get_world_size(),
+            "global_batch_size": global_batch_size,
+            "local_batch_size": local_batch_size,
+            "gradient_accumulation_steps": gradient_accumulation_steps,
+            "tokens_per_step": tokens_per_step,
+            "context_length": context_length,
+            "dataset_sha256": dataset_sha256,
+            "tokenizer_sha256": tokenizer_sha256,
         }
 
         # 1. Atomic Save: Save to temporary file then replace target file
@@ -109,11 +130,7 @@ class CheckpointManager:
                 except Exception:
                     pass
 
-        # 2. Verify save succeeded before rotation
-        if not os.path.exists(checkpoint_path):
-            raise CheckpointError(f"Atomic save verification failed: '{checkpoint_path}' does not exist.")
-
-        # 3. Rotate periodic step checkpoints ONLY after successful save
+        # 2. Rotate periodic step checkpoints ONLY after successful save
         if (is_periodic or self.STEP_CHECKPOINT_REGEX.match(file_name)) and self.max_to_keep > 0:
             self._rotate_checkpoints()
 
@@ -135,10 +152,9 @@ class CheckpointManager:
                 full_path = os.path.join(self.output_dir, filename)
                 step_files.append((step_num, full_path, filename))
 
-        # Sort numerically by extracted integer step number (9000 < 10000)
+        # Sort numerically by extracted integer step number
         step_files.sort(key=lambda item: item[0])
 
-        # Delete oldest excess periodic step checkpoints
         while len(step_files) > self.max_to_keep:
             step_num, old_path, filename = step_files.pop(0)
             if os.path.exists(old_path):
@@ -154,47 +170,55 @@ class CheckpointManager:
         model: nn.Module,
         optimizer: Optional[GPTAdamW] = None,
         scheduler: Optional[BaseScheduler] = None,
+        device: Optional[torch.device] = None,
+        force_resume: bool = False,
     ) -> Dict[str, Any]:
         """
         Load training checkpoint state into model, optimizer, and scheduler.
-        
-        Args:
-            checkpoint_path: Path to saved .pt file.
-            model: Target GPTModel instance.
-            optimizer: Optional target GPTAdamW instance.
-            scheduler: Optional target BaseScheduler instance.
-            
-        Returns:
-            Metadata dictionary containing step, epoch, best_loss, and config.
         """
         if not os.path.exists(checkpoint_path):
             raise CheckpointError(f"Checkpoint file not found: '{checkpoint_path}'")
 
         checkpoint = torch.load(checkpoint_path, weights_only=False, map_location="cpu")
 
-        # 1. Restore Model Weights
-        unwrapped_model = model._orig_mod if hasattr(model, "_orig_mod") else model
-        unwrapped_model.load_state_dict(checkpoint["model_state_dict"])
+        # 1. Restore Model Weights onto unwrapped model
+        raw_model = unwrap_model(model)
+        state_dict = checkpoint["model_state_dict"]
+        clean_state_dict = {k.replace("_orig_mod.", "").replace("module.", ""): v for k, v in state_dict.items()}
+        raw_model.load_state_dict(clean_state_dict)
 
         # 2. Restore Optimizer State if provided
-        if optimizer is not None and "optimizer_state_dict" in checkpoint:
+        if optimizer is not None and "optimizer_state_dict" in checkpoint and checkpoint["optimizer_state_dict"] is not None:
             optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
 
         # 3. Restore Scheduler State if provided
-        if scheduler is not None and "scheduler_state_dict" in checkpoint:
+        if scheduler is not None and "scheduler_state_dict" in checkpoint and checkpoint["scheduler_state_dict"] is not None:
             scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
 
-        # 4. Restore Random Seeds if present
-        if "rng_states" in checkpoint:
-            rng = checkpoint["rng_states"]
-            if "torch_seed" in rng and rng["torch_seed"] is not None:
-                torch.set_rng_state(rng["torch_seed"])
+        # 4. Restore Multi-Rank RNG States
+        target_device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        if "rng_states" in checkpoint and checkpoint["rng_states"]:
+            restore_rng_states(checkpoint["rng_states"], rank=get_rank(), device=target_device)
+        elif "torch_seed" in checkpoint.get("rng_states", {}):
+            torch.set_rng_state(checkpoint["rng_states"]["torch_seed"])
 
         return {
             "step": checkpoint.get("step", 0),
             "epoch": checkpoint.get("epoch", 0),
+            "sampler_epoch": checkpoint.get("sampler_epoch", checkpoint.get("epoch", 0)),
+            "samples_consumed": checkpoint.get("samples_consumed", 0),
+            "microsteps_consumed": checkpoint.get("microsteps_consumed", 0),
+            "optimizer_steps": checkpoint.get("optimizer_steps", checkpoint.get("step", 0)),
             "best_loss": checkpoint.get("best_loss", float("inf")),
             "config": checkpoint.get("config"),
             "model_config": checkpoint.get("model_config"),
             "model_version": checkpoint.get("model_version"),
+            "world_size": checkpoint.get("world_size", 1),
+            "global_batch_size": checkpoint.get("global_batch_size"),
+            "local_batch_size": checkpoint.get("local_batch_size"),
+            "gradient_accumulation_steps": checkpoint.get("gradient_accumulation_steps"),
+            "tokens_per_step": checkpoint.get("tokens_per_step"),
+            "context_length": checkpoint.get("context_length"),
+            "dataset_sha256": checkpoint.get("dataset_sha256"),
+            "tokenizer_sha256": checkpoint.get("tokenizer_sha256"),
         }

@@ -30,7 +30,52 @@ from llm.dataloader.config import TrainingConfig
 from llm.dataloader.datamodule import GPTDataModule
 from llm.gpt.model import GPTModel
 from llm.trainer.config import TrainerConfig
+from llm.trainer.distributed import (
+    get_local_rank,
+    get_rank,
+    get_world_size,
+    init_distributed,
+    is_distributed,
+    is_rank_0,
+)
 from llm.trainer.trainer import GPTTrainer
+
+
+def print_distributed_banner(
+    world_size: int,
+    rank: int,
+    local_rank: int,
+    batch_size: int,
+    gradient_accumulation_steps: int,
+    global_batch_size: int,
+    context_length: int,
+    device: torch.device,
+) -> None:
+    """Print clean distributed execution banner on Rank 0."""
+    if not is_rank_0():
+        return
+
+    tokens_per_step = global_batch_size * context_length
+    tokens_per_micro = batch_size * context_length
+    shard_pct = round(100.0 / world_size, 2)
+
+    device_name = torch.cuda.get_device_name(local_rank) if torch.cuda.is_available() else str(device)
+
+    print()
+    print("=" * 80)
+    print("           🚀 MULTI-GPU DISTRIBUTED DATA PARALLEL (DDP) ENGINE")
+    print("=" * 80)
+    print(f"  World Size (Total Ranks) : {world_size}")
+    print(f"  Primary Device           : {device_name}")
+    print(f"  Per-GPU Micro-Batch Size : {batch_size} sequences ({tokens_per_micro:,} tokens)")
+    print(f"  Gradient Accumulation    : {gradient_accumulation_steps} steps")
+    print(f"  Effective Global Batch   : {global_batch_size} sequences ({batch_size} x {world_size} x {gradient_accumulation_steps})")
+    print(f"  Context Length           : {context_length}")
+    print(f"  Tokens / Optimizer Step  : {tokens_per_step:,} tokens")
+    print(f"  Dataset Sharding         : {shard_pct}% per GPU (Non-overlapping, zero RAM duplicate)")
+    print(f"  Communication Backend    : {'NCCL' if torch.cuda.is_available() else 'GLOO'}")
+    print("=" * 80)
+    print()
 
 
 def run_training(
@@ -42,14 +87,46 @@ def run_training(
     learning_rate: float,
     dataset_dir: str,
     checkpoint_dir: str = "checkpoints",
-    version: str = "v1_calibrated",
+    version: str = "v2",
     resume_checkpoint: str = None,
     compile_model: bool = False,
     seed: int = 42,
     max_checkpoints_to_keep: int = 2,
     resolved_config: dict = None,
     demo: bool = False,
+    global_batch_size: int = None,
 ) -> None:
+    # 1. Initialize Distributed Environment (torchrun or single-GPU)
+    is_dist, rank, world_size, device = init_distributed()
+
+    # 2. Strict Integer Batch Size Invariant Resolution
+    if global_batch_size is not None:
+        denom = batch_size * world_size
+        if batch_size * world_size > global_batch_size:
+            raise ConfigurationError(
+                f"\n❌ [Batch Size Error] Per-GPU batch_size ({batch_size}) * world_size ({world_size}) = {denom} "
+                f"exceeds global_batch_size ({global_batch_size}). Cannot maintain invariant without reducing batch_size."
+            )
+        if global_batch_size % denom != 0:
+            raise ConfigurationError(
+                f"\n❌ [Batch Size Error] global_batch_size ({global_batch_size}) must be evenly divisible by "
+                f"batch_size * world_size ({denom})."
+            )
+        gradient_accumulation_steps = global_batch_size // denom
+    else:
+        global_batch_size = batch_size * world_size * gradient_accumulation_steps
+
+    print_distributed_banner(
+        world_size=world_size,
+        rank=rank,
+        local_rank=get_local_rank(),
+        batch_size=batch_size,
+        gradient_accumulation_steps=gradient_accumulation_steps,
+        global_batch_size=global_batch_size,
+        context_length=context_length,
+        device=device,
+    )
+
     model_config = get_preset(preset_name, context_length=context_length)
     trainer_config = TrainerConfig(
         batch_size=batch_size,
@@ -68,21 +145,25 @@ def run_training(
 
     train_file = os.path.join(dataset_dir, "train.bin")
     if os.path.exists(train_file):
-        print(f"[Dataset] Loading real pre-tokenized corpus dataset from '{dataset_dir}'...")
+        if is_rank_0():
+            print(f"[Dataset] Loading memory-mapped pre-tokenized corpus from '{dataset_dir}' (Shared Page Cache)...")
         dl_config = TrainingConfig(
             batch_size=batch_size,
             context_length=context_length,
             device="auto",
+            seed=seed,
         )
         datamodule = GPTDataModule(dataset_dir=dataset_dir, config=dl_config)
         datamodule.setup()
         train_loader = datamodule.train_dataloader()
         val_loader = datamodule.val_dataloader() if os.path.exists(os.path.join(dataset_dir, "validation.bin")) else None
-        print(f"[Dataset] Successfully loaded {len(train_loader):,} training batches ({len(train_loader)*batch_size*context_length:,} tokens).")
+        if is_rank_0():
+            print(f"[Dataset] Loaded {len(train_loader):,} local batches per rank ({len(train_loader)*world_size*batch_size*context_length:,} total tokens globally).")
     elif demo:
-        print(f"[Dataset Notice] Explicit demo/synthetic flag set. Generating synthetic dataset for smoke testing...")
-        dummy_x = torch.randint(0, model_config.vocab_size, (64, context_length), dtype=torch.long)
-        dummy_y = torch.randint(0, model_config.vocab_size, (64, context_length), dtype=torch.long)
+        if is_rank_0():
+            print(f"[Dataset Notice] Explicit demo/synthetic flag set. Generating synthetic dataset for smoke testing...")
+        dummy_x = torch.randint(0, model_config.vocab_size, (128, context_length), dtype=torch.long)
+        dummy_y = torch.randint(0, model_config.vocab_size, (128, context_length), dtype=torch.long)
         train_loader = DataLoader(TensorDataset(dummy_x, dummy_y), batch_size=batch_size, shuffle=True)
         val_loader = None
     else:
@@ -92,7 +173,7 @@ def run_training(
             f"or pass '--demo' or '--synthetic' flag explicitly for synthetic smoke testing."
         )
 
-    if version:
+    if version and is_rank_0():
         run_dir = os.path.join(checkpoint_dir, version)
         save_resolved_config(resolved_config or {}, os.path.join(run_dir, "resolved_config.yaml"))
 
@@ -107,8 +188,9 @@ def run_training(
     )
 
     summary = trainer.train()
-    print("\nTraining completed successfully!")
-    print(summary)
+    if is_rank_0():
+        print("\nTraining completed successfully!")
+        print(summary)
 
 
 def main(args_list: List[str] = None) -> int:
@@ -116,7 +198,8 @@ def main(args_list: List[str] = None) -> int:
     parser.add_argument("--config", "-cfg", type=str, default="config/yaml/train.yaml", help="Path to Stage 1 YAML config file")
     parser.add_argument("--preset", "-p", type=str, default=None, help="Preset architecture ('tiny', 'medium', etc.)")
     parser.add_argument("--epochs", "-e", type=int, default=None, help="Training epochs")
-    parser.add_argument("--batch-size", "-b", type=int, default=None, help="Micro-batch size")
+    parser.add_argument("--batch-size", "-b", type=int, default=None, help="Per-GPU micro-batch size")
+    parser.add_argument("--global-batch-size", "-gb", type=int, default=None, help="Global batch size across all GPUs")
     parser.add_argument("--context-length", "-l", type=int, default=None, help="Context length")
     parser.add_argument("--gradient-accumulation-steps", "-ga", type=int, default=None, help="Gradient accumulation steps")
     parser.add_argument("--learning-rate", "-lr", type=float, default=None, help="Learning rate")
@@ -130,35 +213,44 @@ def main(args_list: List[str] = None) -> int:
 
     args = parser.parse_args(args_list)
 
-    yaml_cfg = load_yaml_config(args.config)
-    resolved = merge_cli_args(yaml_cfg, args, parser=parser, raw_args=args_list)
+    # 1. Load base YAML config
+    config_dict = load_yaml_config(args.config) if os.path.exists(args.config) else {}
 
-    # Validate required parameters
+    # 2. Merge CLI overrides
+    merged_config = merge_cli_args(config_dict, args, parser=parser, raw_args=args_list)
+
+    # 3. Validate required config keys
     required = ["preset", "dataset_dir", "batch_size", "context_length", "learning_rate", "epochs"]
     try:
-        validate_required_config(resolved, required_keys=required, config_path=args.config)
+        validate_required_config(merged_config, required_keys=required, config_path=args.config)
     except ConfigurationError as err:
         print(err)
         return 1
 
+    # 4. Launch Training
     try:
         run_training(
-            preset_name=resolved["preset"],
-            epochs=int(resolved["epochs"]),
-            batch_size=int(resolved["batch_size"]),
-            context_length=int(resolved["context_length"]),
-            gradient_accumulation_steps=int(resolved.get("gradient_accumulation_steps", 8)),
-            learning_rate=float(resolved["learning_rate"]),
-            dataset_dir=resolved["dataset_dir"],
-            checkpoint_dir=resolved.get("checkpoint_dir", "checkpoints"),
-            version=resolved.get("version", "v1_calibrated"),
-            resume_checkpoint=resolved.get("resume_checkpoint"),
-            compile_model=bool(resolved.get("compile", False)),
-            seed=int(resolved.get("seed", 42)),
-            resolved_config=resolved,
+            preset_name=merged_config.get("preset", "medium"),
+            epochs=int(merged_config.get("epochs", 1)),
+            batch_size=int(merged_config.get("batch_size", 2)),
+            global_batch_size=int(merged_config["global_batch_size"]) if "global_batch_size" in merged_config and merged_config["global_batch_size"] is not None else None,
+            context_length=int(merged_config.get("context_length", 2048)),
+            gradient_accumulation_steps=int(merged_config.get("gradient_accumulation_steps", 8)),
+            learning_rate=float(merged_config.get("learning_rate", 5e-5)),
+            dataset_dir=merged_config.get("dataset_dir", "data/v2"),
+            checkpoint_dir=merged_config.get("checkpoint_dir", "checkpoints"),
+            version=merged_config.get("version", "v2"),
+            resume_checkpoint=merged_config.get("resume_checkpoint"),
+            compile_model=bool(merged_config.get("compile", False)),
+            seed=int(merged_config.get("seed", 42)),
+            max_checkpoints_to_keep=int(merged_config.get("max_checkpoints", 2)),
+            resolved_config=merged_config,
             demo=args.demo,
         )
     except FileNotFoundError as err:
+        print(err)
+        return 1
+    except ConfigurationError as err:
         print(err)
         return 1
     return 0

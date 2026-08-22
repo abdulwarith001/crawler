@@ -24,12 +24,16 @@ def seed_worker(worker_id: int) -> None:
     random.seed(worker_seed)
 
 
+from llm.trainer.distributed import get_rank, get_world_size, is_distributed
+from .exact_sharded_sampler import ExactShardedSampler
+
+
 class GPTDataLoader:
     """
     Production-grade GPTDataLoader wrapping PyTorch DataLoader.
     
     Responsibilities:
-    - Combines GPTDataset, GPTSampler, and BatchCollator.
+    - Combines GPTDataset, GPTSampler / ExactShardedSampler, and BatchCollator.
     - Yields Batch container objects (input_ids, labels) on each iteration step.
     - Configures background multi-process worker loading (num_workers, prefetch_factor).
     - Enables pinned memory host-to-device transfers.
@@ -48,6 +52,7 @@ class GPTDataLoader:
         prefetch_factor: Optional[int] = None,
         drop_last: Optional[bool] = None,
         seed: Optional[int] = None,
+        sampler: Optional[Any] = None,
     ) -> None:
         """
         Initialize GPTDataLoader.
@@ -56,6 +61,7 @@ class GPTDataLoader:
             dataset: GPTDataset instance.
             config: Optional TrainingConfig instance.
             ... Override flags ...
+            sampler: Optional explicit PyTorch Sampler instance (e.g. ExactShardedSampler).
         """
         self.dataset = dataset
         self.config = config or TrainingConfig()
@@ -79,12 +85,23 @@ class GPTDataLoader:
             self.persistent_workers = False
             self.prefetch_factor = None
 
-        # 1. Initialize GPTSampler
-        self.sampler = GPTSampler(
-            data_source=self.dataset,
-            shuffle=self.shuffle,
-            seed=self.seed,
-        )
+        # 1. Initialize Sampler
+        if sampler is not None:
+            self.sampler = sampler
+        elif is_distributed():
+            self.sampler = ExactShardedSampler(
+                dataset=self.dataset,
+                world_size=get_world_size(),
+                rank=get_rank(),
+                shuffle=self.shuffle,
+                seed=self.seed,
+            )
+        else:
+            self.sampler = GPTSampler(
+                data_source=self.dataset,
+                shuffle=self.shuffle,
+                seed=self.seed,
+            )
 
         # 2. Initialize BatchCollator
         self.collator = BatchCollator()
@@ -105,9 +122,10 @@ class GPTDataLoader:
 
     def set_epoch(self, epoch: int) -> None:
         """
-        Set training epoch on the underlying GPTSampler for reproducible shuffling.
+        Set training epoch on the underlying sampler for reproducible shuffling.
         """
-        self.sampler.set_epoch(epoch)
+        if hasattr(self.sampler, "set_epoch"):
+            self.sampler.set_epoch(epoch)
 
     def __iter__(self) -> Iterator[Batch]:
         """

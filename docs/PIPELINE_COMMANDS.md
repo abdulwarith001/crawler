@@ -298,44 +298,40 @@ PYTHONPATH=. python3 cli/pretraining/encode_corpus.py \
 
 Trains autoregressive language model on the binary token stream:
 
+### Step 5: GPT Foundation Model Pre-training (Single & Multi-GPU DDP)
+
+Comprehensive Guide: [docs/MULTI_GPU_TRAINING.md](file:///Users/engmare/personal-projects/crawler/docs/MULTI_GPU_TRAINING.md)
+
+#### Option A: Multi-GPU Training (`torchrun` DDP on RunPod / Cloud)
+```bash
+# Auto-detect all available GPUs on the node (2x, 4x, or 8x GPUs):
+torchrun --standalone --nproc_per_node=gpu cli/pretraining/train.py --config config/yaml/train.yaml
+
+# Or explicitly launch on 4 GPUs:
+torchrun --standalone --nproc_per_node=4 cli/pretraining/train.py --config config/yaml/train.yaml
+```
+
+#### Option B: Single-GPU Training (Preserves Existing Path)
 ```bash
 PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/train.yaml
 ```
 
-```bash
-# Local testing on Mac (Tiny preset)
-PYTHONPATH=. python3 train.py --preset tiny --dataset-dir data --checkpoint-dir checkpoints --epochs 3 --batch-size 4 --context-length 512
-
-# GPU / CUDA Training (Small preset ~124M params)
-PYTHONPATH=. python3 train.py --preset small --dataset-dir data --checkpoint-dir checkpoints --epochs 5 --batch-size 16 --context-length 1024 --gradient-accumulation-steps 4 --learning-rate 3e-4
-```
-
 > [!TIP]
-> **Persistent Cloud Training (`tmux` / `nohup`)**:
-> Closing a cloud terminal tab (RunPod) terminates foreground processes. Run training inside `tmux` or `nohup` so it continues uninterrupted:
+> **Persistent Multi-GPU Cloud Training (`tmux` / `nohup`)**:
+> Run inside `tmux` so training continues uninterrupted across SSH disconnects:
 > ```bash
-> # Option 1: tmux (Recommended)
 > tmux new -s train
-> PYTHONPATH=. python3 train.py --preset medium --dataset-dir data/v1 --checkpoint-dir checkpoints --epochs 5 --batch-size 4 --gradient-accumulation-steps 8
+> torchrun --standalone --nproc_per_node=gpu cli/pretraining/train.py --config config/yaml/train.yaml
 > # Detach with Ctrl+B then D. Re-attach later with: tmux attach -t train
->
-> # Option 2: nohup
-> PYTHONPATH=. nohup python3 train.py --preset medium --dataset-dir data/v1 --checkpoint-dir checkpoints --epochs 5 --batch-size 4 --gradient-accumulation-steps 8 > training.log 2>&1 &
-> tail -f training.log
 > ```
 
 > [!IMPORTANT]
-> **Resuming Training from a Checkpoint**:
-> If training stops or is interrupted, resume seamlessly from any saved step checkpoint without losing optimizer or learning rate state:
+> **Step-Level Resuming from a Checkpoint**:
+> If training stops or a spot instance is preempted, resume seamlessly from any saved step checkpoint with exact sample cursor and RNG state restoration:
 > ```bash
-> PYTHONPATH=. python3 train.py \
->     --preset medium \
->     --dataset-dir data/v1 \
->     --checkpoint-dir checkpoints \
->     --epochs 5 \
->     --batch-size 4 \
->     --gradient-accumulation-steps 8 \
->     --resume-checkpoint checkpoints/v1/checkpoint_medium_step_15000.pt
+> torchrun --standalone --nproc_per_node=gpu cli/pretraining/train.py \
+>     --config config/yaml/train.yaml \
+>     --resume checkpoints/v2/checkpoint_medium_step_25000.pt
 > ```
 
 ### Step 6: Automated Model Evaluation & Benchmarking

@@ -30,10 +30,23 @@ from .training_loop import TrainingLoop
 from .validator import validate_trainer_setup
 
 
+from llm.trainer.distributed import (
+    barrier,
+    cleanup_distributed,
+    get_local_rank,
+    get_rank,
+    get_world_size,
+    is_distributed,
+    is_rank_0,
+    unwrap_model,
+)
+import signal
+
+
 class GPTTrainer:
     """
     Master Trainer class orchestrating GPT training, autograd backward passes, gradient accumulation,
-    evaluation loops, checkpointing, and progress logging.
+    evaluation loops, checkpointing, and progress logging with PyTorch DistributedDataParallel (DDP) support.
     """
 
     def __init__(
@@ -51,18 +64,6 @@ class GPTTrainer:
     ) -> None:
         """
         Initialize GPTTrainer.
-        
-        Args:
-            model: PyTorch GPTModel instance.
-            train_dataloader: Training PyTorch DataLoader instance.
-            val_dataloader: Optional validation DataLoader instance.
-            config: Optional TrainerConfig instance.
-            model_config: Optional ModelConfig instance.
-            optimizer: Optional GPTAdamW instance.
-            scheduler: Optional BaseScheduler instance.
-            loss_fn: Optional GPTCrossEntropyLoss instance.
-            preset_name: Optional preset architecture name for manifest naming.
-            dataset_dir: Path to dataset directory containing metadata.json.
         """
         self.config = config or TrainerConfig()
         self.model_config = model_config or (model.model_config if hasattr(model, "model_config") else get_preset("tiny"))
@@ -72,11 +73,14 @@ class GPTTrainer:
         # 1. Set Seed & Target Device
         torch.manual_seed(self.config.seed)
         if self.config.device == "auto":
-            self.device = torch.device(
-                "cuda"
-                if torch.cuda.is_available()
-                else ("mps" if hasattr(torch.backends, "mps") and torch.backends.mps.is_available() else "cpu")
-            )
+            if is_distributed() and torch.cuda.is_available():
+                self.device = torch.device(f"cuda:{get_local_rank()}")
+            else:
+                self.device = torch.device(
+                    "cuda"
+                    if torch.cuda.is_available()
+                    else ("mps" if hasattr(torch.backends, "mps") and torch.backends.mps.is_available() else "cpu")
+                )
         else:
             self.device = torch.device(self.config.device)
 
@@ -91,12 +95,22 @@ class GPTTrainer:
             try:
                 self.model = torch.compile(self.model)
             except Exception as e:
-                print(f"[Trainer Warning] torch.compile not supported on this environment: {e}")
+                if is_rank_0():
+                    print(f"[Trainer Warning] torch.compile not supported on this environment: {e}")
 
-        # 3. Instantiate Loss Function
+        # 3. Wrap in DistributedDataParallel if running in multi-GPU distributed mode
+        if is_distributed():
+            device_ids = [get_local_rank()] if self.device.type == "cuda" else None
+            self.model = torch.nn.parallel.DistributedDataParallel(
+                self.model,
+                device_ids=device_ids,
+                find_unused_parameters=False,
+            )
+
+        # 4. Instantiate Loss Function
         self.loss_fn = (loss_fn or GPTCrossEntropyLoss(self.model_config)).to(self.device)
 
-        # 4. Instantiate Optimizer & Scheduler
+        # 5. Instantiate Optimizer & Scheduler
         self.optimizer = optimizer or GPTAdamW(
             model=self.model,
             learning_rate=self.config.learning_rate,
@@ -116,7 +130,7 @@ class GPTTrainer:
             total_training_steps=max(1, total_steps),
         )
 
-        # 5. Resolve Version & Output Directory: checkpoints/<version>/
+        # 6. Resolve Version & Output Directory: checkpoints/<version>/
         base_output_dir = self.config.output_directory
         if self.config.version:
             self.model_version = self.config.version if (self.config.version.startswith("v") or self.config.version.startswith("V")) else f"v{self.config.version}"
@@ -129,11 +143,12 @@ class GPTTrainer:
         else:
             self.versioned_output_dir = os.path.join(base_output_dir, self.model_version)
 
-        os.makedirs(self.versioned_output_dir, exist_ok=True)
+        if is_rank_0():
+            os.makedirs(self.versioned_output_dir, exist_ok=True)
         inferred_preset = self.preset_name or ManifestGenerator._infer_preset_name(self.model_config)
         self.model_name = ManifestGenerator().generate_model_name(inferred_preset, self.model_version)
 
-        # 6. Instantiate Auxiliary Components
+        # 7. Instantiate Auxiliary Components
         self.training_loop = TrainingLoop(self.config, self.device)
         self.checkpoint_manager = CheckpointManager(
             self.versioned_output_dir,
@@ -142,8 +157,6 @@ class GPTTrainer:
         self.history_manager = TrainingHistoryManager(output_dir="training")
         self.metrics_tracker = MetricsTracker(total_steps=max(1, total_steps))
         self.early_stopping = EarlyStopping(patience=self.config.patience, min_delta=self.config.min_delta)
-
-        # 7. Manifest Generator
         self.manifest_generator = ManifestGenerator(output_dir=self.versioned_output_dir)
 
         # State tracking
@@ -152,18 +165,39 @@ class GPTTrainer:
         self.best_eval_loss = float("inf")
         self._last_train_loss: Optional[float] = None
         self._best_train_loss: Optional[float] = None
+        self._shutdown_requested = False
 
-        # 7. Resume from Checkpoint if requested
+        # Register non-blocking signal handlers for graceful spot/preemption shutdown
+        def _signal_handler(signum, frame):
+            self._shutdown_requested = True
+            if is_rank_0():
+                print(f"\n[Trainer Notice] Signal {signum} received. Safely completing current step, saving checkpoint, and shutting down...")
+
+        try:
+            signal.signal(signal.SIGTERM, _signal_handler)
+            signal.signal(signal.SIGINT, _signal_handler)
+        except Exception:
+            pass
+
+        # 8. Resume from Checkpoint if requested
         if self.config.resume_checkpoint:
             meta = self.checkpoint_manager.load_checkpoint(
                 checkpoint_path=self.config.resume_checkpoint,
                 model=self.model,
                 optimizer=self.optimizer,
                 scheduler=self.scheduler,
+                device=self.device,
             )
             self.global_step = meta["step"]
             self.current_epoch = meta["epoch"]
             self.best_eval_loss = meta["best_loss"]
+
+            # Fast-forward sampler cursor if step-level resume data exists
+            samples_consumed = meta.get("samples_consumed", 0)
+            if samples_consumed > 0 and hasattr(self.train_dataloader, "sampler"):
+                local_cursor = samples_consumed // get_world_size()
+                if hasattr(self.train_dataloader.sampler, "set_cursor"):
+                    self.train_dataloader.sampler.set_cursor(local_cursor)
 
             additional_epochs = self.config.epochs if self.config.epochs <= self.current_epoch else (self.config.epochs - self.current_epoch)
             additional_epochs = max(1, additional_epochs)
@@ -176,7 +210,8 @@ class GPTTrainer:
             self.metrics_tracker.total_steps = max(1, resumed_total_steps)
             self.metrics_tracker.set_start_step(self.global_step)
 
-            print(f"[Trainer] Successfully resumed training from step {self.global_step} (Epoch {self.current_epoch}, target end epoch: {self.config.epochs}, target total steps: {resumed_total_steps:,})")
+            if is_rank_0():
+                print(f"[Trainer] Successfully resumed training from step {self.global_step} (Epoch {self.current_epoch}, target end epoch: {self.config.epochs}, target total steps: {resumed_total_steps:,})")
 
     def print_model_summary(self) -> None:
         """
@@ -249,33 +284,43 @@ class GPTTrainer:
 
     def train(self) -> Dict[str, Any]:
         """
-        Execute full multi-epoch training loop.
+        Execute full multi-epoch training loop with PyTorch DDP coordination.
         
         Returns:
             Dictionary containing final training metrics.
         """
         self.model.train()
-        self.print_model_summary()
-        self._print_epoch_roadmap()
-        TrainerLogger.print_header()
+        if is_rank_0():
+            self.print_model_summary()
+            self._print_epoch_roadmap()
+            TrainerLogger.print_header()
 
         # Record training start time for manifest
         self.manifest_generator.start_training()
 
         total_batches = len(self.train_dataloader)
         seq_len = self.model_config.context_length
-        total_dataset_tokens = total_batches * self.config.effective_batch_size * seq_len
+        world_size = get_world_size()
+        global_batch = getattr(self.config, "global_batch_size", None) or (self.config.batch_size * world_size * self.config.gradient_accumulation_steps)
+        total_dataset_tokens = total_batches * global_batch * seq_len
 
-        # Initialize history run metadata and system info
-        self.history_manager.start_run(
-            config=self.config,
-            model_config=self.model_config,
-            dataset_name=getattr(self.config, "dataset_dir", "data"),
-            dataset_tokens=total_dataset_tokens,
-        )
+        # Initialize history run metadata and system info (Rank 0 only)
+        if is_rank_0():
+            self.history_manager.start_run(
+                config=self.config,
+                model_config=self.model_config,
+                dataset_name=getattr(self.config, "dataset_dir", "data"),
+                dataset_tokens=total_dataset_tokens,
+            )
+
+        samples_consumed = 0
+        microsteps_consumed = 0
 
         for epoch in range(self.current_epoch, self.config.epochs):
             self.current_epoch = epoch
+            barrier()
+            if hasattr(self.train_dataloader, "set_epoch"):
+                self.train_dataloader.set_epoch(epoch)
 
             for batch_idx, batch in enumerate(self.train_dataloader):
                 self.metrics_tracker.reset_step_timer()
@@ -289,6 +334,8 @@ class GPTTrainer:
                     scheduler=self.scheduler,
                     accum_step=batch_idx,
                 )
+                microsteps_consumed += 1
+                samples_consumed += (self.config.batch_size * world_size)
 
                 if did_step:
                     self.global_step += 1
@@ -299,58 +346,63 @@ class GPTTrainer:
                     if self._best_train_loss is None or loss_val < self._best_train_loss:
                         self._best_train_loss = loss_val
 
-                    # 1. Print Log Output
-                    if self.global_step % self.config.log_interval == 0:
+                    # 1. Print Log Output (Rank 0 only)
+                    if is_rank_0() and self.global_step % self.config.log_interval == 0:
                         metrics = self.metrics_tracker.compute_metrics(
                             step=self.global_step,
                             epoch=self.current_epoch,
                             train_loss=loss_val,
                             learning_rate=current_lr,
-                            batch_size=self.config.effective_batch_size,
+                            batch_size=global_batch,
                             seq_len=seq_len,
                             gradient_norm=grad_norm,
                             eval_loss=None if self.best_eval_loss == float("inf") else self.best_eval_loss,
                         )
                         TrainerLogger.log_metrics(metrics)
 
-                    # 2. Run Evaluation Pass & Update History Loggers
+                    # 2. Run Distributed Evaluation Pass
                     if self.val_dataloader is not None and self.global_step % self.config.eval_interval == 0:
+                        barrier()
                         eval_loss, eval_ppl = Evaluator.evaluate(
                             model=self.model,
                             dataloader=self.val_dataloader,
                             loss_fn=self.loss_fn,
                             device=self.device,
                         )
-                        metrics = self.metrics_tracker.compute_metrics(
-                            step=self.global_step,
-                            epoch=self.current_epoch,
-                            train_loss=loss_val,
-                            learning_rate=current_lr,
-                            batch_size=self.config.effective_batch_size,
-                            seq_len=seq_len,
-                            gradient_norm=grad_norm,
-                            eval_loss=eval_loss,
-                        )
-                        TrainerLogger.log_metrics(metrics)
+                        barrier()
 
-                        # Record to training_history.json and latest_run.json
-                        self.history_manager.append_history(metrics)
-                        tag = self._get_preset_tag()
-                        current_ckpt_name = f"checkpoint_{tag}_step_{self.global_step}.pt"
-                        self.history_manager.update_latest(
-                            step=self.global_step,
-                            epoch=self.current_epoch,
-                            train_loss=loss_val,
-                            eval_loss=eval_loss,
-                            best_eval_loss=self.best_eval_loss if self.best_eval_loss != float("inf") else eval_loss,
-                            perplexity=eval_ppl,
-                            checkpoint_path=os.path.join(self.versioned_output_dir, current_ckpt_name),
-                        )
+                        if is_rank_0():
+                            metrics = self.metrics_tracker.compute_metrics(
+                                step=self.global_step,
+                                epoch=self.current_epoch,
+                                train_loss=loss_val,
+                                learning_rate=current_lr,
+                                batch_size=global_batch,
+                                seq_len=seq_len,
+                                gradient_norm=grad_norm,
+                                eval_loss=eval_loss,
+                            )
+                            TrainerLogger.log_metrics(metrics)
+
+                            # Record to training_history.json and latest_run.json
+                            self.history_manager.append_history(metrics)
+                            tag = self._get_preset_tag()
+                            current_ckpt_name = f"checkpoint_{tag}_step_{self.global_step}.pt"
+                            self.history_manager.update_latest(
+                                step=self.global_step,
+                                epoch=self.current_epoch,
+                                train_loss=loss_val,
+                                eval_loss=eval_loss,
+                                best_eval_loss=self.best_eval_loss if self.best_eval_loss != float("inf") else eval_loss,
+                                perplexity=eval_ppl,
+                                checkpoint_path=os.path.join(self.versioned_output_dir, current_ckpt_name),
+                            )
 
                         # Check Early Stopping & Save Best Checkpoint
                         should_stop, is_best = self.early_stopping.step(eval_loss)
                         if is_best:
                             self.best_eval_loss = eval_loss
+                            tag = self._get_preset_tag()
                             self.checkpoint_manager.save_checkpoint(
                                 file_name=f"best_checkpoint_{tag}.pt",
                                 model=self.model,
@@ -362,14 +414,26 @@ class GPTTrainer:
                                 best_loss=self.best_eval_loss,
                                 model_config=self.model_config,
                                 model_version=self.model_version,
+                                samples_consumed=samples_consumed,
+                                microsteps_consumed=microsteps_consumed,
+                                sampler_epoch=self.current_epoch,
+                                world_size=world_size,
+                                global_batch_size=global_batch,
+                                local_batch_size=self.config.batch_size,
+                                gradient_accumulation_steps=self.config.gradient_accumulation_steps,
+                                tokens_per_step=global_batch * seq_len,
+                                context_length=seq_len,
+                                device=self.device,
                             )
                         if should_stop:
-                            print(f"\n[Trainer] Early stopping triggered after {self.config.patience} evaluations without improvement.")
+                            if is_rank_0():
+                                print(f"\n[Trainer] Early stopping triggered after {self.config.patience} evaluations without improvement.")
                             return self._get_final_summary()
 
-                    # 3. Save Periodical Checkpoint
+                    # 3. Save Periodic Checkpoint
                     if self.global_step % self.config.checkpoint_interval == 0:
                         tag = self._get_preset_tag()
+                        barrier()
                         self.checkpoint_manager.save_checkpoint(
                             file_name=f"checkpoint_{tag}_step_{self.global_step}.pt",
                             model=self.model,
@@ -382,14 +446,59 @@ class GPTTrainer:
                             is_periodic=True,
                             model_config=self.model_config,
                             model_version=self.model_version,
+                            samples_consumed=samples_consumed,
+                            microsteps_consumed=microsteps_consumed,
+                            sampler_epoch=self.current_epoch,
+                            world_size=world_size,
+                            global_batch_size=global_batch,
+                            local_batch_size=self.config.batch_size,
+                            gradient_accumulation_steps=self.config.gradient_accumulation_steps,
+                            tokens_per_step=global_batch * seq_len,
+                            context_length=seq_len,
+                            device=self.device,
                         )
+                        barrier()
+
+                    # 4. Handle Safe-Boundary Signal Shutdown (SIGTERM / SIGINT)
+                    if self._shutdown_requested:
+                        tag = self._get_preset_tag()
+                        if is_rank_0():
+                            print(f"\n[Trainer Shutdown] Reached safe optimizer step {self.global_step}. Saving emergency checkpoint...")
+                        barrier()
+                        self.checkpoint_manager.save_checkpoint(
+                            file_name=f"checkpoint_{tag}_emergency_step_{self.global_step}.pt",
+                            model=self.model,
+                            optimizer=self.optimizer,
+                            scheduler=self.scheduler,
+                            config=self.config,
+                            step=self.global_step,
+                            epoch=self.current_epoch,
+                            best_loss=self.best_eval_loss,
+                            model_config=self.model_config,
+                            model_version=self.model_version,
+                            samples_consumed=samples_consumed,
+                            microsteps_consumed=microsteps_consumed,
+                            sampler_epoch=self.current_epoch,
+                            world_size=world_size,
+                            global_batch_size=global_batch,
+                            local_batch_size=self.config.batch_size,
+                            gradient_accumulation_steps=self.config.gradient_accumulation_steps,
+                            tokens_per_step=global_batch * seq_len,
+                            context_length=seq_len,
+                            device=self.device,
+                        )
+                        barrier()
+                        cleanup_distributed()
+                        return self._get_final_summary()
 
                     # Check max_steps cutoff
                     if self.config.max_steps is not None and self.global_step >= self.config.max_steps:
-                        print(f"\n[Trainer] Reached maximum target steps ({self.config.max_steps}). Training complete.")
+                        if is_rank_0():
+                            print(f"\n[Trainer] Reached maximum target steps ({self.config.max_steps}). Training complete.")
                         return self._get_final_summary()
 
-        print("\n[Trainer] Multi-epoch training completed successfully.")
+        if is_rank_0():
+            print("\n[Trainer] Multi-epoch training completed successfully.")
         return self._get_final_summary()
 
     def _get_preset_tag(self) -> str:
@@ -413,6 +522,11 @@ class GPTTrainer:
         """Generate summary report dictionary, save final checkpoint, and generate model manifest."""
         tag = self._get_preset_tag()
         file_name = f"checkpoint_{tag}_final.pt"
+        world_size = get_world_size()
+        global_batch = getattr(self.config, "global_batch_size", None) or (self.config.batch_size * world_size * self.config.gradient_accumulation_steps)
+        seq_len = self.model_config.context_length
+
+        barrier()
         final_path = self.checkpoint_manager.save_checkpoint(
             file_name=file_name,
             model=self.model,
@@ -424,23 +538,35 @@ class GPTTrainer:
             best_loss=self.best_eval_loss,
             model_config=self.model_config,
             model_version=self.model_version,
+            world_size=world_size,
+            global_batch_size=global_batch,
+            local_batch_size=self.config.batch_size,
+            gradient_accumulation_steps=self.config.gradient_accumulation_steps,
+            tokens_per_step=global_batch * seq_len,
+            context_length=seq_len,
+            device=self.device,
         )
-        print(f"[Trainer] Saved final model checkpoint to '{final_path}'")
+        barrier()
+
+        if is_rank_0():
+            print(f"[Trainer] Saved final model checkpoint to '{final_path}'")
 
         best_ckpt_path = os.path.join(self.versioned_output_dir, f"best_checkpoint_{tag}.pt")
-        tokens_processed = self.global_step * self.config.effective_batch_size * self.model_config.context_length
-        archive_path = self.history_manager.finish_run(
-            final_step=self.global_step,
-            final_epoch=self.current_epoch,
-            best_eval_loss=self.best_eval_loss,
-            final_checkpoint=final_path,
-            best_checkpoint=best_ckpt_path if os.path.exists(best_ckpt_path) else final_path,
-            tokens_processed=tokens_processed,
-        )
-        print(f"[HistoryManager] Archived completed run summary to '{archive_path}'")
+        tokens_processed = self.global_step * global_batch * seq_len
+        archive_path = None
+        if is_rank_0():
+            archive_path = self.history_manager.finish_run(
+                final_step=self.global_step,
+                final_epoch=self.current_epoch,
+                best_eval_loss=self.best_eval_loss,
+                final_checkpoint=final_path,
+                best_checkpoint=best_ckpt_path if os.path.exists(best_ckpt_path) else final_path,
+                tokens_processed=tokens_processed,
+            )
+            print(f"[HistoryManager] Archived completed run summary to '{archive_path}'")
 
         # Compute tokens/sec
-        elapsed = max(1.0, (self.manifest_generator.training_start_time or 0.0))
+        elapsed = 1.0
         if self.manifest_generator.training_start_time:
             import time as _time
             elapsed = max(1.0, _time.time() - self.manifest_generator.training_start_time)
@@ -449,25 +575,28 @@ class GPTTrainer:
         # Compute best eval perplexity
         best_eval_ppl = math.exp(self.best_eval_loss) if self.best_eval_loss != float("inf") else None
 
-        # Generate and save model manifest
-        manifest_path = self.manifest_generator.finish_training(
-            model=self.model,
-            model_config=self.model_config,
-            trainer_config=self.config,
-            preset_name=self.preset_name,
-            dataset_dir=self.dataset_dir,
-            best_train_loss=self._best_train_loss,
-            final_train_loss=self._last_train_loss,
-            best_eval_loss=self.best_eval_loss if self.best_eval_loss != float("inf") else None,
-            final_eval_loss=self.best_eval_loss if self.best_eval_loss != float("inf") else None,
-            best_eval_ppl=best_eval_ppl,
-            final_eval_ppl=best_eval_ppl,
-            total_steps=self.global_step,
-            total_tokens_processed=tokens_processed,
-            tokens_per_sec=tokens_per_sec,
-            best_checkpoint_path=best_ckpt_path if os.path.exists(best_ckpt_path) else final_path,
-            final_checkpoint_path=final_path,
-        )
+        manifest_path = None
+        if is_rank_0():
+            manifest_path = self.manifest_generator.finish_training(
+                model=unwrap_model(self.model),
+                model_config=self.model_config,
+                trainer_config=self.config,
+                preset_name=self.preset_name,
+                dataset_dir=self.dataset_dir,
+                best_train_loss=self._best_train_loss,
+                final_train_loss=self._last_train_loss,
+                best_eval_loss=self.best_eval_loss if self.best_eval_loss != float("inf") else None,
+                final_eval_loss=self.best_eval_loss if self.best_eval_loss != float("inf") else None,
+                best_eval_ppl=best_eval_ppl,
+                final_eval_ppl=best_eval_ppl,
+                total_steps=self.global_step,
+                total_tokens_processed=tokens_processed,
+                tokens_per_sec=tokens_per_sec,
+                best_checkpoint_path=best_ckpt_path if os.path.exists(best_ckpt_path) else final_path,
+                final_checkpoint_path=final_path,
+            )
+
+        cleanup_distributed()
 
         return {
             "global_step": self.global_step,
@@ -478,4 +607,5 @@ class GPTTrainer:
             "model_name": self.model_name,
             "model_version": self.model_version,
             "device": str(self.device),
+            "tokens_per_sec": round(tokens_per_sec, 2),
         }

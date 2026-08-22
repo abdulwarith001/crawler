@@ -76,13 +76,24 @@ class Evaluator:
                 logits = model(input_ids, mask=model_mask)
                 loss = loss_fn(logits, targets)
 
-                total_loss += float(loss.item())
+                num_tokens = targets.numel()
+                total_loss += float(loss.item()) * num_tokens
+                total_tokens += num_tokens
                 total_batches += 1
+
+        # Distributed all-reduce for exact global validation loss
+        from llm.trainer.distributed import all_reduce_sum, is_distributed
+        if is_distributed() and total_tokens > 0:
+            loss_tensor = torch.tensor([total_loss, total_tokens, total_batches], dtype=torch.float64, device=device)
+            reduced = all_reduce_sum(loss_tensor)
+            total_loss = float(reduced[0].item())
+            total_tokens = int(reduced[1].item())
+            total_batches = int(reduced[2].item())
+
+        avg_loss = total_loss / max(1, total_tokens) if total_tokens > 0 else float("inf")
+        ppl = math.exp(min(avg_loss, 100.0)) if avg_loss != float("inf") else float("inf")
 
         if was_training:
             model.train()
 
-        avg_loss = total_loss / max(1, total_batches)
-        perplexity = math.exp(min(avg_loss, 20.0))
-
-        return avg_loss, perplexity
+        return round(avg_loss, 4), round(ppl, 2)

@@ -93,29 +93,37 @@ class TrainingLoop:
         """
         input_ids, targets, model_mask = self._extract_batch(batch)
 
-        # 1. Forward Pass under AMP autocast if enabled
-        if self.use_amp:
-            with torch.cuda.amp.autocast(dtype=self.amp_dtype):
+        # 1. Check if we should synchronize gradients on this micro-step
+        is_accumulating = ((accum_step + 1) % self.config.gradient_accumulation_steps != 0)
+        sync_context = model.no_sync() if (is_accumulating and hasattr(model, "no_sync")) else None
+
+        from contextlib import nullcontext
+        ctx = sync_context if sync_context is not None else nullcontext()
+
+        with ctx:
+            # Forward Pass under AMP autocast if enabled
+            if self.use_amp:
+                with torch.cuda.amp.autocast(dtype=self.amp_dtype):
+                    logits = model(input_ids, mask=model_mask)
+                    loss = loss_fn(logits, targets)
+                    loss = loss / self.config.gradient_accumulation_steps
+            else:
                 logits = model(input_ids, mask=model_mask)
                 loss = loss_fn(logits, targets)
                 loss = loss / self.config.gradient_accumulation_steps
-        else:
-            logits = model(input_ids, mask=model_mask)
-            loss = loss_fn(logits, targets)
-            loss = loss / self.config.gradient_accumulation_steps
 
-        # 2. Backward Autograd Pass
-        if self.use_amp and self.config.mixed_precision.lower() == "fp16":
-            self.scaler.scale(loss).backward()
-        else:
-            loss.backward()
+            # Backward Autograd Pass
+            if self.use_amp and self.config.mixed_precision.lower() == "fp16":
+                self.scaler.scale(loss).backward()
+            else:
+                loss.backward()
 
         step_loss = float(loss.item()) * self.config.gradient_accumulation_steps
         grad_norm = 0.0
         did_step = False
 
-        # 3. If final micro-batch of accumulation loop -> Clip, Step, & Zero Grad
-        if (accum_step + 1) % self.config.gradient_accumulation_steps == 0:
+        # 2. If final micro-batch of accumulation loop -> Clip, Step, & Zero Grad
+        if not is_accumulating:
             if self.use_amp and self.config.mixed_precision.lower() == "fp16":
                 self.scaler.unscale_(optimizer.optimizer)
                 grad_norm = optimizer.clip_gradients(max_norm=self.config.gradient_clipping)
