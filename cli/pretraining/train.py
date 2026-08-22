@@ -37,6 +37,7 @@ from llm.dataloader.datamodule import GPTDataModule
 from llm.gpt.model import GPTModel
 from llm.trainer.config import TrainerConfig
 from llm.trainer.distributed import (
+    cleanup_distributed,
     get_local_rank,
     get_rank,
     get_world_size,
