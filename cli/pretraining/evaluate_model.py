@@ -31,22 +31,22 @@ def main(args_list: Optional[List[str]] = None) -> int:
         "--tokenizer",
         "-t",
         type=str,
-        default="models/v1/tokenizer",
-        help="Path to trained tokenizer directory (default: models/v1/tokenizer)",
+        default="models/v2/tokenizer" if os.path.exists("models/v2/tokenizer") else "models/v1/tokenizer",
+        help="Path to trained tokenizer directory (default: models/v2/tokenizer)",
     )
     parser.add_argument(
         "--prompts",
         "-p",
         type=str,
-        default="evaluation-config/prompts.json",
-        help="Path to evaluation prompts JSON file (default: evaluation-config/prompts.json)",
+        default="evaluation-config/v2_benchmarks.json" if os.path.exists("evaluation-config/v2_benchmarks.json") else "evaluation-config/prompts.json",
+        help="Path to evaluation prompts JSON file (default: evaluation-config/v2_benchmarks.json)",
     )
     parser.add_argument(
         "--output",
         "-o",
         type=str,
-        default="evaluations/v1",
-        help="Base output evaluations directory (default: evaluations/v1)",
+        default="evaluations/v2",
+        help="Base output evaluations directory (default: evaluations/v2)",
     )
     parser.add_argument(
         "--max-new-tokens",

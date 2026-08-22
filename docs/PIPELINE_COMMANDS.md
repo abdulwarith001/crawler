@@ -281,10 +281,12 @@ PYTHONPATH=. python3 cli/pretraining/train_tokenizer.py --config config/yaml/tok
 Converts assembled final dataset text files (`output/final/train.txt`, `validation.txt`, `test.txt`) into zero-copy binary token streams (`train.bin`, `validation.bin`, `test.bin`):
 
 ```bash
+# High-speed multi-worker encoding (1M+ tokens/sec on multi-core CPUs):
 PYTHONPATH=. python3 cli/pretraining/encode_corpus.py \
     --corpus output/final \
     --tokenizer models/v2/tokenizer \
     --output data/v2 \
+    --num-workers 8 \
     --stats
 ```
 
@@ -336,20 +338,53 @@ PYTHONPATH=. python3 train.py --preset small --dataset-dir data --checkpoint-dir
 >     --resume-checkpoint checkpoints/v1/checkpoint_medium_step_15000.pt
 > ```
 
-**Output:** `checkpoints/v1/best_checkpoint_small.pt`, `checkpoints/v1/checkpoint_medium_step_15000.pt`, `checkpoints/v1/model_manifest.json`
+### Step 6: Automated Model Evaluation & Benchmarking
 
-### Step 4: Post-Training Test Set Benchmark Evaluation
-
-Evaluates trained checkpoint on `data/test.bin` and updates `checkpoints/v1/model_manifest.json`:
+Detailed reference: [docs/EVALUATION_GUIDE.md](file:///Users/engmare/personal-projects/crawler/docs/EVALUATION_GUIDE.md)
 
 ```bash
-PYTHONPATH=. python3 evaluate.py \
-    --checkpoint checkpoints/v1/best_checkpoint_small.pt \
-    --tokenizer models/tokenizer \
-    --split test
+# 1. Fast Validation Perplexity & Loss Evaluation
+PYTHONPATH=. python3 cli/pretraining/evaluate_loss.py \
+    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
+    --dataset data/v2/validation.bin \
+    --context-length 2048
+
+# 2. Run Comprehensive 9-Domain Benchmark Suite (Coding, CP, Docs, CS, Debugging)
+PYTHONPATH=. python3 cli/pretraining/evaluate_model.py \
+    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
+    --tokenizer models/v2/tokenizer \
+    --prompts evaluation-config/v2_benchmarks.json \
+    --output evaluations/v2 \
+    --temperature 0.7
+
+# 3. Compare Multiple Checkpoints Side-by-Side
+PYTHONPATH=. python3 cli/pretraining/compare_evaluations.py \
+    evaluations/v2/step_5000 \
+    evaluations/v2/step_10000 \
+    evaluations/v2/step_20000
 ```
 
-**Output:** Loss, Perplexity, `output/test_evaluation_report.json`, and updated `checkpoints/v1/model_manifest.json`
+**Output:** Self-contained step directory `evaluations/v2/step_*/` containing `metadata.json`, `statistics.json`, `result.json`, and prompt diagnostics.
+
+---
+
+### Step 7: Text Generation & Interactive REPL
+
+Runs interactive terminal chat REPL or single prompt inference:
+
+```bash
+# Interactive REPL mode
+PYTHONPATH=. python3 cli/pretraining/generate.py \
+    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
+    --tokenizer models/v2/tokenizer
+
+# Single prompt execution
+PYTHONPATH=. python3 cli/pretraining/generate.py \
+    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
+    --tokenizer models/v2/tokenizer \
+    --prompt "Write a TypeScript function to stream JSONL:" \
+    --max-new-tokens 150
+```
 
 ### Step 5: Inspect Model Architecture & Manifest
 

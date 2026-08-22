@@ -1,0 +1,116 @@
+{
+  "version": "2.0",
+  "description": "Comprehensive multi-domain benchmark suite tailored to v2 3.17B balanced training corpus (9 sources: GitHub multi-language, Common Crawl, Stack Overflow, Wikipedia, DevDocs, Books, Reddit, Competitive Programming, Documentation)",
+  "prompts": [
+    {
+      "id": "py_001",
+      "category": "python_code",
+      "prompt": "def quick_sort(arr: list[int]) -> list[int]:\n    \"\"\"Sort an array of integers using QuickSort.\"\"\"\n"
+    },
+    {
+      "id": "py_002",
+      "category": "python_code",
+      "prompt": "import asyncio\nimport aiohttp\n\nasync def fetch_urls(urls: list[str]) -> list[dict]:\n    \"\"\"Asynchronously fetch JSON payloads from a list of URLs.\"\"\"\n"
+    },
+    {
+      "id": "py_003",
+      "category": "python_code",
+      "prompt": "class LRUCache:\n    \"\"\"Least Recently Used (LRU) Cache implementation using Doubly Linked List and Hash Map.\"\"\"\n    def __init__(self, capacity: int):\n"
+    },
+    {
+      "id": "ts_001",
+      "category": "typescript_code",
+      "prompt": "interface User {\n  id: string;\n  email: string;\n  role: 'admin' | 'user';\n}\n\nexport async function validateAndSaveUser(user: User): Promise<boolean> {\n"
+    },
+    {
+      "id": "ts_002",
+      "category": "typescript_code",
+      "prompt": "export class EventEmitter<T extends Record<string, any[]>> {\n  private listeners: Map<keyof T, Function[]> = new Map();\n\n  on<K extends keyof T>(event: K, listener: (...args: T[K]) => void): void {\n"
+    },
+    {
+      "id": "rust_001",
+      "category": "rust_code",
+      "prompt": "use std::sync::{Arc, Mutex};\nuse std::thread;\n\npub fn run_parallel_workers(tasks: Vec<i32>) -> Vec<i32> {\n"
+    },
+    {
+      "id": "rust_002",
+      "category": "rust_code",
+      "prompt": "pub struct BinaryTree<T: Ord> {\n    value: T,\n    left: Option<Box<BinaryTree<T>>>,\n    right: Option<Box<BinaryTree<T>>>,\n}\n\nimpl<T: Ord> BinaryTree<T> {\n    pub fn insert(&mut self, new_val: T) {\n"
+    },
+    {
+      "id": "go_001",
+      "category": "go_code",
+      "prompt": "package main\n\nimport (\n\t\"context\"\n\t\"net/http\"\n\t\"time\"\n)\n\nfunc WorkerPool(jobs <-chan int, results chan<- int, numWorkers int) {\n"
+    },
+    {
+      "id": "cpp_001",
+      "category": "cpp_code",
+      "prompt": "#include <iostream>\n#include <vector>\n#include <memory>\n\ntemplate <typename T>\nclass ThreadSafeQueue {\nprivate:\n    std::vector<T> buffer;\npublic:\n    void push(T item) {\n"
+    },
+    {
+      "id": "java_001",
+      "category": "java_code",
+      "prompt": "public class ConcurrentLRUCache<K, V> {\n    private final int capacity;\n    private final java.util.concurrent.ConcurrentHashMap<K, V> map;\n\n    public ConcurrentLRUCache(int capacity) {\n"
+    },
+    {
+      "id": "sql_001",
+      "category": "sql_code",
+      "prompt": "-- Write a SQL query to find the top 3 highest-earning employees in each department\nWITH RankedSalaries AS (\n"
+    },
+    {
+      "id": "cp_001",
+      "category": "competitive_programming",
+      "prompt": "/*\nProblem: Find the length of the longest substring without repeating characters.\nConstraints: 1 <= s.length <= 10^5\nTime Complexity: O(n)\n*/\nfunction lengthOfLongestSubstring(s: string): number {\n"
+    },
+    {
+      "id": "cp_002",
+      "category": "competitive_programming",
+      "prompt": "# Problem: 0/1 Knapsack Dynamic Programming\n# Given weights and values of n items, find maximum value that fits in capacity W\ndef knapsack_01(weights: list[int], values: list[int], W: int) -> int:\n"
+    },
+    {
+      "id": "so_001",
+      "category": "stackoverflow_debugging",
+      "prompt": "Q: How do I resolve 'RuntimeError: CUDA out of memory. Tried to allocate 2.00 GiB' during PyTorch model training?\nA: To resolve CUDA out of memory errors, you can apply several memory optimization techniques:\n1."
+    },
+    {
+      "id": "so_002",
+      "category": "stackoverflow_debugging",
+      "prompt": "Q: Why is my React useEffect hook causing an infinite re-render loop?\nA: An infinite loop in useEffect typically occurs when:"
+    },
+    {
+      "id": "so_003",
+      "category": "stackoverflow_debugging",
+      "prompt": "Q: What is the cause of 'fatal error: concurrent map read and map write' in Go, and how do I fix it?\nA: In Go, native maps are not thread-safe. To fix concurrent map access:"
+    },
+    {
+      "id": "devdocs_001",
+      "category": "api_documentation",
+      "prompt": "### API Endpoint: POST /v1/chat/completions\nCreates a model response for the given chat conversation.\n\n#### Request Headers:\n- `Content-Type`: `application/json`\n- `Authorization`: `Bearer <API_KEY>`\n\n#### Request Body Schema:\n"
+    },
+    {
+      "id": "devdocs_002",
+      "category": "api_documentation",
+      "prompt": "### Kubernetes Pod Lifecycle & Probes\nKubernetes provides three types of container probes to monitor health:\n1. **Liveness Probe**:"
+    },
+    {
+      "id": "book_001",
+      "category": "cs_theory_and_books",
+      "prompt": "In distributed systems, the CAP theorem states that a distributed data store can simultaneously provide at most two out of the following three guarantees:\n1."
+    },
+    {
+      "id": "book_002",
+      "category": "cs_theory_and_books",
+      "prompt": "B-Trees and B+ Trees are self-balancing search tree data structures widely used in database indexing because"
+    },
+    {
+      "id": "reddit_001",
+      "category": "technical_discussions",
+      "prompt": "Discussion: Why are many high-scale engineering teams moving from Microservices back to Modular Monoliths?\nKey trade-offs and architectural considerations:\n"
+    },
+    {
+      "id": "cc_001",
+      "category": "web_technical_knowledge",
+      "prompt": "Building High-Throughput WebSockets Servers in 2026: Architecture Guide\nWhen handling 1,000,000 concurrent WebSocket connections, the primary performance bottlenecks are:"
+    }
+  ]
+}

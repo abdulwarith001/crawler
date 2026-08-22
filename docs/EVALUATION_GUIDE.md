@@ -1,44 +1,57 @@
-# Automated GPT Model Evaluation & Benchmarking Guide
+# 📊 Automated GPT Model Evaluation & Benchmarking Guide (v2)
 
-This guide documents the automated evaluation harness, prompt benchmarking suite, diagnostic token logging, and side-by-side checkpoint comparison tools for our custom GPT model.
+This guide documents the automated evaluation harness, 9-domain prompt benchmarking suite, validation perplexity engine, diagnostic token logging, and side-by-side checkpoint comparison tools for the v2 336M GPT model.
 
 ---
 
 ## 🛠️ Quick Commands
 
-### 1. Run Checkpoint Evaluation
+### 1. Fast Validation Perplexity & Loss Evaluation
+Measures exact Cross-Entropy loss and Perplexity on the unseen validation or test split (`data/v2/validation.bin`):
 ```bash
-PYTHONPATH=. python3 evaluate_model.py \
-    --checkpoint checkpoints/v1/checkpoint_medium_step_11000.pt \
-    --tokenizer models/v1/tokenizer \
-    --prompts evaluation-config/prompts.json \
-    --output evaluations/v1 \
-    --max-new-tokens 100 \
+PYTHONPATH=. python3 cli/pretraining/evaluate_loss.py \
+    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
+    --dataset data/v2/validation.bin \
+    --context-length 2048 \
+    --batch-size 4
+```
+
+---
+
+### 2. Run Comprehensive 9-Domain Benchmark Suite
+Evaluates generation quality across all 9 data domains (Python, TypeScript, Rust, Go, C++, Java, SQL, Competitive Programming, Stack Overflow, DevDocs, Books, Reddit):
+```bash
+PYTHONPATH=. python3 cli/pretraining/evaluate_model.py \
+    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
+    --tokenizer models/v2/tokenizer \
+    --prompts evaluation-config/v2_benchmarks.json \
+    --output evaluations/v2 \
+    --max-new-tokens 150 \
     --temperature 0.7 \
     --top-k 50 \
     --top-p 0.9 \
     --repetition-penalty 1.2
 ```
 
-### 2. Run Deterministic Greedy Evaluation (`temperature=0`)
+---
+
+### 3. Run Deterministic Greedy Evaluation (`temperature=0`)
 ```bash
-PYTHONPATH=. python3 evaluate_model.py \
-    --checkpoint checkpoints/v1/checkpoint_medium_step_11000.pt \
-    --tokenizer models/v1/tokenizer \
+PYTHONPATH=. python3 cli/pretraining/evaluate_model.py \
+    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
+    --tokenizer models/v2/tokenizer \
+    --prompts evaluation-config/v2_benchmarks.json \
     --temperature 0
 ```
 
-### 3. Compare Multiple Checkpoints Side-by-Side
-```bash
-PYTHONPATH=. python3 compare_evaluations.py \
-    evaluations/v1/step_4000 \
-    evaluations/v1/step_7000 \
-    evaluations/v1/step_11000
-```
+---
 
-### 4. Run Evaluation Harness Unit Tests
+### 4. Compare Multiple Checkpoints Side-by-Side
 ```bash
-PYTHONPATH=. .venv/bin/pytest tests/test_evaluation_system.py -v
+PYTHONPATH=. python3 cli/pretraining/compare_evaluations.py \
+    evaluations/v2/step_5000 \
+    evaluations/v2/step_10000 \
+    evaluations/v2/step_20000
 ```
 
 ---
@@ -49,19 +62,20 @@ Each checkpoint evaluation is saved under a self-contained, step-isolated direct
 
 ```
 evaluations/
-└── v1/
+└── v2/
     ├── manifest.json                     # Registry of all completed evaluation runs
-    ├── step_4000/
-    │   ├── metadata.json                 # Model, checkpoint, tokenizer, & software metadata
+    ├── step_5000/
+    │   ├── metadata.json                 # Model, checkpoint, tokenizer, & hardware metadata
     │   ├── statistics.json               # Overall & per-category aggregate metrics
     │   ├── prompts.json                  # Copy of prompt suite evaluated
     │   └── prompts/
-    │       ├── completion_001/
+    │       ├── py_001/
     │       │   ├── result.json           # Compact prompt result & decoding info
     │       │   └── tokens.json           # Detailed token diagnostics & top 10 candidates
-    │       ├── technical_001/
+    │       ├── ts_001/
+    │       ├── rust_001/
     │       └── ...
-    └── step_11000/
+    └── step_15000/
         ├── metadata.json
         ├── statistics.json
         ├── prompts.json
@@ -71,97 +85,19 @@ evaluations/
 
 ---
 
-## 📄 Artifact Schemas
+## 🔬 Benchmark Categories Covered (`evaluation-config/v2_benchmarks.json`)
 
-### 1. `metadata.json`
-Captures model architecture, checkpoint metadata, tokenizer details, evaluation parameters, and system environment:
-- **checkpoint**: Path, step, step source, file size bytes, SHA-256, best loss, train loss, val loss, epoch, learning rate.
-- **model**: Preset, vocab size, context length, parameter count, embedding dim, layers, heads, MLP dim.
-- **tokenizer**: Path, vocab size, metadata, SHA-256.
-- **evaluation**: Prompt count, max new tokens, temperature, top-k, top-p, repetition penalty, seed, device, started/completed timestamps, duration.
-- **software**: Python version, PyTorch version, OS platform.
-
-### 2. `statistics.json`
-Aggregate evaluation metrics across all evaluated prompts:
-- **prompt_tokens**: Total, average, min, max.
-- **generated_tokens**: Total, average, min, max.
-- **generation**: Total seconds, average seconds, tokens per second.
-- **termination**: EOS count, max tokens count, empty generation count.
-- **token_statistics**: Unique generated token count, repeated token count, repetition rate.
-- **decode**: Roundtrip success count, roundtrip failure count.
-- **categories**: Per-category breakdown of prompt count, avg tokens, speed, repetition rate, and EOS count.
-
-### 3. `prompts/<prompt_id>/result.json`
-Compact human-readable prompt result:
-- **generation**: Full text, generated text only, finish reason (`eos` or `max_tokens`), token count, elapsed seconds, tokens/second.
-- **tokenization**: Prompt token count, generated token count, total tokens, prompt token IDs, generated token IDs.
-- **decode**: Roundtrip decoding success boolean, original prompt, decoded prompt.
-
-### 4. `prompts/<prompt_id>/tokens.json`
-Detailed token-level diagnostics for debugging tokenizer and probability distribution:
-- **prompt_tokens**: Position, token ID, safe token string representation.
-- **generated_tokens**: Position, token ID, safe token string, probability, log probability, rank in vocabulary, and `top_candidates` array (top 10 token IDs, strings, and probabilities).
-
-### 5. `manifest.json`
-Unified registry at `evaluations/v1/manifest.json` automatically updated after successful evaluations:
-```json
-{
-  "version": "1.0",
-  "evaluations": [
-    {
-      "step": 4000,
-      "path": "step_4000",
-      "created_at": "2026-08-10T12:00:55.482537+00:00",
-      "prompt_count": 9,
-      "validation_loss": 2.14
-    },
-    {
-      "step": 11000,
-      "path": "step_11000",
-      "created_at": "2026-08-10T12:01:09.706123+00:00",
-      "prompt_count": 9,
-      "validation_loss": 1.92
-    }
-  ]
-}
-```
-
----
-
-## ⚙️ CLI Flags Reference (`evaluate_model.py`)
-
-| Flag | Type | Default | Description |
-|:---|:---|:---|:---|
-| `--checkpoint`, `-c` | `str` | *Required* | Path to PyTorch model checkpoint (`.pt`). |
-| `--tokenizer`, `-t` | `str` | `models/v1/tokenizer` | Path to trained tokenizer directory. |
-| `--prompts`, `-p` | `str` | `evaluation-config/prompts.json` | Path to evaluation prompt benchmark JSON file. |
-| `--output`, `-o` | `str` | `evaluations/v1` | Base output directory for step evaluations. |
-| `--max-new-tokens`, `-n`| `int` | `100` | Maximum new tokens to generate per prompt. |
-| `--temperature` | `float` | `0.7` | Sampling temperature (`0.0` = deterministic greedy). |
-| `--top-k` | `int` | `50` | Top-K sampling cutoff. |
-| `--top-p` | `float` | `0.9` | Top-P nucleus sampling cutoff. |
-| `--repetition-penalty` | `float` | `1.2` | Repetition penalty scale factor. |
-| `--top-candidates` | `int` | `10` | Top N candidate tokens recorded per generated position. |
-| `--limit` | `int` | `None` | Evaluate only the first N prompts. |
-| `--category` | `str` | `None` | Filter evaluation to a specific category (e.g. `completion`, `code`). |
-| `--prompt-id` | `str` | `None` | Evaluate a single prompt ID (e.g. `completion_001`). |
-| `--overwrite` | `flag` | `False` | Overwrite existing step directory if present. |
-| `--seed` | `int` | `None` | Random seed for reproducible sampling runs. |
-
----
-
-## 📊 Side-by-Side Checkpoint Comparison (`compare_evaluations.py`)
-
-Run `compare_evaluations.py` to compare performance metrics and generated prompt outputs side-by-side:
-
-```bash
-PYTHONPATH=. python3 compare_evaluations.py \
-    evaluations/v1/step_4000 \
-    evaluations/v1/step_7000 \
-    evaluations/v1/step_11000
-```
-
-### Comparison Output Features:
-1. **Summary Metrics Table**: Compares validation loss, epoch, prompt count, avg generated tokens, generation speed, repetition rate, EOS count, and roundtrip failures across steps.
-2. **Per-Category Speed & Repetition**: Compares generation speed and repetition rates per prompt category.
-3. **Side-by-Side Text Output**: Displays the text generated for identical prompts across all compared steps.
+| Category | Description | Target Capabilities |
+| :--- | :--- | :--- |
+| `python_code` | Python algorithms, async I/O, data structures | Type hints, docstrings, clean syntax |
+| `typescript_code` | TypeScript interfaces, event emitters, backend services | Generic types, promises, strict typing |
+| `rust_code` | Rust concurrency, threads, binary trees | Borrow checker syntax, `Arc<Mutex<T>>` |
+| `go_code` | Go goroutines, channels, HTTP handlers | Idiomatic concurrency, error handling |
+| `cpp_code` | C++ templates, thread-safe queues | Modern C++ pointers & memory |
+| `java_code` | Java concurrent collections, LRU caches | Standard OOP & multithreading |
+| `sql_code` | SQL Window functions, CTEs | Relational querying & aggregation |
+| `competitive_programming` | Algorithmic problems (DP, substrings, constraints) | Algorithmic logic & complexity |
+| `stackoverflow_debugging` | Error diagnostics (CUDA OOM, React loops, Go race conditions) | Real-world problem solving |
+| `api_documentation` | REST API schemas, Kubernetes probes | Structured specification completion |
+| `cs_theory_and_books` | CAP theorem, B+ trees, system design | Deep technical explanations |
+| `technical_discussions` | Microservices vs Monoliths, WebSockets | Engineering trade-off analysis |

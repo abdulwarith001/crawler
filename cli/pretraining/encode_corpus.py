@@ -67,6 +67,200 @@ def validate_inputs(tokenizer_path: str, output_dir: str) -> None:
         raise InvalidOutputDirectoryError(f"Cannot create or write to output directory '{output_dir}': {e}")
 
 
+import multiprocessing as mp
+import shutil
+
+
+def get_file_chunk_boundaries(file_path: str, num_chunks: int) -> List[Tuple[int, int]]:
+    """
+    Compute byte-aligned chunk boundaries along newline characters.
+    """
+    file_size = os.path.getsize(file_path)
+    if num_chunks <= 1 or file_size < 10 * 1024 * 1024:
+        return [(0, file_size)]
+
+    chunk_size = file_size // num_chunks
+    boundaries = []
+    start_byte = 0
+
+    with open(file_path, "rb") as f:
+        for i in range(num_chunks - 1):
+            target_offset = start_byte + chunk_size
+            if target_offset >= file_size:
+                break
+            f.seek(target_offset)
+            # Advance to the end of the current line
+            f.readline()
+            end_byte = f.tell()
+            if end_byte > start_byte:
+                boundaries.append((start_byte, end_byte))
+                start_byte = end_byte
+
+        if start_byte < file_size:
+            boundaries.append((start_byte, file_size))
+
+    return boundaries
+
+
+def _chunk_worker_entry(
+    file_path: str,
+    start_byte: int,
+    end_byte: int,
+    output_part_path: str,
+    tokenizer_path: str,
+    buffer_size: int,
+    worker_id: int,
+    verbose: bool,
+    split_name: str,
+) -> Tuple[int, int, int]:
+    """
+    Worker process encoding a specific byte slice of the corpus file with detailed progress tracking.
+    """
+    tokenizer = Tokenizer.load(tokenizer_path)
+    vocab_size = len(tokenizer.vocab)
+    doc_encoder = DocumentEncoder(tokenizer, append_eos=True)
+
+    serializer = BinarySerializer(
+        file_path=output_part_path,
+        vocab_size=vocab_size,
+        buffer_size=buffer_size,
+    )
+
+    doc_count = 0
+    token_count = 0
+    start_time = time.time()
+    current_doc_lines = []
+    chunk_total_bytes = max(1, end_byte - start_byte)
+
+    with open(file_path, "rb") as f:
+        f.seek(start_byte)
+        with serializer:
+            while f.tell() < end_byte:
+                line_bytes = f.readline()
+                if not line_bytes:
+                    break
+                line = line_bytes.decode("utf-8", errors="replace")
+
+                if "<|endofdoc|>" in line or (file_path.endswith(".jsonl") and line.strip()):
+                    if file_path.endswith(".jsonl"):
+                        try:
+                            doc = json.loads(line)
+                            tokens = doc_encoder.encode_document(doc)
+                        except Exception:
+                            tokens = doc_encoder.encode_document(line)
+                    else:
+                        current_doc_lines.append(line.replace("<|endofdoc|>", ""))
+                        full_text = "".join(current_doc_lines)
+                        tokens = doc_encoder.encode_document(full_text)
+                        current_doc_lines = []
+
+                    if tokens:
+                        serializer.write_tokens(tokens)
+                        token_count += len(tokens)
+                    doc_count += 1
+                else:
+                    current_doc_lines.append(line)
+
+                if verbose and doc_count > 0 and doc_count % 10000 == 0:
+                    current_pos = min(f.tell(), end_byte)
+                    bytes_done = current_pos - start_byte
+                    pct = (bytes_done / chunk_total_bytes) * 100
+                    elapsed = max(0.001, time.time() - start_time)
+                    tok_s = round(token_count / elapsed)
+                    bytes_per_sec = bytes_done / elapsed
+                    bytes_remaining = chunk_total_bytes - bytes_done
+                    eta_sec = bytes_remaining / max(0.001, bytes_per_sec)
+                    eta_str = f"{int(eta_sec // 60)}m {int(eta_sec % 60):02d}s"
+
+                    print(
+                        f"  └─ [{split_name.upper()} Worker {worker_id}] {pct:5.1f}% | "
+                        f"{doc_count:,} docs encoded | {token_count:,} tokens ({tok_s:,} tok/s) | "
+                        f"ETA: {eta_str}"
+                    )
+                    sys.stdout.flush()
+
+            # Flush any remaining buffer
+            if current_doc_lines:
+                full_text = "".join(current_doc_lines)
+                tokens = doc_encoder.encode_document(full_text)
+                if tokens:
+                    serializer.write_tokens(tokens)
+                    token_count += len(tokens)
+                doc_count += 1
+
+    return doc_count, token_count, serializer.total_bytes_written
+
+
+def encode_split_parallel(
+    file_path: str,
+    output_bin_path: str,
+    tokenizer_path: str,
+    num_workers: int = 1,
+    buffer_size: int = 1_000_000,
+    verbose: bool = False,
+    split_name: str = "train",
+) -> Tuple[int, int, int]:
+    """
+    High-speed parallel multi-process chunked dataset encoder.
+    """
+    if num_workers <= 1 or not os.path.exists(file_path):
+        tokenizer = Tokenizer.load(tokenizer_path)
+        return encode_single_split_file(
+            file_path=file_path,
+            output_bin_path=output_bin_path,
+            tokenizer=tokenizer,
+            buffer_size=buffer_size,
+            verbose=verbose,
+            split_name=split_name,
+        )
+
+    boundaries = get_file_chunk_boundaries(file_path, num_workers)
+    actual_workers = len(boundaries)
+    file_mb = round(os.path.getsize(file_path) / (1024 * 1024), 1)
+
+    if verbose:
+        print(f"\n[Parallel Stream] Spawning {actual_workers} workers for '{split_name.upper()}' ({file_mb} MB)...")
+
+    part_paths = []
+    worker_args = []
+
+    for idx, (sb, eb) in enumerate(boundaries):
+        part_path = f"{output_bin_path}.part_{idx}"
+        part_paths.append(part_path)
+        worker_args.append((
+            file_path,
+            sb,
+            eb,
+            part_path,
+            tokenizer_path,
+            buffer_size,
+            idx,
+            verbose,
+            split_name,
+        ))
+
+    with mp.Pool(processes=actual_workers) as pool:
+        results = pool.starmap(_chunk_worker_entry, worker_args)
+
+    # Concatenate all binary part files into final .bin
+    total_docs = sum(r[0] for r in results)
+    total_toks = sum(r[1] for r in results)
+    total_bytes = 0
+
+    if verbose:
+        print(f"[Parallel Stream] Merging {actual_workers} binary chunk parts into '{output_bin_path}'...")
+
+    with open(output_bin_path, "wb") as out_f:
+        for part in part_paths:
+            if os.path.exists(part):
+                with open(part, "rb") as in_f:
+                    shutil.copyfileobj(in_f, out_f, length=10 * 1024 * 1024)
+                total_bytes += os.path.getsize(part)
+                os.remove(part)
+
+    return total_docs, total_toks, total_bytes
+
+
 def encode_single_split_file(
     file_path: str,
     output_bin_path: str,
@@ -76,13 +270,25 @@ def encode_single_split_file(
     split_name: str = "train",
 ) -> Tuple[int, int, int]:
     """
-    Directly encode a single text or JSONL file into a binary .bin file.
-    
-    Returns (doc_count, token_count, bytes_written).
+    Directly encode a single text or JSONL file into a binary .bin file with remaining docs and ETA tracking.
     """
     reader = CorpusReader(file_path)
     doc_encoder = DocumentEncoder(tokenizer, append_eos=True)
     vocab_size = len(tokenizer.vocab)
+    file_size_bytes = os.path.getsize(file_path)
+
+    # Try loading exact document count from corpus_manifest.json if available
+    total_docs_expected = None
+    parent_dir = os.path.dirname(file_path)
+    manifest_path = os.path.join(parent_dir, "corpus_manifest.json")
+    if os.path.exists(manifest_path):
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as mf:
+                manifest_data = json.load(mf)
+                split_key = "train" if "train" in split_name else ("validation" if "val" in split_name else "test")
+                total_docs_expected = manifest_data.get("splits", {}).get(split_key, {}).get("documents")
+        except Exception:
+            pass
 
     serializer = BinarySerializer(
         file_path=output_bin_path,
@@ -104,11 +310,25 @@ def encode_single_split_file(
 
             if verbose and doc_count % 10000 == 0:
                 elapsed = max(0.001, time.time() - start_time)
+                tok_s = round(token_count / elapsed)
                 mem = get_peak_memory_mb()
-                print(
-                    f"  └─ [{split_name.upper()}] {doc_count:,} docs | {token_count:,} tokens "
-                    f"({round(token_count/elapsed):,} tok/s) | RAM: {mem} MB"
-                )
+
+                if total_docs_expected and total_docs_expected > 0:
+                    pct = (doc_count / total_docs_expected) * 100
+                    remaining_docs = max(0, total_docs_expected - doc_count)
+                    docs_per_sec = doc_count / elapsed
+                    eta_sec = remaining_docs / max(0.001, docs_per_sec)
+                    eta_str = f"{int(eta_sec // 60)}m {int(eta_sec % 60):02d}s"
+
+                    print(
+                        f"  └─ [{split_name.upper()}] {doc_count:,} / {total_docs_expected:,} docs ({pct:.1f}%) | "
+                        f"Remaining: {remaining_docs:,} docs | {token_count:,} tokens ({tok_s:,} tok/s) | ETA: {eta_str}"
+                    )
+                else:
+                    print(
+                        f"  └─ [{split_name.upper()}] {doc_count:,} docs | {token_count:,} tokens "
+                        f"({tok_s:,} tok/s) | RAM: {mem} MB"
+                    )
                 sys.stdout.flush()
 
     return doc_count, token_count, serializer.total_bytes_written
@@ -173,6 +393,13 @@ def main(args_list: List[str] = None) -> int:
         type=int,
         default=42,
         help="Random seed for deterministic dataset splitting (default: 42)",
+    )
+    parser.add_argument(
+        "--num-workers",
+        "-w",
+        type=int,
+        default=1,
+        help="Number of parallel worker processes for chunked encoding (default: 1, e.g. 8 or 16 for 1M+ tok/s)",
     )
     parser.add_argument(
         "--verbose",
@@ -293,19 +520,31 @@ def main(args_list: List[str] = None) -> int:
         val_bin = os.path.join(args.output, "validation.bin")
         test_bin = os.path.join(args.output, "test.bin")
 
-        if args.verbose:
-            print(f"Encoding pre-split dataset files...")
-
-        tr_docs, tr_toks, tr_bytes = encode_single_split_file(
-            train_file, train_bin, tokenizer, verbose=args.verbose, split_name="train"
+        tr_docs, tr_toks, tr_bytes = encode_split_parallel(
+            file_path=train_file,
+            output_bin_path=train_bin,
+            tokenizer_path=args.tokenizer,
+            num_workers=args.num_workers,
+            verbose=args.verbose,
+            split_name="train",
         )
-        v_docs, v_toks, v_bytes = encode_single_split_file(
-            val_file, val_bin, tokenizer, verbose=args.verbose, split_name="val"
+        v_docs, v_toks, v_bytes = encode_split_parallel(
+            file_path=val_file,
+            output_bin_path=val_bin,
+            tokenizer_path=args.tokenizer,
+            num_workers=max(1, min(4, args.num_workers)),
+            verbose=args.verbose,
+            split_name="val",
         )
         te_docs, te_toks, te_bytes = (0, 0, 0)
         if test_file:
-            te_docs, te_toks, te_bytes = encode_single_split_file(
-                test_file, test_bin, tokenizer, verbose=args.verbose, split_name="test"
+            te_docs, te_toks, te_bytes = encode_split_parallel(
+                file_path=test_file,
+                output_bin_path=test_bin,
+                tokenizer_path=args.tokenizer,
+                num_workers=max(1, min(4, args.num_workers)),
+                verbose=args.verbose,
+                split_name="test",
             )
 
         total_docs = tr_docs + v_docs + te_docs

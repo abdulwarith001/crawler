@@ -39,13 +39,15 @@ class Encoder:
             if spec_str:
                 self.special_tokens_map[spec_str] = token_id
 
+        self.special_regex: Optional[re.Pattern] = None
         if self.special_tokens_map:
             # Sort keys by length descending to match longer special tokens first
             sorted_specials = sorted(self.special_tokens_map.keys(), key=len, reverse=True)
             pattern = "(" + "|".join(re.escape(s) for s in sorted_specials) + ")"
-            self.special_regex: Optional[re.Pattern] = re.compile(pattern)
-        else:
-            self.special_regex = None
+            self.special_regex = re.compile(pattern)
+
+        # Fast memoization cache for frequent pretokens (functions, keywords, common words)
+        self._bpe_cache: Dict[bytes, List[bytes]] = {}
 
     def encode(self, text: str, allowed_special: bool = True) -> List[int]:
         """
@@ -112,7 +114,19 @@ class Encoder:
     def _bpe_encode_pretoken(self, pt_bytes: bytes) -> List[bytes]:
         """
         Iteratively merge adjacent byte tokens according to BPE rank priorities.
+        Uses high-speed dictionary memoization for instant constant-time lookup.
         """
+        if pt_bytes in self._bpe_cache:
+            return self._bpe_cache[pt_bytes]
+
+        # Guard against pathological degenerate strings > 1024 bytes
+        if len(pt_bytes) > 1024:
+            # Chunk large binary / base64 string into 512-byte slices
+            result = []
+            for i in range(0, len(pt_bytes), 512):
+                result.extend(self._bpe_encode_pretoken(pt_bytes[i : i + 512]))
+            return result
+
         symbols: List[bytes] = [bytes([b]) for b in pt_bytes]
 
         while len(symbols) >= 2:
@@ -138,5 +152,9 @@ class Encoder:
                 + [merged_symbol]
                 + symbols[min_index + 2 :]
             )
+
+        # Cache result (bound cache to 300,000 unique entries to keep RAM minimal)
+        if len(self._bpe_cache) < 300_000:
+            self._bpe_cache[pt_bytes] = symbols
 
         return symbols
