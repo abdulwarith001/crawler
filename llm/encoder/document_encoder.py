@@ -36,21 +36,33 @@ class DocumentEncoder:
         # Resolve <eos> token ID from tokenizer vocabulary
         self.eos_token_id: Optional[int] = tokenizer.vocab.get_id(b"<eos>")
 
-    def encode_document(self, document: Document) -> List[int]:
+    def encode_document(self, document: any) -> List[int]:
         """
-        Encode a Document object into a list of token IDs.
+        Encode a Document object, raw string, or dict into a list of token IDs.
         
         Args:
-            document: Document instance containing text string.
+            document: Document instance, dict, or string containing text.
             
         Returns:
             List of integer token IDs (with optional trailing <eos> ID).
         """
-        if not document or not document.text:
+        if not document:
+            return []
+
+        if isinstance(document, str):
+            text = document
+        elif hasattr(document, "text"):
+            text = document.text
+        elif isinstance(document, dict):
+            text = document.get("text", "")
+        else:
+            text = str(document)
+
+        if not text or not text.strip():
             return []
 
         # Encode text via Tokenizer public API
-        token_ids: List[int] = self.tokenizer.encode(document.text, allowed_special=True)
+        token_ids: List[int] = self.tokenizer.encode(text, allowed_special=True)
 
         if not token_ids:
             return []
