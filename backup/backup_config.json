@@ -1,32 +1,32 @@
 {
   "stages": {
     "final": {
-      "enabled": true,
+      "enabled": false,
       "description": "Master final corpus datasets and release manifest",
       "paths": ["output/final"]
     },
     "split": {
-      "enabled": true,
+      "enabled": false,
       "description": "Stratified dataset partitions (train, validation, test per source)",
       "paths": ["output/split"]
     },
     "selected": {
-      "enabled": true,
+      "enabled": false,
       "description": "Balanced and whole-repository selected datasets",
       "paths": ["output/selected"]
     },
     "deduplicated": {
-      "enabled": true,
+      "enabled": false,
       "description": "Clean multi-stage deduplicated datasets and audit logs",
       "paths": ["output/deduplicated"]
     },
     "validated": {
-      "enabled": true,
+      "enabled": false,
       "description": "Schema-validated datasets and quality reports",
       "paths": ["output/validated"]
     },
     "transformed": {
-      "enabled": true,
+      "enabled": false,
       "description": "Transformed pretraining dataset streams",
       "paths": ["output/transformed"]
     },
@@ -51,12 +51,12 @@
       "paths": ["checkpoints"]
     },
     "models": {
-      "enabled": false,
+      "enabled": true,
       "description": "Trained model weights and tokenizer files",
       "paths": ["models"]
     },
     "binary_data": {
-      "enabled": false,
+      "enabled": true,
       "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin)",
       "paths": ["data"]
     },
