@@ -175,9 +175,13 @@ def run_training(
     if os.path.exists(train_file):
         if is_rank_0():
             print(f"[Dataset] Loading memory-mapped pre-tokenized corpus from '{dataset_dir}' (Shared Page Cache)...")
+        num_workers = int(config_dict.get("num_workers", 0))
         dl_config = TrainingConfig(
             batch_size=batch_size,
             context_length=context_length,
+            num_workers=num_workers,
+            pin_memory=True,
+            persistent_workers=False,
             device="auto",
             seed=seed,
         )

@@ -86,6 +86,7 @@ class CheckpointManager:
 
         # Unwrap model from DDP and torch.compile
         raw_model = unwrap_model(model)
+        model_state = {k: v.detach().cpu() for k, v in raw_model.state_dict().items()}
 
         checkpoint = {
             "step": step,
@@ -95,7 +96,7 @@ class CheckpointManager:
             "microsteps_consumed": microsteps_consumed,
             "optimizer_steps": step,
             "best_loss": best_loss,
-            "model_state_dict": raw_model.state_dict(),
+            "model_state_dict": model_state,
             "optimizer_state_dict": optimizer.state_dict() if optimizer is not None else None,
             "scheduler_state_dict": scheduler.state_dict() if scheduler is not None else None,
             "rng_states": multi_rank_rng,
