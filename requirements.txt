@@ -1,12 +1,15 @@
-# Core PyTorch ML & Tensor Dependencies
+# Core PyTorch ML, DDP & Tensor Dependencies
 torch>=2.0.0
 numpy>=1.24.0
+pyyaml>=6.0.0
 
-# HuggingFace Backup & Dataset Sync
+# HuggingFace Backup, Dataset Sync & Evaluation
 huggingface_hub[cli]>=0.20.0
 datasets>=2.16.0
 pyarrow>=14.0.0
+transformers>=4.30.0
 click>=8.0.0
+tqdm>=4.65.0
 
 # Testing & Utilities
 pytest>=7.0.0

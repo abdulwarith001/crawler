@@ -52,7 +52,7 @@ class Evaluator:
                 if hasattr(batch, "input_ids") and (hasattr(batch, "labels") or hasattr(batch, "targets")):
                     input_ids = batch.input_ids.to(device)
                     targets = getattr(batch, "labels", getattr(batch, "targets", None)).to(device)
-                    if hasattr(batch, "attention_mask"):
+                    if getattr(batch, "attention_mask", None) is not None:
                         attn_mask = batch.attention_mask.to(device)
                 elif isinstance(batch, (tuple, list)):
                     input_ids, targets = batch[0].to(device), batch[1].to(device)
@@ -61,7 +61,7 @@ class Evaluator:
                 elif isinstance(batch, dict):
                     input_ids = batch["input_ids"].to(device)
                     targets = batch.get("targets", batch.get("labels", batch["input_ids"])).to(device)
-                    if "attention_mask" in batch:
+                    if batch.get("attention_mask") is not None:
                         attn_mask = batch["attention_mask"].to(device)
                 else:
                     input_ids = batch.to(device)
