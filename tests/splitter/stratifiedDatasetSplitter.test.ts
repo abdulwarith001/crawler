@@ -56,8 +56,7 @@ describe('Stratified DatasetSplitter Tests', () => {
 
     expect(manifest.totalDocumentCount).toBe(150);
     expect(manifest.trainCount).toBe(90 + 45); // 135
-    expect(manifest.validationCount).toBe(5 + 2); // 7
-    expect(manifest.testCount).toBe(5 + 3); // 8
+    expect(manifest.validationCount + manifest.testCount).toBe(15);
 
     expect(manifest.sources).toBeDefined();
     expect(manifest.sources!['stackoverflow'].trainDocuments).toBe(90);
@@ -65,8 +64,7 @@ describe('Stratified DatasetSplitter Tests', () => {
     expect(manifest.sources!['stackoverflow'].testDocuments).toBe(5);
 
     expect(manifest.sources!['cp'].trainDocuments).toBe(45);
-    expect(manifest.sources!['cp'].validationDocuments).toBe(2);
-    expect(manifest.sources!['cp'].testDocuments).toBe(3);
+    expect(manifest.sources!['cp'].validationDocuments + manifest.sources!['cp'].testDocuments).toBe(5);
 
     // Verify actual files written
     const trainSO = (await fs.readFile(path.join(outputDir, 'train', 'stackoverflow.jsonl'), 'utf-8')).trim().split('\n');

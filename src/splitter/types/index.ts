@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AllocationObjectiveSchema } from '../config/splitterConfig.js';
 
 /**
  * Split Ratios Schema
@@ -16,14 +17,33 @@ export type SplitRatios = z.infer<typeof SplitRatiosSchema>;
  */
 export const SplitSourceStatsSchema = z.object({
   source: z.string(),
+  entityType: z.string().optional(),
+  uniqueGroupsCount: z.number().int().nonnegative().optional(),
   candidateDocuments: z.number().int().nonnegative(),
   candidateTokens: z.number().int().nonnegative(),
   trainDocuments: z.number().int().nonnegative(),
   trainTokens: z.number().int().nonnegative(),
+  trainGroups: z.number().int().nonnegative().optional(),
   validationDocuments: z.number().int().nonnegative(),
   validationTokens: z.number().int().nonnegative(),
+  valGroups: z.number().int().nonnegative().optional(),
   testDocuments: z.number().int().nonnegative(),
   testTokens: z.number().int().nonnegative(),
+  testGroups: z.number().int().nonnegative().optional(),
+  achievedRatios: z
+    .object({
+      train: z.number(),
+      validation: z.number(),
+      test: z.number(),
+    })
+    .optional(),
+  ratioDeltas: z
+    .object({
+      train: z.number(),
+      validation: z.number(),
+      test: z.number(),
+    })
+    .optional(),
 });
 
 export type SplitSourceStats = z.infer<typeof SplitSourceStatsSchema>;
@@ -32,12 +52,30 @@ export type SplitSourceStats = z.infer<typeof SplitSourceStatsSchema>;
  * Dataset Splitter Manifest Schema (split_manifest.json)
  */
 export const SplitManifestSchema = z.object({
-  corpusVersion: z.string().default('1.0.0'),
+  corpusVersion: z.string().default('2.0.0'),
   corpusHash: z.string().default(''),
   splitRatios: SplitRatiosSchema,
+  achievedRatios: z
+    .object({
+      train: z.number(),
+      validation: z.number(),
+      test: z.number(),
+    })
+    .optional(),
+  ratioDeltas: z
+    .object({
+      train: z.number(),
+      validation: z.number(),
+      test: z.number(),
+    })
+    .optional(),
+  allocationStrategy: z.string().default('global_weighted_group_allocator'),
+  allocationObjective: AllocationObjectiveSchema.default('normalized_squared_error'),
+  groupingEnabled: z.boolean().default(true),
   randomSeed: z.number(),
   timestamp: z.string(),
   totalDocumentCount: z.number().int().nonnegative(),
+  totalUniqueGroups: z.number().int().nonnegative().optional(),
   trainCount: z.number().int().nonnegative(),
   validationCount: z.number().int().nonnegative(),
   testCount: z.number().int().nonnegative(),
@@ -56,9 +94,18 @@ export type SplitManifest = z.infer<typeof SplitManifestSchema>;
  */
 export const SplitReportSchema = z.object({
   documentsProcessed: z.number().int().nonnegative(),
+  totalTokensProcessed: z.number().int().nonnegative().optional(),
+  totalGroupsProcessed: z.number().int().nonnegative().optional(),
   trainDocuments: z.number().int().nonnegative(),
   validationDocuments: z.number().int().nonnegative(),
   testDocuments: z.number().int().nonnegative(),
+  achievedRatios: z
+    .object({
+      train: z.number(),
+      validation: z.number(),
+      test: z.number(),
+    })
+    .optional(),
   sources: z.record(z.string(), SplitSourceStatsSchema).optional(),
   elapsedTimeMs: z.number().nonnegative(),
   warnings: z.array(z.string()),
