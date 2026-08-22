@@ -158,6 +158,11 @@ def run_training(
         vocab_size = 32768
 
     model_config = get_preset(preset_name, vocab_size=vocab_size, context_length=context_length)
+    
+    cfg_log_interval = int(resolved_config.get("log_interval", 10)) if resolved_config else 10
+    cfg_eval_interval = int(resolved_config.get("eval_interval", 500)) if resolved_config else 500
+    cfg_ckpt_interval = int(resolved_config.get("checkpoint_interval", 1000)) if resolved_config else 1000
+
     trainer_config = TrainerConfig(
         batch_size=batch_size,
         gradient_accumulation_steps=gradient_accumulation_steps,
@@ -169,6 +174,9 @@ def run_training(
         compile_model=compile_model,
         seed=seed,
         max_checkpoints_to_keep=max_checkpoints_to_keep,
+        log_interval=cfg_log_interval,
+        eval_interval=cfg_eval_interval,
+        checkpoint_interval=cfg_ckpt_interval,
     )
 
     model = GPTModel(model_config)
