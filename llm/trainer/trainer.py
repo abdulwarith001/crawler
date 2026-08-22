@@ -466,6 +466,13 @@ class GPTTrainer:
 
                     # 4. Handle Safe-Boundary Signal Shutdown (SIGTERM / SIGINT)
                     if self._shutdown_requested:
+                        # Ignore subsequent signals during atomic checkpoint write
+                        try:
+                            signal.signal(signal.SIGINT, signal.SIG_IGN)
+                            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                        except Exception:
+                            pass
+
                         tag = self._get_preset_tag()
                         if is_rank_0():
                             print(f"\n[Trainer Shutdown] Reached safe optimizer step {self.global_step}. Saving emergency checkpoint...")
