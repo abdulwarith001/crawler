@@ -12,7 +12,7 @@ import pytest
 import torch
 from torch.utils.data import DataLoader
 
-from cli.sft.chat import generate_streaming_reply
+from cli.generate.chat import generate_streaming_reply
 from cli.sft.encode_sft_corpus import encode_sft_jsonl
 from cli.sft.train_sft import sft_collate_fn
 from llm.config.defaults import get_preset

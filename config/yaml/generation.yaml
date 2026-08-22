@@ -1,11 +1,26 @@
-# Default Interactive Text Generation Configuration
-checkpoint: checkpoints/v1_calibrated/checkpoint_medium_step_22000.pt
-tokenizer: models/v1/tokenizer
-preset: medium
-context_length: 1024
-max_new_tokens: 150
-temperature: 0.7
-top_k: 50
-top_p: 0.9
-repetition_penalty: 1.1
-stream: true
+# ==============================================================================
+#  ✨ Autoregressive Text Generation & Sampling Configuration
+# ==============================================================================
+#
+# Usage:
+#   python -m cli.generate.run
+#   python -m cli.generate.run --prompt "def binary_search(arr, target):"
+#   python -m cli.generate.run --config config/yaml/generation.yaml
+# ==============================================================================
+
+# ─── 1. Model & Tokenizer Paths ───────────────────────────────────────────────
+checkpoint: checkpoints/v2/checkpoint_medium_step_15000.pt  # Target PyTorch model checkpoint (.pt)
+tokenizer: models/v2/tokenizer                              # Trained Tokenizer directory
+preset: medium                                              # Model architecture preset
+
+# ─── 2. Generation & Sampling Hyperparameters ─────────────────────────────────
+max_new_tokens: 200          # Maximum number of tokens to generate
+temperature: 0.7             # Sampling temperature (0.0 = greedy/deterministic, 0.7 = creative)
+top_k: 50                    # Top-K candidate vocabulary filter (0 to disable)
+top_p: 0.9                   # Top-P nucleus sampling probability mass
+repetition_penalty: 1.1      # Penalty applied to previously generated tokens (1.0 = none)
+stream: true                 # Stream tokens live to terminal stdout
+
+# ─── 3. Hardware & Seed ───────────────────────────────────────────────────────
+device: auto                 # Execution device: 'auto', 'cuda', 'mps', 'cpu'
+seed: 42                     # Deterministic random seed

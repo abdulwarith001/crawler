@@ -1,18 +1,23 @@
 """
-Interactive CLI Chat REPL for Stage 2 SFT Models with Streaming Generation and Automatic YAML Config Loading.
+Interactive CLI Chat REPL for SFT Models with Streaming Generation and Automatic YAML Config Loading.
 """
 
 import argparse
 import os
 import sys
-from typing import List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import torch
 import torch.nn.functional as F
 
+# Ensure repository root is on sys.path
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
 from llm.config.defaults import get_preset
 from llm.config.yaml_config import load_yaml_config, merge_cli_args
-from llm.gpt.model import GPTModel
+from llm.gpt.model import GPTModel, ModelConfig
 from llm.sft.formatting import SFTFormatter
 from llm.tokenizer.tokenizer import Tokenizer
 
@@ -36,9 +41,12 @@ def generate_streaming_reply(
     print("Assistant: ", end="", flush=True)
     generated_tokens_list = []
 
+    model_config = getattr(model, "model_config", getattr(model, "config", None))
+    ctx_len = getattr(model_config, "context_length", 1024)
+
     with torch.no_grad():
         for _ in range(max_new_tokens):
-            cond_input = input_tensor if input_tensor.size(1) <= model.config.context_length else input_tensor[:, -model.config.context_length:]
+            cond_input = input_tensor if input_tensor.size(1) <= ctx_len else input_tensor[:, -ctx_len:]
             logits = model(cond_input)[:, -1, :]
 
             if repetition_penalty != 1.0:
@@ -94,7 +102,7 @@ def run_chat_repl(
     top_k: int = 50,
     top_p: float = 0.9,
 ) -> None:
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
 
     print(f"[Chat] Loading tokenizer from '{tokenizer_path}'...")
     tokenizer = Tokenizer.load(tokenizer_path)
@@ -152,7 +160,7 @@ def run_chat_repl(
         history.append({"role": "assistant", "content": reply})
 
 
-def main(args_list: List[str] = None) -> int:
+def main(args_list: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="CLI Stage 2 SFT Interactive Chat REPL")
     parser.add_argument("--config", "-cfg", type=str, default="config/yaml/sft.yaml", help="Path to SFT YAML config file")
     parser.add_argument("--checkpoint", "-c", type=str, default=None, help="SFT Model Checkpoint path")

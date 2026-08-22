@@ -413,16 +413,26 @@ PYTHONPATH=. python3 -m cli.eval.run \
 
 **Output:** Immutable run directory `evaluations/base/<model_name>/<checkpoint_tag>/<run_id>/` containing `eval_manifest.json`, `summary.json`, `summary.md`, and per-pillar breakdown JSONs. See [EVALUATION.md](file:///Users/engmare/personal-projects/crawler/docs/pipeline/EVALUATION.md) for full details.
 
-### Step 7: Text Generation & Interactive REPL
+### Step 7: Text Generation & Interactive Chat
 
-Runs interactive terminal chat REPL or single prompt inference:
+Runs interactive terminal REPL, single prompt completion, or SFT multi-turn chat:
 
 ```bash
-# Interactive REPL mode
-PYTHONPATH=. python3 generate.py --checkpoint checkpoints/v1/best_checkpoint_small.pt --tokenizer models/tokenizer
+# 1. Base Model Text Generation (loads config/yaml/generation.yaml automatically)
+PYTHONPATH=. python3 -m cli.generate.run
 
-# Single prompt execution
-PYTHONPATH=. python3 generate.py --checkpoint checkpoints/v1/best_checkpoint_small.pt --tokenizer models/tokenizer --prompt "Write a TypeScript function to stream JSONL:" --max-new-tokens 100
+# 2. Single Prompt Completion
+PYTHONPATH=. python3 -m cli.generate.run \
+    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
+    --tokenizer models/v2/tokenizer \
+    --prompt "def quick_sort(arr):" \
+    --max-new-tokens 150 \
+    --temperature 0.7
+
+# 3. SFT Multi-Turn Chat (Post-SFT)
+PYTHONPATH=. python3 -m cli.generate.chat \
+    --checkpoint checkpoints/v2_sft/best_sft_checkpoint.pt \
+    --tokenizer models/v2/tokenizer
 ```
 
 

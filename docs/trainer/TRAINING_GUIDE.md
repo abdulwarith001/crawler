@@ -208,25 +208,25 @@ PYTHONPATH=. python3 cli/pretraining/train.py \
 
 ---
 
-## Step 4: Text Generation & Interactive REPL (`generate.py`)
+## Step 4: Text Generation & Interactive REPL (`cli.generate.run`)
 
 ### Description
 Loads trained PyTorch model weights from a `.pt` checkpoint and launches interactive streaming text generation with Top-K, Top-P (nucleus), temperature, and repetition penalty controls.
 
 ### Command Syntax & Invocation Examples
 
-#### 1. Interactive Terminal Chat Mode
+#### 1. Interactive Terminal Prompt Mode
 ```bash
-PYTHONPATH=. python3 generate.py \
-    --checkpoint checkpoints/v1/best_checkpoint_small.pt \
-    --tokenizer models/tokenizer
+PYTHONPATH=. python3 -m cli.generate.run \
+    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
+    --tokenizer models/v2/tokenizer
 ```
 
 #### 2. Single Prompt Execution Mode
 ```bash
-PYTHONPATH=. python3 generate.py \
-    --checkpoint checkpoints/v1/best_checkpoint_small.pt \
-    --tokenizer models/tokenizer \
+PYTHONPATH=. python3 -m cli.generate.run \
+    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
+    --tokenizer models/v2/tokenizer \
     --prompt "Write a TypeScript function to parse JSONL streams:" \
     --max-new-tokens 150 \
     --temperature 0.7 \
