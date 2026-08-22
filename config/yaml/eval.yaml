@@ -1,11 +1,55 @@
-# Default Evaluation Benchmarks Configuration
-checkpoint: checkpoints/v1_sft/best_checkpoint_medium.pt
-tokenizer: models/v1/tokenizer
-preset: medium
-output: evaluations/sft_eval.json
-temperature: 0
-max_new_tokens: 150
-seed: 42
-top_k: 50
-top_p: 0.9
-repetition_penalty: 1.1
+# ==============================================================================
+#  🔬 Base Foundation Model Evaluation & Benchmarking Platform Configuration (V2)
+# ==============================================================================
+#
+# Usage:
+#   python -m cli.eval.run --config config/yaml/eval.yaml
+#   python -m cli.eval.run --config config/yaml/eval.yaml --suite language_modeling
+#   python -m cli.eval.run --config config/yaml/eval.yaml --limit 20
+# ==============================================================================
+
+# ─── 1. Model & Tokenizer Paths ───────────────────────────────────────────────
+checkpoint: checkpoints/v2/checkpoint_medium_step_15000.pt  # Target PyTorch model checkpoint (.pt)
+tokenizer: models/v2/tokenizer                              # Trained Tokenizer directory
+eval_data_dir: data/v2_eval                                 # Pre-tokenized binary evaluation datasets directory (.bin)
+output_dir: evaluations/base                                # Root directory for saving immutable evaluation run reports
+
+# ─── 2. Evaluation Scope & Split ──────────────────────────────────────────────
+# Enabled Suites:
+#   - 'all'               : Runs all 19 benchmarks across all 8 pillars
+#   - 'language_modeling' : Evaluates cross-entropy loss and perplexity across all 9 domains
+#   - 'knowledge'         : Multiple-choice log-likelihood benchmarks (MMLU, ARC, HellaSwag, OpenBookQA)
+#   - 'reasoning'         : Mathematical reasoning with exact numeric answer extraction (GSM8K)
+#   - 'code'              : Sandboxed code execution with timeout & memory quotas (HumanEval, MBPP)
+#   - 'context'           : Context length scaling across sequence ladder (128 -> 2048)
+#   - 'contamination'     : 13-gram overlap audit against pretraining corpora
+suite: all
+
+# Target Split:
+#   - 'validation' : Standard development evaluation
+#   - 'test'       : Locked scientific test evaluation asset (Fail-loud protected)
+split: validation
+
+# Limit: Optional integer to cap evaluated batches/examples (Set to null for full benchmark run)
+limit: null
+
+# ─── 3. Hardware & Precision ──────────────────────────────────────────────────
+device: auto        # Hardware target: 'auto', 'cuda', 'mps', 'cpu'
+dtype: bfloat16     # Computation precision: 'bfloat16', 'float32', 'float16'
+batch_size: 4       # Inference batch size for language modeling and evaluation
+seed: 42            # Deterministic random seed
+
+# ─── 4. Subsystem Parameters ──────────────────────────────────────────────────
+# Multiple-Choice Scoring Policy: 'length_normalized' or 'raw_sum'
+mcq_scoring_policy: length_normalized
+
+# Code Sandbox Resource Limits:
+sandbox_timeout_seconds: 3.0    # CPU execution timeout per coding test in seconds
+sandbox_max_memory_mb: 256      # Subprocess virtual memory cap in megabytes
+
+# Reasoning Generation Parameters:
+reasoning_max_new_tokens: 256   # Maximum tokens generated during math reasoning steps
+reasoning_temperature: 0.0      # Greedy deterministic decoding
+
+# Contamination Auditor Shingle Size:
+contamination_ngram_size: 13    # N-gram shingle length for overlap scanning

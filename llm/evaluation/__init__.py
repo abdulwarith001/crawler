@@ -1,24 +1,51 @@
 """
-llm.evaluation package providing model evaluation, benchmarking, and comparison capabilities.
+llm.evaluation package providing lab-grade model evaluation, benchmarking, and diagnostics for base foundation models.
 """
 
-from .evaluator import ModelEvaluator
+from .calibration import CalibrationEvaluator
+from .code_evaluator import CodeEvaluator
+from .contamination_auditor import ContaminationAuditor
+from .context_evaluator import ContextEvaluator
+from .contract import (
+    BenchmarkResult,
+    DomainPerplexityResult,
+    ErrorReconciliation,
+    EvaluationError,
+    MissingTestSetError,
+    ModelMetadata,
+    RunDirectoryManager,
+    TokenizerMetadata,
+)
 from .generation_diagnostics import generate_tokens_with_diagnostics
-from .metadata import collect_evaluation_metadata, extract_checkpoint_step
-from .metrics import compute_aggregate_statistics
-from .serialization import load_prompts_file, save_json_file, update_evaluation_manifest
-from .token_utils import decode_single_token, represent_token_string, verify_decode_roundtrip
+from .lm_harness import LanguageModelingHarness
+from .manifest_builder import ManifestBuilder
+from .mcq_engine import (
+    MCQEngine,
+    MultipleChoiceExample,
+    MultipleChoicePrediction,
+)
+from .reasoning_evaluator import ReasoningEvaluator
+from .report_generator import ReportGenerator
 
 __all__ = [
-    "ModelEvaluator",
+    "CalibrationEvaluator",
+    "CodeEvaluator",
+    "ContaminationAuditor",
+    "ContextEvaluator",
+    "LanguageModelingHarness",
+    "MCQEngine",
+    "MultipleChoiceExample",
+    "MultipleChoicePrediction",
+    "ReasoningEvaluator",
+    "ReportGenerator",
+    "ManifestBuilder",
+    "RunDirectoryManager",
+    "ModelMetadata",
+    "TokenizerMetadata",
+    "BenchmarkResult",
+    "DomainPerplexityResult",
+    "ErrorReconciliation",
+    "EvaluationError",
+    "MissingTestSetError",
     "generate_tokens_with_diagnostics",
-    "collect_evaluation_metadata",
-    "extract_checkpoint_step",
-    "compute_aggregate_statistics",
-    "load_prompts_file",
-    "save_json_file",
-    "update_evaluation_manifest",
-    "decode_single_token",
-    "represent_token_string",
-    "verify_decode_roundtrip",
 ]

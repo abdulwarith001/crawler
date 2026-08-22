@@ -41,6 +41,7 @@ class Evaluator:
         model.eval()
 
         total_loss = 0.0
+        total_tokens = 0
         total_batches = 0
 
         with torch.no_grad():

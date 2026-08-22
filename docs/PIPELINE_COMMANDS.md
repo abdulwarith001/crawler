@@ -399,20 +399,19 @@ PYTHONPATH=. python3 inspect_model.py --checkpoint checkpoints/v1/best_checkpoin
 Runs automated prompt benchmarks, collects token diagnostics, and compares checkpoints side-by-side:
 
 ```bash
-# 1. Run automated evaluation suite over prompts.json
-PYTHONPATH=. python3 evaluate_model.py \
-    --checkpoint checkpoints/v1/checkpoint_medium_step_11000.pt \
-    --tokenizer models/v1/tokenizer \
-    --prompts evaluation-config/prompts.json \
-    --output evaluations/v1
+# 1. Run complete base model evaluation battery (MMLU, GSM8K, HumanEval, ARC, HellaSwag, 9-Domain PPL)
+PYTHONPATH=. python3 -m cli.eval.run --config config/yaml/eval.yaml
 
-# 2. Compare step evaluations side-by-side
-PYTHONPATH=. python3 compare_evaluations.py \
-    evaluations/v1/step_4000 \
-    evaluations/v1/step_11000
+# 2. Or pass options directly via CLI flags
+PYTHONPATH=. python3 -m cli.eval.run \
+    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
+    --tokenizer models/v2/tokenizer \
+    --suite all \
+    --split validation \
+    --dtype bfloat16
 ```
 
-**Output:** Self-contained step directory `evaluations/v1/step_11000/` containing `metadata.json`, `statistics.json`, `result.json`, `tokens.json`, and registry `manifest.json`. See [EVALUATION_GUIDE.md](file:///Users/engmare/personal-projects/crawler/docs/EVALUATION_GUIDE.md) for complete details.
+**Output:** Immutable run directory `evaluations/base/<model_name>/<checkpoint_tag>/<run_id>/` containing `eval_manifest.json`, `summary.json`, `summary.md`, and per-pillar breakdown JSONs. See [EVALUATION.md](file:///Users/engmare/personal-projects/crawler/docs/pipeline/EVALUATION.md) for full details.
 
 ### Step 7: Text Generation & Interactive REPL
 
