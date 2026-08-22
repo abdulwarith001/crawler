@@ -501,7 +501,7 @@ class GPTTrainer:
                         )
                         barrier()
                         cleanup_distributed()
-                        return self._get_final_summary()
+                        return self._get_final_summary(save_final_checkpoint=False)
 
                     # Check max_steps cutoff
                     if self.config.max_steps is not None and self.global_step >= self.config.max_steps:
@@ -530,7 +530,7 @@ class GPTTrainer:
             return "large"
         return f"{nl}L_{d}d"
 
-    def _get_final_summary(self) -> Dict[str, Any]:
+    def _get_final_summary(self, save_final_checkpoint: bool = True) -> Dict[str, Any]:
         """Generate summary report dictionary, save final checkpoint, and generate model manifest."""
         tag = self._get_preset_tag()
         file_name = f"checkpoint_{tag}_final.pt"
@@ -538,30 +538,32 @@ class GPTTrainer:
         global_batch = getattr(self.config, "global_batch_size", None) or (self.config.batch_size * world_size * self.config.gradient_accumulation_steps)
         seq_len = self.model_config.context_length
 
-        barrier()
-        final_path = self.checkpoint_manager.save_checkpoint(
-            file_name=file_name,
-            model=self.model,
-            optimizer=self.optimizer,
-            scheduler=self.scheduler,
-            config=self.config,
-            step=self.global_step,
-            epoch=self.current_epoch,
-            best_loss=self.best_eval_loss,
-            model_config=self.model_config,
-            model_version=self.model_version,
-            world_size=world_size,
-            global_batch_size=global_batch,
-            local_batch_size=self.config.batch_size,
-            gradient_accumulation_steps=self.config.gradient_accumulation_steps,
-            tokens_per_step=global_batch * seq_len,
-            context_length=seq_len,
-            device=self.device,
-        )
-        barrier()
+        final_path = os.path.join(self.versioned_output_dir, file_name)
+        if save_final_checkpoint:
+            barrier()
+            final_path = self.checkpoint_manager.save_checkpoint(
+                file_name=file_name,
+                model=self.model,
+                optimizer=self.optimizer,
+                scheduler=self.scheduler,
+                config=self.config,
+                step=self.global_step,
+                epoch=self.current_epoch,
+                best_loss=self.best_eval_loss,
+                model_config=self.model_config,
+                model_version=self.model_version,
+                world_size=world_size,
+                global_batch_size=global_batch,
+                local_batch_size=self.config.batch_size,
+                gradient_accumulation_steps=self.config.gradient_accumulation_steps,
+                tokens_per_step=global_batch * seq_len,
+                context_length=seq_len,
+                device=self.device,
+            )
+            barrier()
 
-        if is_rank_0():
-            print(f"[Trainer] Saved final model checkpoint to '{final_path}'")
+            if is_rank_0():
+                print(f"[Trainer] Saved final model checkpoint to '{final_path}'")
 
         best_ckpt_path = os.path.join(self.versioned_output_dir, f"best_checkpoint_{tag}.pt")
         tokens_processed = self.global_step * global_batch * seq_len
