@@ -1,5 +1,5 @@
 """
-CLI Tool for Stage 2 Supervised Fine-Tuning (SFT) Execution with Automatic YAML Loading & Validation.
+CLI Tool for Stage 2 Supervised Fine-Tuning (SFT) Execution with Multi-GPU DDP Support.
 """
 
 import argparse
@@ -9,6 +9,7 @@ from typing import List, Optional
 
 import torch
 from torch.utils.data import DataLoader
+from torch.utils.data.distributed import DistributedSampler
 
 from llm.config.defaults import get_preset
 from llm.config.yaml_config import (
@@ -21,10 +22,20 @@ from llm.config.yaml_config import (
 from llm.loss.cross_entropy import GPTCrossEntropyLoss
 from llm.optimizer.adamw import GPTAdamW
 from llm.scheduler.scheduler_factory import SchedulerFactory
-from llm.sft.dataset import SFTDataset
+from llm.sft.train.collate import sft_collate_fn
+from llm.sft.train.dataset import SFTDataset
 from llm.tokenizer.tokenizer import Tokenizer
 from llm.trainer.checkpoint_manager import CheckpointManager
 from llm.trainer.config import TrainerConfig
+from llm.trainer.distributed import (
+    cleanup_distributed,
+    get_local_rank,
+    get_rank,
+    get_world_size,
+    init_distributed,
+    is_distributed,
+    is_rank_0,
+)
 from llm.trainer.logger import TrainerLogger
 from llm.trainer.manifest_generator import ManifestGenerator
 from llm.trainer.metrics import MetricsTracker
@@ -32,29 +43,36 @@ from llm.trainer.trainer import GPTTrainer
 from llm.gpt.model import GPTModel
 
 
-def sft_collate_fn(batch: List[dict]) -> dict:
-    max_len = max(item["input_ids"].shape[0] for item in batch)
-    batch_inp = []
-    batch_lbl = []
-    batch_attn = []
+def print_sft_distributed_banner(
+    world_size: int,
+    rank: int,
+    local_rank: int,
+    batch_size: int,
+    gradient_accumulation_steps: int,
+    context_length: int,
+    device: torch.device,
+) -> None:
+    if not is_rank_0():
+        return
 
-    for item in batch:
-        seq_len = item["input_ids"].shape[0]
-        pad_len = max_len - seq_len
+    global_batch_size = batch_size * world_size * gradient_accumulation_steps
+    tokens_per_step = global_batch_size * context_length
+    device_name = torch.cuda.get_device_name(local_rank) if torch.cuda.is_available() else str(device)
 
-        inp = torch.cat([item["input_ids"], torch.full((pad_len,), 0, dtype=torch.long)])
-        lbl = torch.cat([item["labels"], torch.full((pad_len,), -100, dtype=torch.long)])
-        attn = torch.cat([item["attention_mask"], torch.full((pad_len,), 0, dtype=torch.long)])
-
-        batch_inp.append(inp)
-        batch_lbl.append(lbl)
-        batch_attn.append(attn)
-
-    return {
-        "input_ids": torch.stack(batch_inp),
-        "labels": torch.stack(batch_lbl),
-        "attention_mask": torch.stack(batch_attn),
-    }
+    print()
+    print("=" * 80)
+    print("      🚀 SFT MULTI-GPU DISTRIBUTED DATA PARALLEL (DDP) ENGINE (Nylon V1)")
+    print("=" * 80)
+    print(f"  World Size (Total GPUs)  : {world_size}")
+    print(f"  Primary Device           : {device_name}")
+    print(f"  Per-GPU Micro-Batch Size : {batch_size} sequences")
+    print(f"  Gradient Accumulation    : {gradient_accumulation_steps} steps")
+    print(f"  Effective Global Batch   : {global_batch_size} sequences ({batch_size} x {world_size} x {gradient_accumulation_steps})")
+    print(f"  Context Length           : {context_length}")
+    print(f"  Max Tokens / Step        : {tokens_per_step:,} tokens")
+    print(f"  Communication Backend    : {'NCCL' if torch.cuda.is_available() else 'GLOO'}")
+    print("=" * 80)
+    print()
 
 
 def run_sft_training(
@@ -74,7 +92,21 @@ def run_sft_training(
     seed: int = 42,
     resolved_config: dict = None,
 ) -> None:
-    torch.manual_seed(seed)
+    # 1. Initialize Distributed DDP Process Group if in multi-GPU environment
+    is_dist, rank, local_rank, device = init_distributed()
+
+    if is_dist:
+        print_sft_distributed_banner(
+            world_size=get_world_size(),
+            rank=rank,
+            local_rank=local_rank,
+            batch_size=batch_size,
+            gradient_accumulation_steps=gradient_accumulation_steps,
+            context_length=context_length,
+            device=device,
+        )
+
+    torch.manual_seed(seed + rank)
     if torch.cuda.is_available():
         torch.cuda.seed_all()
 
@@ -83,10 +115,12 @@ def run_sft_training(
     if not os.path.exists(tokenizer_path):
         tokenizer_path = "models/v1_devto/tokenizer"
 
-    print(f"[TrainSFT] Loading tokenizer from '{tokenizer_path}'...")
+    if is_rank_0():
+        print(f"[TrainSFT] Loading tokenizer from '{tokenizer_path}'...")
     tokenizer = Tokenizer.load(tokenizer_path)
 
-    print(f"[TrainSFT] Loading Stage 1 checkpoint from '{checkpoint_path}'...")
+    if is_rank_0():
+        print(f"[TrainSFT] Loading Stage 1 checkpoint from '{checkpoint_path}'...")
     if not os.path.exists(checkpoint_path):
         raise FileNotFoundError(f"Stage 1 Checkpoint not found: '{checkpoint_path}'")
 
@@ -95,32 +129,62 @@ def run_sft_training(
 
     ckpt_manager = CheckpointManager(output_dir=output_dir)
     ckpt_meta = ckpt_manager.load_checkpoint(checkpoint_path, model=model)
-    print(f"[TrainSFT] Successfully loaded model weights from '{checkpoint_path}' (Stage 1 Step: {ckpt_meta.get('step', 0):,}).")
+    if is_rank_0():
+        print(f"[TrainSFT] Successfully loaded model weights from '{checkpoint_path}' (Stage 1 Step: {ckpt_meta.get('step', 0):,}).")
 
-    print(f"[TrainSFT] Loading SFT training dataset from '{dataset_path}'...")
+    if is_rank_0():
+        print(f"[TrainSFT] Loading SFT training dataset from '{dataset_path}'...")
     train_dataset = SFTDataset(json_or_jsonl_path=dataset_path, tokenizer=tokenizer, max_context_length=context_length)
-    print(f"[TrainSFT] Training dataset loaded: {len(train_dataset):,} conversation samples.")
+    if is_rank_0():
+        print(f"[TrainSFT] Training dataset loaded: {len(train_dataset):,} conversation samples.")
+
+    # Multi-GPU Distributed Sharding Sampler
+    train_sampler = None
+    if is_distributed():
+        train_sampler = DistributedSampler(
+            train_dataset,
+            num_replicas=get_world_size(),
+            rank=get_rank(),
+            shuffle=True,
+            seed=seed,
+            drop_last=False,
+        )
 
     train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
-        shuffle=True,
+        shuffle=(train_sampler is None),
+        sampler=train_sampler,
         collate_fn=sft_collate_fn,
         drop_last=False,
     )
 
     val_loader = None
     if val_dataset_path and os.path.exists(val_dataset_path):
-        print(f"[TrainSFT] Loading SFT validation dataset from '{val_dataset_path}'...")
+        if is_rank_0():
+            print(f"[TrainSFT] Loading SFT validation dataset from '{val_dataset_path}'...")
         val_dataset = SFTDataset(json_or_jsonl_path=val_dataset_path, tokenizer=tokenizer, max_context_length=context_length)
+        
+        val_sampler = None
+        if is_distributed():
+            val_sampler = DistributedSampler(
+                val_dataset,
+                num_replicas=get_world_size(),
+                rank=get_rank(),
+                shuffle=False,
+                drop_last=False,
+            )
+
         val_loader = DataLoader(
             val_dataset,
             batch_size=batch_size,
             shuffle=False,
+            sampler=val_sampler,
             collate_fn=sft_collate_fn,
             drop_last=False,
         )
-        print(f"[TrainSFT] Validation dataset loaded: {len(val_dataset):,} conversation samples.")
+        if is_rank_0():
+            print(f"[TrainSFT] Validation dataset loaded: {len(val_dataset):,} conversation samples.")
 
     cfg = resolved_config or {}
     eval_interval = int(cfg.get("eval_interval", 500))
@@ -153,7 +217,7 @@ def run_sft_training(
 
     loss_fn = GPTCrossEntropyLoss(config=model_config, ignore_index=-100, shift_labels=True)
 
-    if version:
+    if version and is_rank_0():
         run_dir = os.path.join(output_dir, version)
         save_resolved_config(resolved_config or {}, os.path.join(run_dir, "resolved_config.yaml"))
 
@@ -169,10 +233,16 @@ def run_sft_training(
 
     assert trainer.loss_fn.config.shift_labels is True, "SFT Trainer initialization error: loss_fn.config.shift_labels must be True!"
 
-    print("\n[TrainSFT] Starting Stage 2 Supervised Fine-Tuning Execution...")
-    summary = trainer.train()
-    print("\n[TrainSFT] SFT Training run completed successfully!")
-    print(summary)
+    if is_rank_0():
+        print("\n[TrainSFT] Starting Stage 2 Supervised Fine-Tuning Execution...")
+    try:
+        summary = trainer.train()
+        if is_rank_0():
+            print("\n[TrainSFT] SFT Training run completed successfully!")
+            print(summary)
+    finally:
+        if is_distributed():
+            cleanup_distributed()
 
 
 def main(args_list: List[str] = None) -> int:
@@ -202,7 +272,8 @@ def main(args_list: List[str] = None) -> int:
     try:
         validate_required_config(resolved, required_keys=required, config_path=args.config)
     except ConfigurationError as err:
-        print(err)
+        if is_rank_0():
+            print(err)
         return 1
 
     checkpoint_path = resolved["checkpoint"]

@@ -1,30 +1,45 @@
 # ==============================================================================
-# Master Stage 2 Supervised Fine-Tuning (SFT) Configuration File
+# 🚀 Master Stage 2 Supervised Fine-Tuning (SFT) Configuration (Nylon V1)
+# ==============================================================================
+#
+# Usage:
+#   Single GPU / Local:
+#     PYTHONPATH=. python3 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+#
+#   Multi-GPU Distributed (2x, 4x, 8x GPUs):
+#     PYTHONPATH=. torchrun --nproc_per_node=4 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
 # ==============================================================================
 
-# --- Model & Checkpoint Settings ---
-checkpoint: checkpoints/v2/best_checkpoint_medium.pt               # Initial Stage 1 base checkpoint path
+# ─── 1. Model & Checkpoint Paths ──────────────────────────────────────────────
+checkpoint: checkpoints/v2/best_checkpoint_medium.pt               # Pretrained Stage 1 base model weights
 preset: medium                                                     # Model preset architecture ('tiny', 'small', 'medium', 'large')
 tokenizer: models/v2/tokenizer                                     # Path to trained tokenizer directory
 context_length: 2048                                               # Maximum token context window size
 
-# --- Dataset Paths ---
-dataset: output/sft/final/train.jsonl                              # Curated SFT training dataset JSONL
-val_dataset: output/sft/final/validation.jsonl                     # Curated SFT validation dataset JSONL
+# ─── 2. SFT Datasets ──────────────────────────────────────────────────────────
+dataset: output/sft/final/train.jsonl                              # 47,500 curated SFT training records
+val_dataset: output/sft/final/validation.jsonl                     # 2,500 curated SFT validation records
 
-# --- Memory & Batch Size Optimization ---
-batch_size: 2                                                      # Micro-batch size per device (Keeps VRAM low)
-gradient_accumulation_steps: 16                                    # Number of micro-batches to accumulate before weight update
-gradient_checkpointing: true                                       # Saves ~60% VRAM by recomputing activations during backward pass
+# ─── 3. Optimization & Learning Rate Schedule ─────────────────────────────────
+learning_rate: 2.0e-5                                              # SFT learning rate (conservative to prevent catastrophic forgetting)
+min_learning_rate: 2.0e-6                                          # Final decayed learning rate (10% of peak lr)
+weight_decay: 0.1                                                  # Decoupled AdamW weight decay
+warmup_steps: 100                                                  # Linear warmup steps
+gradient_clipping: 1.0                                             # Max gradient norm clipping
 
-# --- Training Execution & Intervals ---
-epochs: 5                                                          # Total training epochs
-eval_interval: 50                                                  # Run validation evaluation pass every N optimizer steps
-checkpoint_interval: 100                                           # Save intermediate step checkpoint every N optimizer steps
-log_interval: 10                                                   # Print metric logs every N optimizer steps
-max_checkpoints_to_keep: 2                                         # Maximum periodic step checkpoints retained on disk
+# ─── 4. Batch Size & Memory Management ────────────────────────────────────────
+batch_size: 2                                                      # Micro-batch size per GPU (low VRAM footprint)
+gradient_accumulation_steps: 16                                    # Effective Batch Size = 2 * N_GPUs * 16 (e.g. 32 on 1 GPU, 128 on 4 GPUs)
+gradient_checkpointing: true                                       # Reduces activation VRAM by ~60%
 
-# --- Output & Versioning ---
-seed: 42                                                           # Deterministic random seed
-version: v2                                             # Run version name identifier
-output_dir: checkpoints                                            # Target output directory for saved checkpoints & manifests
+# ─── 5. Training Intervals & Lifecycle ────────────────────────────────────────
+epochs: 3                                                          # Recommended 2-3 epochs for 50k dataset
+eval_interval: 50                                                  # Validation evaluation pass interval (optimizer steps)
+checkpoint_interval: 100                                           # Periodic step checkpoint saving interval
+log_interval: 10                                                   # Metrics console logging interval
+max_checkpoints_to_keep: 2                                         # Checkpoint rotation quota
+
+# ─── 6. Output & Versioning ───────────────────────────────────────────────────
+seed: 42                                                           # Deterministic PRNG seed
+version: v2                                              # Run version tag (saved to checkpoints/nylon_v1_sft/)
+output_dir: checkpoints                                            # Root checkpoint storage directory

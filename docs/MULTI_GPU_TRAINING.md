@@ -212,3 +212,24 @@ Step     | Epoch | Train Loss | Eval Loss  | Perplexity | LR         | Grad Norm
 ### Multi-GPU Scaling Metrics:
 * **Speedup Factor ($S$):** $S = \frac{\text{Throughput}_N}{\text{Throughput}_1}$
 * **Scaling Efficiency ($E$):** $E = \frac{S}{N} \times 100\%$ (Target: $\ge 85\% - 95\%$ on NVLink / PCIe Gen4).
+
+---
+
+## 7. Stage 2 SFT Multi-GPU Training (Nylon V1)
+
+Stage 2 Supervised Fine-Tuning supports `torchrun` and `DistributedSampler` directly out of the box:
+
+```bash
+# 2 GPUs:
+PYTHONPATH=. torchrun --nproc_per_node=2 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+
+# 4 GPUs:
+PYTHONPATH=. torchrun --nproc_per_node=4 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+
+# 8 GPUs:
+PYTHONPATH=. torchrun --nproc_per_node=8 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+```
+
+* **Dynamic Padding Collation**: Scales across all GPUs with `DistributedSampler`.
+* **Loss Masking**: Rank-independent `-100` prompt masking.
+* **Rank 0 Checkpointing**: Saves unified `checkpoints/nylon_v1_sft/best_checkpoint_medium.pt`.
