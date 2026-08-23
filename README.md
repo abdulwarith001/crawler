@@ -241,6 +241,26 @@ PYTHONPATH=. python3 cli/generate.py --checkpoint checkpoints/v1/best_checkpoint
 
 ---
 
+## 🎓 Stage 2: Supervised Fine-Tuning (SFT) Platform (Nylon V1)
+
+Transform base pretrained models into **Nylon V1**, an instruction-following conversational assistant created by **Abdulwarith**.
+
+```bash
+# 1. Build Multi-Pillar 50k SFT Dataset (Code 35%, Reasoning 30%, Chat 25%, Constraints 10%)
+python -m cli.sft.data.build_dataset --config config/yaml/sft_data.yaml --target 50000
+
+# 2. Train SFT Model (Loss-masked on assistant turns)
+python -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+
+# 3. Run Post-SFT Instruction & Generation Evaluation (IFEval, Persona, Code Sandbox, Math, Safety)
+python -m cli.sft.eval --config config/yaml/sft_eval.yaml
+
+# 4. Interactive Streaming Chat REPL
+python -m cli.generate.chat --checkpoint checkpoints/sft/nylon_v1_final.pt
+```
+
+---
+
 ## 📦 Remote Backup & Restore
 
 ```bash

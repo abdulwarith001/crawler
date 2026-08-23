@@ -1,0 +1,44 @@
+# ==============================================================================
+# 🔬 Post-SFT Instruction & Generation Evaluation Platform Configuration (Nylon V1)
+# ==============================================================================
+#
+# Usage:
+#   python -m cli.sft.eval --config config/yaml/sft_eval.yaml
+#   python -m cli.sft.eval --checkpoint checkpoints/sft/nylon_v1_final.pt --suite constraints
+#   python -m cli.sft.eval --checkpoint checkpoints/sft/nylon_v1_final.pt --suite persona
+# ==============================================================================
+
+# ─── 1. Model & Tokenizer Paths ───────────────────────────────────────────────
+checkpoint: "checkpoints/sft/nylon_v1_step_5000.pt"
+base_checkpoint: "checkpoints/v2/checkpoint_medium_step_15000.pt"  # For delta tracking
+tokenizer: "models/v2/tokenizer"
+output_dir: "output/sft/evaluations"
+
+# ─── 2. Evaluation Suites ─────────────────────────────────────────────────────
+# Enabled Suites:
+#   - 'all'          : Runs all 6 SFT evaluation suites
+#   - 'constraints'  : IFEval-style JSON/YAML schemas, word/char limits, forbidden terms
+#   - 'persona'      : Nylon V1 identity integrity, creator attribution & zero competitor leakage
+#   - 'code'         : Sandboxed Pass@1 code execution (HumanEval & MBPP)
+#   - 'reasoning'    : Multi-step mathematical reasoning & numeric extraction (GSM8K)
+#   - 'safety'       : Malicious request refusal & false-refusal rate on benign questions
+#   - 'delta'        : Base-vs-SFT performance delta and alignment tax tracking
+suite: "all"
+limit: null          # Optional sample cap per benchmark suite for fast testing (null for full run)
+
+# ─── 3. Generation Hyperparameters ────────────────────────────────────────────
+generation:
+  temperature: 0.2
+  top_p: 0.95
+  max_new_tokens: 1024
+  repetition_penalty: 1.05
+  do_sample: true
+
+# ─── 4. Subsystem & Sandbox Resource Quotas ───────────────────────────────────
+sandbox:
+  timeout_seconds: 3.0    # CPU execution timeout per generated code test
+  max_memory_mb: 256      # Subprocess virtual memory limit
+
+device: "auto"            # 'auto', 'cuda', 'mps', 'cpu'
+dtype: "bfloat16"         # 'bfloat16', 'float32', 'float16'
+seed: 42                  # Deterministic PRNG seed

@@ -15,7 +15,7 @@ from llm.tokenizer.tokenizer import Tokenizer
 from llm.trainer.checkpoint_manager import CheckpointManager
 from llm.trainer.config import TrainerConfig
 from llm.trainer.trainer import GPTTrainer
-from cli.sft.train_sft import sft_collate_fn
+from cli.sft.train.train_sft import sft_collate_fn
 
 
 def test_sft_smoke_test_10_steps():

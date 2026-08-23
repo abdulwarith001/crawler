@@ -4,7 +4,7 @@ Automated unit tests for SFT Visual Inspector (cli/sft/inspect_sft_sample.py).
 
 import os
 import pytest
-from cli.sft.inspect_sft_sample import inspect_sample
+from cli.sft.train.inspect_sft_sample import inspect_sample
 from llm.tokenizer.tokenizer import Tokenizer
 
 

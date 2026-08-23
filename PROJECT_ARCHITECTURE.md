@@ -210,15 +210,55 @@ crawler/
     │   ├── trainer.py                    # Central Trainer orchestrator class
     │   ├── training_loop.py              # Iterative step-by-step PyTorch training execution
     │   └── validator.py                  # Model & Dataloader compatibility validator
-    └── transformer/                      # GPT Transformer Block Subsystem
-        ├── __init__.py                   # Package exports
-        ├── benchmark.py                  # Transformer block forward/backward benchmark
-        ├── block_statistics.py          # Layer output variance & residual norm tracker
-        ├── config.py                     # TransformerBlockConfig definition
-        ├── exceptions.py                 # Transformer block exceptions
-        ├── residual.py                   # Pre-LayerNorm Residual Connection wrapper
-        ├── transformer_block.py          # GPTTransformerBlock PyTorch nn.Module
-        └── validator.py                  # Block dimension & head consistency validator
+    ├── transformer/                      # GPT Transformer Block Subsystem
+    │   ├── __init__.py                   # Package exports
+    │   ├── benchmark.py                  # Transformer block forward/backward benchmark
+    │   ├── block_statistics.py          # Layer output variance & residual norm tracker
+    │   ├── config.py                     # TransformerBlockConfig definition
+    │   ├── exceptions.py                 # Transformer block exceptions
+    │   ├── residual.py                   # Pre-LayerNorm Residual Connection wrapper
+    │   ├── transformer_block.py          # GPTTransformerBlock PyTorch nn.Module
+    │   └── validator.py                  # Block dimension & head consistency validator
+    ├── evaluation/                       # Base Foundation Model Evaluation Platform
+    │   ├── benchmarks/                   # Academic multiple-choice adapters (MMLU, ARC, HellaSwag)
+    │   ├── calibration.py                # Model confidence & expected calibration error
+    │   ├── code_evaluator.py             # Base code execution evaluation
+    │   ├── contamination_auditor.py      # 13-gram test contamination auditor
+    │   ├── context_evaluator.py          # Context length scaling ladder
+    │   ├── lm_harness.py                 # Perplexity and cross-entropy evaluation
+    │   ├── mcq_engine.py                 # Log-likelihood multiple-choice engine
+    │   └── report_generator.py           # Base model evaluation report generator
+    └── sft/                              # Stage 2 Supervised Fine-Tuning (Nylon V1)
+        ├── data/                         # SFT Multi-Pillar Data Engineering Platform
+        │   ├── adapters/                 # Alpaca, ShareGPT, Messages raw schema adapters
+        │   ├── classification/           # Capability and pillar taggers
+        │   ├── constraints/              # Deterministic synthetic constraint generation
+        │   ├── contamination/            # Multi-method benchmark contamination filter
+        │   ├── dedup/                    # Global cross-pillar deduplication (Exact + MinHash)
+        │   ├── persona/                  # 80 Nylon V1 curated identity Q&A pairs
+        │   ├── quality/                  # FluffFilter, IdentityFilter, QualityEngine
+        │   ├── sampling/                 # Deterministic 4-pillar mixture sampler (35/30/25/10)
+        │   ├── splitting/                # Leakage-safe 95/5 train/validation splitter
+        │   ├── validation/               # Code fence repair and turn sequence validators
+        │   ├── config.py                 # Data pipeline configuration loader
+        │   ├── contract.py               # Dataset contract hard invariant validator
+        │   ├── manifest.py               # Token accounting and SHA-256 lineage manifest
+        │   └── pipeline.py               # Master data pipeline coordinator
+        ├── train/                        # SFT Training Platform
+        │   ├── collate.py                # Dynamic padding batch collation
+        │   ├── dataset.py                # SFT PyTorch Dataset loader & truncation
+        │   ├── formatting.py             # Canonical conversation formatting (System, User, Assistant)
+        │   └── masking.py                # Target token loss masking (-100 on prompts)
+        └── eval/                         # Post-SFT Instruction & Generation Evaluation Platform
+            ├── code_evaluator.py         # Sandboxed Pass@1 code execution (HumanEval & MBPP)
+            ├── constraint_evaluator.py   # IFEval-style JSON/YAML/word-limit constraint evaluator
+            ├── delta_comparator.py       # Base vs. SFT performance delta tracker
+            ├── models.py                 # Evaluation dataclasses & config schemas
+            ├── persona_evaluator.py      # Nylon V1 identity & zero competitor leakage auditor
+            ├── reasoning_evaluator.py    # Multi-step GSM8K math reasoning evaluator
+            ├── report_generator.py       # summary.json & EVALUATION_REPORT.md generator
+            ├── runner.py                 # Master evaluation orchestrator
+            └── safety_evaluator.py       # Malicious refusal vs. false-refusal precision
 ```
 
 ---

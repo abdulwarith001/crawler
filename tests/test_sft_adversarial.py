@@ -13,8 +13,8 @@ import torch
 from torch.utils.data import DataLoader
 
 from cli.generate.chat import generate_streaming_reply
-from cli.sft.encode_sft_corpus import encode_sft_jsonl
-from cli.sft.train_sft import sft_collate_fn
+from cli.sft.train.encode_sft_corpus import encode_sft_jsonl
+from cli.sft.train.train_sft import sft_collate_fn
 from llm.config.defaults import get_preset
 from llm.gpt.model import GPTModel
 from llm.loss.cross_entropy import GPTCrossEntropyLoss

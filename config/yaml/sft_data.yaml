@@ -1,0 +1,173 @@
+# ==============================================================================
+# ✨ Production SFT Multi-Pillar Instruction Dataset Configuration (Nylon V1)
+# ==============================================================================
+#
+# Usage:
+#   python -m cli.sft.data.build_dataset
+#   python -m cli.sft.data.build_dataset --config config/yaml/sft_data.yaml --target 50000
+# ==============================================================================
+
+# ─── 1. General Dataset Targets & Directories ─────────────────────────────────
+version: "1.0.0"
+target_examples: 50000 # Target total curated samples in final dataset
+validation_split: 0.05 # 5% for validation loss tracking (e.g. 2,500 samples)
+seed: 42 # Deterministic PRNG seed for shuffling & sampling
+cache_dir: "output/sft/raw_cache" # Raw ingested data directory
+curated_dir: "output/sft/curated" # Persistent candidate pools directory
+output_dir: "output/sft/final" # Final train.jsonl, validation.jsonl & manifest.json
+tokenizer_path: "models/v2/tokenizer" # Real BPE Tokenizer for accurate token accounting
+
+# ─── 2. The 4 Gold-Standard SFT Mixture Pillars ───────────────────────────────
+pillars:
+  code:
+    weight: 0.35 # 35% Code & Software Engineering (17,500 samples)
+    sources:
+      - name: "magicoder"
+        adapter: "alpaca"
+        url: "https://huggingface.co/datasets/ise-uiuc/Magicoder-Evol-Instruct-110K/resolve/main/data-evol_instruct-decontaminated.jsonl"
+        format: "jsonl"
+        max_quota: 25000
+        pillar: "code"
+        capabilities:
+          ["code_generation", "algorithms", "debugging", "code_review"]
+      - name: "code_alpaca"
+        adapter: "alpaca"
+        url: "https://huggingface.co/datasets/sahil2801/CodeAlpaca-20k/resolve/main/code_alpaca_20k.json"
+        format: "json"
+        max_quota: 15000
+        pillar: "code"
+        capabilities:
+          ["code_explanation", "scripting", "refactoring", "syntax_translation"]
+
+  reasoning:
+    weight: 0.30 # 30% Multi-Step Technical Reasoning & Math (15,000 samples)
+    sources:
+      - name: "open_orca"
+        adapter: "alpaca"
+        url: "https://huggingface.co/datasets/Open-Orca/OpenOrca/resolve/main/1M-GPT4-Augmented.parquet"
+        format: "parquet"
+        max_quota: 20000
+        pillar: "reasoning"
+        capabilities:
+          ["logical_reasoning", "problem_solving", "derivation", "explanation"]
+      - name: "numina_math"
+        adapter: "alpaca"
+        url: "https://huggingface.co/datasets/AI-MO/NuminaMath-CoT/resolve/main/data/train-00000-of-00005.parquet"
+        format: "parquet"
+        max_quota: 15000
+        pillar: "reasoning"
+        capabilities:
+          [
+            "mathematical_reasoning",
+            "word_problems",
+            "verification",
+            "step_by_step_proofs",
+          ]
+
+  conversation:
+    weight: 0.25 # 25% Multi-Turn General Instruction Chat (12,500 samples)
+    sources:
+      - name: "ultrachat"
+        adapter: "messages"
+        url: "https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k/resolve/main/data/train_sft-00000-of-00003-a3ecf92756993583.parquet"
+        format: "parquet"
+        max_quota: 20000
+        pillar: "conversation"
+        capabilities:
+          ["multi_turn_chat", "editing", "summarization", "structured_dialogue"]
+
+  constraints:
+    weight: 0.10 # 10% Instruction Following & Constraint Compliance (5,000 samples)
+    sources:
+      - name: "custom_identity"
+        adapter: "messages"
+        generator: "nylon_identity"
+        format: "jsonl"
+        max_quota: 500 # Reduced to avoid identity overfitting
+        pillar: "constraints"
+        capabilities:
+          [
+            "persona",
+            "identity",
+            "creator_attribution",
+            "adversarial_resistance",
+          ]
+      - name: "synthetic_constraints"
+        adapter: "messages"
+        generator: "synthetic_constraints"
+        format: "jsonl"
+        max_quota: 4500
+        pillar: "constraints"
+        capabilities:
+          [
+            "json_formatting",
+            "yaml_formatting",
+            "length_limits",
+            "code_only",
+            "no_explanation",
+            "table_generation",
+            "safety_refusal",
+          ]
+
+# ─── 3. Normalization & Quality Policies ──────────────────────────────────────
+normalize:
+  remove_redundant_boilerplate: true # Strip repetitive AI disclaimers only
+  preserve_natural_conversation: true # Keep natural openers like 'Sure, here is...'
+
+quality:
+  min_prompt_chars: 10
+  max_prompt_chars: 4096
+  min_response_chars: 20
+  max_response_chars: 8192
+  max_total_chars: 12288
+  max_repetition_ratio: 0.35 # Reject degenerate text with excessive repeated n-grams
+  min_quality_score: 0.50 # Normalized heuristic quality threshold [0.0 - 1.0]
+  enforce_closed_code_fences: true # Deterministically repair or reject unclosed markdown fences
+
+# ─── 4. Global Multi-Level Deduplication ──────────────────────────────────────
+dedup:
+  scope: "global" # Global cross-pillar deduplication universe
+  exact_conversation: true # Remove exact normalized full-dialogue matches
+  exact_prompt: true # Remove duplicate prompts with identical responses
+  near_duplicate_minhash: true # Scalable MinHash/LSH near-duplicate detector
+  minhash_num_perm: 128
+  jaccard_threshold: 0.85
+
+# ─── 5. Multi-Method Contamination & Exclusion ────────────────────────────────
+contamination:
+  enabled: true
+  methods:
+    exact_hash: true # Exact prompt hash lookup
+    normalized_hash: true # Whitespace/punctuation normalized prompt lookup
+    token_sequence: true # Substring sequence matching
+    ngram: true # 13-gram overlap ratio calculation
+  ngram_size: 13
+  max_ngram_overlap: 0.70
+  exclusion_manifests:
+    - "evaluation/benchmarks/humaneval/validation.jsonl"
+    - "evaluation/benchmarks/gsm8k/validation.jsonl"
+    - "evaluation/benchmarks/arc/validation.jsonl"
+    - "evaluation/benchmarks/mmlu/validation.jsonl"
+
+# ─── 6. Provenance & Lineage Tracking ─────────────────────────────────────────
+provenance:
+  enabled: true
+  require_source_id: true
+  require_source_record_id: true
+  require_pillar: true
+  require_transform_version: true
+  require_quality_score: true
+  require_dedup_status: true
+  require_contamination_status: true
+
+# ─── 7. Dataset Contract Validation ───────────────────────────────────────────
+validation:
+  enabled: true
+  require_nonempty_messages: true
+  require_valid_roles: true
+  require_assistant_response: true
+  reject_invalid_utf8: true
+  reject_empty_assistant: true
+  enforce_pillar_weights: true
+  enforce_source_quotas: true
+  enforce_contamination_zero: true

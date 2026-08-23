@@ -3,14 +3,14 @@
 # ==============================================================================
 
 # --- Model & Checkpoint Settings ---
-checkpoint: checkpoints/v1_calibrated/checkpoint_medium_final.pt  # Initial Stage 1 base checkpoint path
+checkpoint: checkpoints/v2/best_checkpoint_medium.pt               # Initial Stage 1 base checkpoint path
 preset: medium                                                     # Model preset architecture ('tiny', 'small', 'medium', 'large')
-tokenizer: models/v1/tokenizer                                     # Path to saved tokenizer directory
-context_length: 1024                                               # Maximum token context window size
+tokenizer: models/v2/tokenizer                                     # Path to trained tokenizer directory
+context_length: 2048                                               # Maximum token context window size
 
 # --- Dataset Paths ---
-dataset: data/sft/sft_train.json                                   # Encoded SFT training dataset JSON
-val_dataset: data/sft/sft_val.json                                 # Encoded SFT validation dataset JSON
+dataset: output/sft/final/train.jsonl                              # Curated SFT training dataset JSONL
+val_dataset: output/sft/final/validation.jsonl                     # Curated SFT validation dataset JSONL
 
 # --- Memory & Batch Size Optimization ---
 batch_size: 2                                                      # Micro-batch size per device (Keeps VRAM low)
@@ -26,5 +26,5 @@ max_checkpoints_to_keep: 2                                         # Maximum per
 
 # --- Output & Versioning ---
 seed: 42                                                           # Deterministic random seed
-version: v3_sft_5epoch                                             # Run version name identifier
+version: v2                                             # Run version name identifier
 output_dir: checkpoints                                            # Target output directory for saved checkpoints & manifests

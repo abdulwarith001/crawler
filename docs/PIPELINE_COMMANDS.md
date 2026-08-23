@@ -435,7 +435,34 @@ PYTHONPATH=. python3 -m cli.generate.chat \
     --tokenizer models/v2/tokenizer
 ```
 
+---
 
+## 🎓 Stage 2: Supervised Fine-Tuning (SFT) Pipeline
+
+Transforms the pretrained base model into a conversational AI assistant using our 4-pillar instruction taxonomy (Coding, Reasoning CoT, Multi-Turn Chat, and Constraints):
+
+### 1. Build Multi-Pillar SFT Dataset
+Acquires raw datasets, normalizes schemas, filters code fences/fluff, deduplicates, and splits into train/val:
+```bash
+# Full build (50,000 target samples from config/yaml/sft_data.yaml):
+PYTHONPATH=. python3 -m cli.sft.data.build_dataset
+
+# Fast development build (1,000 samples):
+PYTHONPATH=. python3 -m cli.sft.data.build_dataset --target 1000
+```
+
+### 2. SFT Training Loop
+Trains on `output/sft/final/train.jsonl` with assistant-only loss masking and validation tracking:
+```bash
+PYTHONPATH=. python3 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+```
+
+### 3. Interactive SFT Terminal Chat
+```bash
+PYTHONPATH=. python3 -m cli.generate.chat --checkpoint checkpoints/v2_sft/best_sft_checkpoint.pt
+```
+
+For complete documentation, see [`docs/sft/README.md`](file:///Users/engmare/personal-projects/crawler/docs/sft/README.md).
 
 ---
 

@@ -9,7 +9,7 @@ import pytest
 import torch
 from torch.utils.data import DataLoader
 
-from cli.sft.encode_sft_corpus import encode_sft_jsonl, main as encode_main
+from cli.sft.train.encode_sft_corpus import encode_sft_jsonl, main as encode_main
 from llm.sft.dataset import SFTDataset
 from llm.sft.formatting import SFTFormatter
 from llm.sft.masking import SFTMaskingEngine
@@ -203,7 +203,7 @@ def test_deterministic_seeded_splitting_and_error_reporting(tokenizer):
         ds = SFTDataset(train_json_1, tokenizer=tokenizer)
         assert len(ds) == len(train_data_1)
 
-        from cli.sft.train_sft import sft_collate_fn
+        from cli.sft.train.train_sft import sft_collate_fn
         loader = DataLoader(ds, batch_size=2, collate_fn=sft_collate_fn)
         batch = next(iter(loader))
         assert "input_ids" in batch

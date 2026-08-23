@@ -116,15 +116,14 @@ def run_chat_repl(
     model.load_state_dict(state_dict)
     model.eval()
 
-    print("\n" + "=" * 70)
-    print("         Stage 2 SFT Interactive Chat REPL (Type 'exit' to quit)     ")
-    print("=" * 70)
-    if system_prompt:
-        print(f"System Prompt: {system_prompt!r}")
+    default_sys = system_prompt or "You are Nylon V1, a helpful AI engineering and reasoning assistant created by Abdulwarith to support and carry developers through complex technical challenges."
 
-    history: List[dict] = []
-    if system_prompt:
-        history.append({"role": "system", "content": system_prompt})
+    print("\n" + "=" * 70)
+    print("         🧶 Nylon V1 Interactive Chat REPL (Type 'exit' to quit)     ")
+    print("=" * 70)
+    print(f"System Persona: {default_sys}")
+
+    history: List[dict] = [{"role": "system", "content": default_sys}]
 
     while True:
         try:
