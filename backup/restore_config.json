@@ -11,7 +11,7 @@
       "paths": ["data", "data/*", "data/**"]
     },
     "config": {
-      "enabled": true,
+      "enabled": false,
       "description": "Pipeline YAML and JSON configuration files",
       "paths": ["config", "config/*", "config/**"]
     },

@@ -85,6 +85,9 @@ class GPTTrainer:
         else:
             self.device = torch.device(self.config.device)
 
+        if torch.cuda.is_available() and hasattr(torch, "set_float32_matmul_precision"):
+            torch.set_float32_matmul_precision("high")
+
         self.model = model.to(self.device)
         self.train_dataloader = train_dataloader
         self.val_dataloader = val_dataloader

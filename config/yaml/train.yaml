@@ -22,9 +22,9 @@ epochs: 1
 seed: 42
 max_checkpoints: 3
 mixed_precision: bf16
-compile: true
+compile: false
 
 # Optional Interval Customizations
-log_interval: 100          # Print every N optimizer steps (default: 10)
+log_interval: 10          # Print every N optimizer steps (default: 10)
 eval_interval: 500        # Evaluate every N steps (default: 500)
 checkpoint_interval: 1000 # Save periodic checkpoint every N steps (default: 1000)
