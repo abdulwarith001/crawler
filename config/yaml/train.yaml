@@ -14,7 +14,7 @@ vocab_size: 32768
 # - global_batch_size: fixed total sequences per optimizer update (across all GPUs and accumulation steps)
 # - The trainer dynamically resolves gradient accumulation steps: G = global_batch_size // (batch_size * world_size)
 batch_size: 2
-global_batch_size: 18
+global_batch_size: 16
 
 # Optimization & Precision
 learning_rate: 1e-4
