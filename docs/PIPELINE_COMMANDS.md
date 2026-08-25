@@ -466,6 +466,44 @@ For complete documentation, see [`docs/sft/README.md`](file:///Users/engmare/per
 
 ---
 
+## Stage 3 Post-Training: Direct Preference Optimization (DPO)
+
+Aligns the SFT model with preference pairs $(x, y_w, y_l)$ across 4 capability pillars (Code, Reasoning, Conversation, Safety).
+
+### 1. Build Multi-Pillar DPO Preference Dataset (100k Pairs)
+Ingests, deduplicates, and scrubs competitor identities:
+```bash
+# Build production 100k DPO dataset:
+PYTHONPATH=. python3 cli/dpo/data/build_dataset.py --config config/yaml/dpo_data.yaml
+
+# Fast dry-run build (50 pairs):
+PYTHONPATH=. python3 cli/dpo/data/build_dataset.py --config config/yaml/dpo_data.yaml --max_pairs 50
+```
+
+### 2. Inspect DPO Preference Pairs
+```bash
+PYTHONPATH=. python3 cli/dpo/data/inspect_dpo.py --file output/dpo/train.jsonl --num_samples 3
+```
+
+### 3. DPO Dual-Model Training Engine
+Trains policy model against a frozen reference model using Bradley-Terry loss:
+```bash
+# Single GPU:
+PYTHONPATH=. python3 cli/dpo/train/train_dpo.py --config config/yaml/dpo.yaml
+
+# Distributed Multi-GPU (2x RTX 5090):
+NCCL_P2P_DISABLE=1 NCCL_IB_DISABLE=1 PYTHONPATH=. torchrun --nproc_per_node=2 -m cli.dpo.train.train_dpo --config config/yaml/dpo.yaml
+```
+
+### 4. Post-DPO Alignment Evaluation
+```bash
+PYTHONPATH=. python3 cli/dpo/eval.py --config config/yaml/dpo_eval.yaml
+```
+
+For complete documentation, see [`docs/dpo/README.md`](file:///Users/engmare/personal-projects/crawler/docs/dpo/README.md).
+
+---
+
 ## Clean & Re-run (Per Source)
 
 To re-run a specific source from scratch:

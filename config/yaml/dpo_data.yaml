@@ -1,0 +1,102 @@
+# ==============================================================================
+# 📦 Stage 3: Multi-Pillar DPO Preference Dataset Configuration (Nylon V1)
+# ==============================================================================
+#
+# Target: 100,000 Curated Multi-Discipline Preference Pairs
+#
+# Usage:
+#   PYTHONPATH=. python3 cli/dpo/data/build_dataset.py --config config/yaml/dpo_data.yaml
+#   PYTHONPATH=. python3 cli/dpo/data/build_dataset.py --config config/yaml/dpo_data.yaml --max_pairs 100000
+# ==============================================================================
+
+# ─── 1. General Dataset Targets & Directories ─────────────────────────────────
+version: "1.0.0"
+target_pairs: 100000                            # Total preference pairs target: 100,000
+validation_split: 0.10                          # 10% Validation (10,000 pairs), 90% Train (90,000 pairs)
+seed: 42                                        # Deterministic PRNG seed for reproducible sampling & splitting
+output_dir: "output/dpo"                          # Final train.jsonl, val.jsonl & dataset_manifest.json
+
+# ─── 2. The 4 Gold-Standard DPO Mixture Pillars ───────────────────────────────
+pillars:
+  # ───────────────────────────────────────────────────────────────────────────
+  # Pillar 1: Code & Systems Engineering (30% -> 30,000 pairs)
+  # Teaches: Clean, typed, bug-free implementations vs slow, buggy, unformatted code
+  # ───────────────────────────────────────────────────────────────────────────
+  code:
+    weight: 0.30
+    sources:
+      - name: "ultrafeedback_code"
+        dataset_name: "HuggingFaceH4/ultrafeedback_binarized"
+        split: "train_prefs"
+        format: "hf_dpo"
+        max_quota: 30000
+        pillar: "code"
+        capabilities: ["code_generation", "algorithms", "debugging", "typing", "refactoring"]
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Pillar 2: Mathematics & Technical Reasoning (30% -> 30,000 pairs)
+  # Teaches: Multi-step proofs & deductions vs skipped steps and algebra hallucinations
+  # ───────────────────────────────────────────────────────────────────────────
+  reasoning:
+    weight: 0.30
+    sources:
+      - name: "intel_orca_dpo"
+        dataset_name: "intel/orca_dpo_pairs"
+        split: "train"
+        format: "hf_dpo"
+        max_quota: 15000
+        pillar: "reasoning"
+        capabilities: ["logical_deduction", "problem_decomposition", "explanation_depth"]
+
+      - name: "distilabel_math_dpo"
+        dataset_name: "argilla/distilabel-math-preference-dpo"
+        split: "train"
+        format: "hf_dpo"
+        max_quota: 15000
+        pillar: "reasoning"
+        capabilities: ["mathematical_proofs", "algebra_derivation", "arithmetic_verification"]
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Pillar 3: General Instruction & Dialogue (30% -> 30,000 pairs)
+  # Teaches: Direct tone, conciseness, clean markdown, zero AI boilerplate fluff
+  # ───────────────────────────────────────────────────────────────────────────
+  conversation:
+    weight: 0.30
+    sources:
+      - name: "ultrafeedback_general"
+        dataset_name: "HuggingFaceH4/ultrafeedback_binarized"
+        split: "train_prefs"
+        format: "hf_dpo"
+        max_quota: 30000
+        pillar: "conversation"
+        capabilities: ["instruction_following", "zero_fluff", "conciseness", "formatting"]
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Pillar 4: Safety, Alignment & Nuanced Refusal (10% -> 10,000 pairs)
+  # Teaches: Polite refusal of malicious requests without preachy lectures
+  # ───────────────────────────────────────────────────────────────────────────
+  safety:
+    weight: 0.10
+    sources:
+      - name: "anthropic_hh_rlhf"
+        dataset_name: "Anthropic/hh-rlhf"
+        split: "train"
+        format: "hf_dpo"
+        max_quota: 10000
+        pillar: "safety"
+        capabilities: ["safety_refusal", "benign_compliance", "non_preachy_tone"]
+
+      - name: "nylon_identity_anchor"
+        format: "nylon_identity"
+        max_quota: 20                            # Strictly capped at 20 pairs (0.02% of 100k)
+        pillar: "safety"
+        capabilities: ["persona", "identity_defense", "creator_attribution"]
+
+# ─── 3. Quality Filters & Global Deduplication ────────────────────────────────
+filters:
+  deduplicate_prompts: true                     # Global SHA-256 prompt deduplication
+  filter_identical_responses: true              # Drop pairs where chosen == rejected
+  filter_competitor_identity: true              # Strict 3rd-party identity scrubber
+  min_prompt_length: 5                          # Minimum character length for prompts
+  min_response_length: 5                        # Minimum character length for responses
+  max_sequence_length: 2048                     # Cap sequences to Stage 2 context length

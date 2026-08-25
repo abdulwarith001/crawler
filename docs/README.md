@@ -45,10 +45,11 @@ Documentation for custom BPE Tokenizer training, binary stream encoding, and PyT
 
 ---
 
-## 🎯 Post-Training & Evaluation
+## 🎯 Post-Training & Alignment Stack
 
 | Guide | Location | Description |
 |:------|:---------|:------------|
-| **[SFT.md](SFT.md)** | `docs/SFT.md` | Stage 2 Supervised Fine-Tuning instruction format and data extraction pipeline. |
+| **[SFT.md](SFT.md)** | `docs/SFT.md` | Stage 2 Supervised Fine-Tuning instruction format, capability pillars & data pipeline. |
+| **[DPO Docs Hub](dpo/README.md)** | `docs/dpo/README.md` | Stage 3 Direct Preference Optimization: [Data Platform](dpo/DATA_PLATFORM.md), [Training Engine](dpo/TRAINING.md), [Evaluation](dpo/EVALUATION.md). |
 | **[EVALUATION_GUIDE.md](EVALUATION_GUIDE.md)** | `docs/EVALUATION_GUIDE.md` | Multi-benchmark automated evaluation harness (HumanEval, MBPP, perplexity). |
 | **[EVALUATION_DEEP_DIVE.md](EVALUATION_DEEP_DIVE.md)** | `docs/EVALUATION_DEEP_DIVE.md` | In-depth breakdown of evaluation metrics, scoring formulas, and side-by-side comparison. |

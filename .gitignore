@@ -47,3 +47,7 @@ config/env.json
 .vscode/
 .idea/
 scripts/
+
+# Private Internal Roadmaps & Strategy
+/internal_roadmaps/
+/confidential/

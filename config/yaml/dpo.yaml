@@ -1,0 +1,39 @@
+# Stage 3: Direct Preference Optimization (DPO) Configuration Preset
+
+# ─── Model & Checkpoint Architecture ───
+model_version: "v3"
+preset: "medium"
+starting_checkpoint: "checkpoints/sft/best_checkpoint_medium.pt"
+reference_checkpoint: "checkpoints/sft/best_checkpoint_medium.pt"
+output_dir: "checkpoints/dpo"
+
+# ─── Data & Context Settings ───
+dataset_path: "data/dpo/train.jsonl"
+eval_dataset_path: "data/dpo/val.jsonl"
+capability_eval_path: "data/sft/val.jsonl"
+tokenizer_dir: "models/tokenizer"
+context_length: 2048
+
+# ─── DPO Optimization Hyperparameters ───
+beta: 0.1                                   # Temperature parameter scaling implicit reward
+learning_rate: 0.000005                     # 5.0e-6 (conservative rate for preference alignment)
+min_learning_rate: 0.0000005                # 5.0e-7
+weight_decay: 0.01
+warmup_steps: 100
+epochs: 1                                   # Epoch-driven execution
+max_steps: 10000                            # Optional safety cap
+
+# ─── Batch Size & Distributed Scaling ───
+micro_batch_size: 2                         # Per-GPU pairs (2 chosen + 2 rejected = 4 sequences)
+gradient_accumulation_steps: 4              # Micro-steps per optimizer update
+# Effective Global Batch = 2 * 4 * world_size (16 pairs = 32 sequences on 2x GPUs)
+gradient_clipping: 1.0
+mixed_precision: "bf16"
+
+# ─── Validation & Checkpointing ───
+log_interval: 10
+eval_interval: 100
+checkpoint_interval: 500
+max_checkpoints_to_keep: 3
+early_stopping_patience: 3
+early_stopping_min_delta: 0.001

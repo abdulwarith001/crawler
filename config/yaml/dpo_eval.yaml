@@ -1,0 +1,28 @@
+# ==============================================================================
+# 📊 Stage 3: DPO Alignment Benchmark & Evaluation Configuration
+# ==============================================================================
+#
+# Usage:
+#   PYTHONPATH=. python3 cli/dpo/eval.py --config config/yaml/dpo_eval.yaml
+#   PYTHONPATH=. python3 cli/dpo/eval.py --policy_checkpoint checkpoints/dpo/best_checkpoint_medium_dpo.pt
+# ==============================================================================
+
+# ─── 1. Model Checkpoint Paths ────────────────────────────────────────────────
+policy_checkpoint: "checkpoints/dpo/best_checkpoint_medium_dpo.pt"
+reference_checkpoint: "checkpoints/sft/best_checkpoint_medium.pt"
+tokenizer_dir: "models/tokenizer"
+
+# ─── 2. Evaluation Dataset ────────────────────────────────────────────────────
+eval_dataset: "data/dpo/val.jsonl"
+context_length: 2048
+batch_size: 4
+
+# ─── 3. DPO Loss & Reward Parameters ──────────────────────────────────────────
+beta: 0.1                                       # DPO temperature scaling factor
+length_normalization: false                     # Sequence length logprob normalization
+
+# ─── 4. Output & Logging ──────────────────────────────────────────────────────
+output_dir: "output/dpo/evaluations"
+save_detailed_metrics: true
+device: "auto"                                  # 'auto', 'cuda', 'mps', 'cpu'
+mixed_precision: "bf16"                         # 'bf16', 'fp16', 'no'
