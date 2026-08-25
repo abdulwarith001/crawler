@@ -13,17 +13,20 @@ class MetricsTracker:
     Real-time metrics tracker for GPT training runs.
     """
 
-    def __init__(self, total_steps: int = 100000) -> None:
+    def __init__(self, total_steps: int = 100000, window_size: int = 50) -> None:
         """
         Initialize MetricsTracker.
         
         Args:
             total_steps: Total training steps integer.
+            window_size: Rolling window size for moving average step duration.
         """
         self.total_steps = max(1, total_steps)
         self.start_time = time.perf_counter()
         self.step_start_time = time.perf_counter()
         self.start_step: Optional[int] = None
+        self.window_size = window_size
+        self._recent_step_durations: list = []
 
     def set_start_step(self, start_step: int) -> None:
         """Explicitly set initial starting global step for resumed runs."""
@@ -82,6 +85,11 @@ class MetricsTracker:
         elapsed_step_time = max(1e-6, time.perf_counter() - self.step_start_time)
         total_elapsed_time = max(1e-6, time.perf_counter() - self.start_time)
 
+        # Track rolling step duration for smooth, accurate ETA
+        self._recent_step_durations.append(elapsed_step_time)
+        if len(self._recent_step_durations) > self.window_size:
+            self._recent_step_durations.pop(0)
+
         tokens_in_step = batch_size * seq_len
         tokens_per_sec = tokens_in_step / elapsed_step_time
         examples_per_sec = batch_size / elapsed_step_time
@@ -89,8 +97,7 @@ class MetricsTracker:
         perplexity = float(torch.exp(torch.tensor(min(train_loss, 20.0))).item())
         eval_perplexity = float(torch.exp(torch.tensor(min(eval_loss, 20.0))).item()) if eval_loss is not None else None
 
-        steps_completed_in_run = max(1, step - self.start_step)
-        avg_step_time = total_elapsed_time / steps_completed_in_run
+        avg_step_time = sum(self._recent_step_durations) / max(1, len(self._recent_step_durations))
         remaining_steps = max(0, self.total_steps - step)
         eta_seconds = remaining_steps * avg_step_time
         eta_str = self._format_eta(eta_seconds)

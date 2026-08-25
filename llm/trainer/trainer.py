@@ -339,8 +339,6 @@ class GPTTrainer:
                 self.train_dataloader.set_epoch(epoch)
 
             for batch_idx, batch in enumerate(self.train_dataloader):
-                self.metrics_tracker.reset_step_timer()
-
                 # Execute micro-batch training step
                 loss_val, grad_norm, did_step = self.training_loop.train_step(
                     model=self.model,
@@ -375,6 +373,8 @@ class GPTTrainer:
                             eval_loss=None if self.best_eval_loss == float("inf") else self.best_eval_loss,
                         )
                         TrainerLogger.log_metrics(metrics)
+
+                    self.metrics_tracker.reset_step_timer()
 
                     # 2. Run Distributed Evaluation Pass
                     if self.val_dataloader is not None and self.global_step % self.config.eval_interval == 0:
