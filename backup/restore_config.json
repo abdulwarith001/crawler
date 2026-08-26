@@ -1,12 +1,12 @@
 {
   "stages": {
     "models": {
-      "enabled": true,
+      "enabled": false,
       "description": "Trained tokenizer artifacts and vocabulary files",
       "paths": ["models", "models/*", "models/**"]
     },
     "binary_data": {
-      "enabled": true,
+      "enabled": false,
       "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin, test.bin, metadata.json)",
       "paths": ["data", "data/*", "data/**"]
     },
@@ -26,7 +26,7 @@
       "paths": ["output/transformed", "output/transformed/*", "output/transformed/**"]
     },
     "alignment_data": {
-      "enabled": false,
+      "enabled": true,
       "description": "Standardized Stage 2 SFT and Stage 3 DPO dataset files",
       "paths": ["output/sft", "output/sft/*", "output/sft/**", "output/dpo", "output/dpo/*", "output/dpo/**"]
     },

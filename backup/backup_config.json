@@ -41,12 +41,12 @@
       "paths": ["output"]
     },
     "alignment_data": {
-      "enabled": false,
+      "enabled": true,
       "description": "Standardized Stage 2 SFT and Stage 3 DPO dataset files",
       "paths": ["output/sft", "output/dpo"]
     },
     "checkpoints": {
-      "enabled": true,
+      "enabled": false,
       "description": "PyTorch training checkpoints and optimizer states",
       "paths": ["checkpoints"]
     },
@@ -66,7 +66,7 @@
       "paths": ["evaluations", "reports"]
     },
     "training_history": {
-      "enabled": true,
+      "enabled": false,
       "description": "Training logs, run metadata, and historical metrics",
       "paths": ["training"]
     }

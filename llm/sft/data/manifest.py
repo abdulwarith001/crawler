@@ -34,7 +34,8 @@ class ManifestGenerator:
         if os.path.exists(tok_path):
             try:
                 self.tokenizer = Tokenizer.load(tok_path)
-                vocab_bytes = json.dumps(getattr(self.tokenizer.vocab, "_token_to_id", {}), sort_keys=True).encode("utf-8")
+                vocab_items = sorted((str(k), v) for k, v in getattr(self.tokenizer.vocab, "_token_to_id", {}).items())
+                vocab_bytes = str(vocab_items).encode("utf-8")
                 self.tokenizer_hash = hashlib.sha256(vocab_bytes).hexdigest()[:16]
                 print(f"📊 [Manifest] Loaded Tokenizer from '{tok_path}' (Vocab: {len(self.tokenizer.vocab):,}, Hash: {self.tokenizer_hash})")
             except Exception as e:

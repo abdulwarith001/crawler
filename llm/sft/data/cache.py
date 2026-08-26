@@ -172,12 +172,27 @@ class RawCacheManager:
         for attempt in range(1, retries + 1):
             try:
                 with urllib.request.urlopen(req, timeout=60) as response, open(temp_path, "wb") as f_out:
+                    total_size = int(response.headers.get("content-length", 0))
+                    downloaded = 0
+                    last_log_time = time.time()
+
                     while True:
-                        chunk = response.read(65536)
+                        chunk = response.read(131072)
                         if not chunk:
                             break
                         sha256.update(chunk)
                         f_out.write(chunk)
+                        downloaded += len(chunk)
+
+                        now = time.time()
+                        if now - last_log_time >= 2.0:
+                            if total_size > 0:
+                                pct = (downloaded / total_size) * 100.0
+                                print(f"    ⏳ [{source.name}] Downloaded {downloaded / 1048576:.1f} MB / {total_size / 1048576:.1f} MB ({pct:.1f}%)")
+                            else:
+                                print(f"    ⏳ [{source.name}] Downloaded {downloaded / 1048576:.1f} MB...")
+                            last_log_time = now
+                print(f"  ✅ [{source.name}] Download Complete ({downloaded / 1048576:.1f} MB)")
                 break
             except Exception as e:
                 last_err = e
