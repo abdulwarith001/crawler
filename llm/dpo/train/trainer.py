@@ -9,6 +9,7 @@ import copy
 import json
 import os
 import time
+from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -282,7 +283,12 @@ class DPOTrainer:
                 concatenated_inputs = torch.cat([chosen_input_ids, rejected_input_ids], dim=0)
                 concatenated_labels = torch.cat([chosen_labels, rejected_labels], dim=0)
 
-                with torch.cuda.amp.autocast(enabled=self.use_amp, dtype=self.amp_dtype):
+                autocast_eval = (
+                    torch.amp.autocast(self.device.type, enabled=self.use_amp, dtype=self.amp_dtype)
+                    if hasattr(torch.amp, "autocast") and hasattr(self.device, "type")
+                    else torch.amp.autocast("cuda", enabled=self.use_amp, dtype=self.amp_dtype)
+                )
+                with autocast_eval:
                     policy_logits = self.policy_model(concatenated_inputs)
                     policy_logps = DPOLoss.get_batch_logps(policy_logits, concatenated_labels)
                     policy_chosen_logps = policy_logps[:batch_size]
@@ -384,13 +390,18 @@ class DPOTrainer:
                             if eval_loss < self.best_eval_loss:
                                 self.best_eval_loss = eval_loss
                                 best_path = os.path.join(self.output_dir, "best_checkpoint_medium_dpo.pt")
+                                model_cfg_dict = (
+                                    self.policy_model.model_config.to_dict()
+                                    if hasattr(self.policy_model, "model_config") and hasattr(self.policy_model.model_config, "to_dict")
+                                    else (asdict(self.policy_model.config) if hasattr(self.policy_model.config, "__dataclass_fields__") else vars(self.policy_model.config))
+                                )
                                 torch.save({
                                     "step": self.global_step,
                                     "epoch": epoch,
                                     "model_state_dict": self.policy_model.state_dict(),
-                                    "model_config": self.policy_model.config.to_dict(),
+                                    "model_config": model_cfg_dict,
                                     "best_eval_loss": self.best_eval_loss,
-                                    "eval_metrics": eval_metrics,
+                                    "eval_metrics": eval_metrics, 
                                 }, best_path)
                                 print(f"  🏆 Saved new BEST DPO checkpoint to: {best_path}")
 
@@ -403,11 +414,16 @@ class DPOTrainer:
                     if is_rank_0() and self.global_step % getattr(self.config, "checkpoint_interval", 500) == 0:
                         ckpt_name = f"checkpoint_dpo_step_{self.global_step}.pt"
                         ckpt_path = os.path.join(self.output_dir, ckpt_name)
+                        model_cfg_dict = (
+                            self.policy_model.model_config.to_dict()
+                            if hasattr(self.policy_model, "model_config") and hasattr(self.policy_model.model_config, "to_dict")
+                            else (asdict(self.policy_model.config) if hasattr(self.policy_model.config, "__dataclass_fields__") else vars(self.policy_model.config))
+                        )
                         torch.save({
                             "step": self.global_step,
                             "epoch": epoch,
                             "model_state_dict": self.policy_model.state_dict(),
-                            "model_config": self.policy_model.config.to_dict(),
+                            "model_config": model_cfg_dict,
                             "optimizer_state_dict": self.optimizer.state_dict(),
                         }, ckpt_path)
                         self.checkpoint_manager.save_checkpoint(ckpt_path, is_periodic=True)
