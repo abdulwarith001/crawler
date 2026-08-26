@@ -84,9 +84,22 @@ class Vocabulary:
         """Lookup byte token for a given ID."""
         return self._id_to_token.get(token_id)
 
-    def is_special(self, token_id: int) -> bool:
-        """Check if a given token ID is a special token."""
-        return token_id in self._id_to_special_token
+    def get(self, token: Any, default: Optional[int] = None) -> Optional[int]:
+        """Lookup ID for string or byte token, returning default if not found."""
+        if isinstance(token, str):
+            if token in self._special_token_to_id:
+                return self._special_token_to_id[token]
+            token_bytes = token.encode("utf-8")
+            return self._token_to_id.get(token_bytes, default)
+        elif isinstance(token, bytes):
+            return self._token_to_id.get(token, default)
+        return default
+
+    def __getitem__(self, token: Any) -> int:
+        res = self.get(token)
+        if res is None:
+            raise KeyError(f"Token '{token}' not found in vocabulary.")
+        return res
 
     def get_special_token_str(self, token_id: int) -> Optional[str]:
         """Get human-readable special token string if token_id is special."""
