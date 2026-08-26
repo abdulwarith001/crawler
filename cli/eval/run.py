@@ -36,6 +36,7 @@ from llm.config.model_config import ModelConfig
 from llm.gpt.model import GPTModel
 from llm.tokenizer.tokenizer import Tokenizer
 from llm.evaluation.contract import (
+    BenchmarkLoadError,
     MissingTestSetError,
     RunDirectoryManager,
 )
@@ -283,8 +284,10 @@ def main() -> int:
         tokenizer = Tokenizer.load(resolved_tok_path)
         print(f"✅ Loaded trained Tokenizer from '{resolved_tok_path}' (Vocab size: {len(tokenizer.vocab):,})")
     else:
-        tokenizer = Tokenizer()
-        print(f"⚠️  Tokenizer path '{args.tokenizer}' not found on disk, using vocabulary fallback.")
+        raise BenchmarkLoadError(
+            f"FATAL: Required trained Tokenizer not found at '{args.tokenizer}'! "
+            f"Base evaluation cannot proceed without a valid tokenizer. Zero silent fallback is permitted."
+        )
 
     # 3. Setup Immutable Run Directory & Manifest
     checkpoint_tag = f"step_{ckpt_data.get('step', ckpt_data.get('optimizer_steps', 0))}"
