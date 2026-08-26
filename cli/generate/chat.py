@@ -108,12 +108,21 @@ def run_chat_repl(
     tokenizer = Tokenizer.load(tokenizer_path)
 
     print(f"[Chat] Loading model checkpoint from '{checkpoint_path}'...")
-    model_config = get_preset(preset_name, vocab_size=len(tokenizer.vocab), context_length=1024)
+    ckpt_data = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+
+    if isinstance(ckpt_data, dict) and "model_config" in ckpt_data and isinstance(ckpt_data["model_config"], dict):
+        model_config = ModelConfig.from_dict(ckpt_data["model_config"])
+    elif isinstance(ckpt_data, dict) and isinstance(ckpt_data.get("model_config"), ModelConfig):
+        model_config = ckpt_data["model_config"]
+    else:
+        model_config = get_preset(preset_name, vocab_size=len(tokenizer.vocab), context_length=2048)
+
+    model_config.device = str(device)
     model = GPTModel(model_config).to(device)
 
-    ckpt_data = torch.load(checkpoint_path, map_location=device, weights_only=False)
-    state_dict = ckpt_data["model_state_dict"] if isinstance(ckpt_data, dict) and "model_state_dict" in ckpt_data else ckpt_data
-    model.load_state_dict(state_dict)
+    state_dict = ckpt_data.get("model_state_dict", ckpt_data.get("model", ckpt_data))
+    clean_state = {k.replace("_orig_mod.", "").replace("module.", ""): v for k, v in state_dict.items()}
+    model.load_state_dict(clean_state, strict=True)
     model.eval()
 
     default_sys = system_prompt or "You are Nylon V1, a helpful AI engineering and reasoning assistant created by Abdulwarith to support and carry developers through complex technical challenges."
