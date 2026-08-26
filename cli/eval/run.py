@@ -268,12 +268,23 @@ def main() -> int:
     # 2. Instantiate Model & Tokenizer
     model, ckpt_data = load_model_from_checkpoint(args.checkpoint, device, dtype)
 
-    tokenizer = Tokenizer()
-    tokenizer_path = args.tokenizer
-    if os.path.exists(tokenizer_path):
-        tokenizer.load(tokenizer_path)
+    candidate_tok_paths = [
+        args.tokenizer,
+        "models/tokenizer",
+        "models/v2/tokenizer",
+    ]
+    resolved_tok_path = None
+    for tp in candidate_tok_paths:
+        if tp and os.path.exists(tp):
+            resolved_tok_path = tp
+            break
+
+    if resolved_tok_path:
+        tokenizer = Tokenizer.load(resolved_tok_path)
+        print(f"✅ Loaded trained Tokenizer from '{resolved_tok_path}' (Vocab size: {len(tokenizer.vocab):,})")
     else:
-        print(f"⚠️  Tokenizer path '{tokenizer_path}' not found on disk, using vocabulary fallback.")
+        tokenizer = Tokenizer()
+        print(f"⚠️  Tokenizer path '{args.tokenizer}' not found on disk, using vocabulary fallback.")
 
     # 3. Setup Immutable Run Directory & Manifest
     checkpoint_tag = f"step_{ckpt_data.get('step', ckpt_data.get('optimizer_steps', 0))}"
@@ -295,7 +306,7 @@ def main() -> int:
         checkpoint_path=args.checkpoint,
         checkpoint_data=ckpt_data,
         tokenizer=tokenizer,
-        tokenizer_path=tokenizer_path,
+        tokenizer_path=resolved_tok_path or args.tokenizer,
         eval_config=eval_config_dict,
         run_dir=run_dir,
         enabled_suites=enabled_suites,
