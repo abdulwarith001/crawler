@@ -406,7 +406,8 @@ class DPOTrainer:
                                 print(f"  🏆 Saved new BEST DPO checkpoint to: {best_path}")
 
                             # Early Stopping Check
-                            if self.early_stopping(eval_loss):
+                            should_stop, _ = self.early_stopping.step(eval_loss)
+                            if should_stop:
                                 print(f"[EarlyStopping] Triggered at step {self.global_step}. Stopping DPO training.")
                                 break
 
@@ -431,7 +432,7 @@ class DPOTrainer:
                     if self.global_step >= self.total_steps:
                         break
 
-            if self.global_step >= self.total_steps or self.early_stopping.early_stop:
+            if self.global_step >= self.total_steps or getattr(self.early_stopping, "early_stop", False):
                 break
 
         # Save Experiment Manifest

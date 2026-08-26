@@ -45,3 +45,13 @@ class EarlyStopping:
         self.patience_counter += 1
         should_stop = self.patience is not None and self.patience_counter >= self.patience
         return should_stop, False
+
+    def __call__(self, eval_loss: float) -> bool:
+        """Allow EarlyStopping to be called directly: early_stopping(loss) -> should_stop."""
+        should_stop, _ = self.step(eval_loss)
+        return should_stop
+
+    @property
+    def early_stop(self) -> bool:
+        """Check if patience has been exceeded."""
+        return self.patience is not None and self.patience_counter >= self.patience
