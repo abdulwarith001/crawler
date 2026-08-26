@@ -60,11 +60,11 @@ pillars:
   conversation:
     weight: 0.30
     sources:
-      - name: "anthropic_hh_helpful"
+      - name: "anthropic_hh_dialogue"
         dataset_name: "Anthropic/hh-rlhf"
         split: "train"
         format: "hf_dpo"
-        max_quota: 40000
+        max_quota: 100000
         pillar: "conversation"
         capabilities: ["instruction_following", "zero_fluff", "conciseness", "formatting"]
 
