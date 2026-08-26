@@ -220,9 +220,18 @@ class ReasoningEvaluator:
                 reason = type(e).__name__
                 errors.failure_reasons[reason] = errors.failure_reasons.get(reason, 0) + 1
 
+            interval = max(1, 25 if total <= 200 else 50)
+            if (idx + 1) % interval == 0 or (idx + 1) == total:
+                cur_acc = (exact_correct / max(1, idx + 1)) * 100
+                print(
+                    f"    ⏳ [{benchmark_name.upper()}] Problem {idx + 1:,}/{total:,} ({(idx + 1)/total * 100:.1f}%) | "
+                    f"Correct: {exact_correct} | Accuracy: {cur_acc:.2f}%",
+                    flush=True,
+                )
+
             if on_progress and (idx + 1) % max(1, total // 10) == 0:
-                cur_acc = exact_correct / max(1, idx + 1)
-                on_progress(idx + 1, total, cur_acc)
+                cur_acc_f = exact_correct / max(1, idx + 1)
+                on_progress(idx + 1, total, cur_acc_f)
 
         elapsed = max(0.001, time.time() - start_time)
         acc = exact_correct / max(1, errors.total_completed)

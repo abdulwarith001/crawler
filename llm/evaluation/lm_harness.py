@@ -137,6 +137,19 @@ class LanguageModelingHarness:
                 total_batches += 1
                 batch_losses.append(batch_loss_val)
 
+                # Live progress update every 100 batches (or final batch)
+                if (batch_idx + 1) % 100 == 0 or (batch_idx + 1) == len(dataloader):
+                    elapsed_so_far = max(0.001, time.time() - start_time)
+                    cur_loss = total_loss / max(1, total_tokens)
+                    cur_ppl = math.exp(min(cur_loss, 50.0))
+                    tps = total_tokens / elapsed_so_far
+                    pct = ((batch_idx + 1) / max(1, len(dataloader))) * 100
+                    print(
+                        f"    ⏳ [{domain_name or 'global'}] Batch {batch_idx + 1:,}/{len(dataloader):,} ({pct:.1f}%) | "
+                        f"Loss: {cur_loss:.4f} | PPL: {cur_ppl:.2f} | Speed: {tps:,.0f} tok/s",
+                        flush=True,
+                    )
+
         # Multi-rank DDP distributed reduction
         if is_distributed() and total_tokens > 0:
             stats_tensor = torch.tensor(

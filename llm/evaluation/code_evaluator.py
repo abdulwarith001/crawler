@@ -312,9 +312,17 @@ class CodeEvaluator:
                 reason = type(e).__name__
                 errors.failure_reasons[reason] = errors.failure_reasons.get(reason, 0) + 1
 
+            if (idx + 1) % 10 == 0 or (idx + 1) == total:
+                cur_pass1 = (passed_count / max(1, idx + 1)) * 100
+                print(
+                    f"    ⏳ [{benchmark_name.upper()}] Task {idx + 1:,}/{total:,} ({(idx + 1)/total * 100:.1f}%) | "
+                    f"Passed: {passed_count} | Pass@1: {cur_pass1:.2f}%",
+                    flush=True,
+                )
+
             if on_progress and (idx + 1) % max(1, total // 10) == 0:
-                cur_pass1 = passed_count / max(1, idx + 1)
-                on_progress(idx + 1, total, cur_pass1)
+                cur_rate = passed_count / max(1, idx + 1)
+                on_progress(idx + 1, total, cur_rate)
 
         elapsed = max(0.001, time.time() - start_time)
         pass1_rate = passed_count / max(1, errors.total_completed)

@@ -196,9 +196,18 @@ class MCQEngine:
                 reason = type(e).__name__
                 errors.failure_reasons[reason] = errors.failure_reasons.get(reason, 0) + 1
 
+            interval = max(1, 25 if total <= 200 else 100)
+            if (idx + 1) % interval == 0 or (idx + 1) == total:
+                cur_acc = (correct_count / max(1, idx + 1)) * 100
+                print(
+                    f"    ⏳ [{benchmark_name.upper()}] Progress: {idx + 1:,}/{total:,} ({(idx + 1)/total * 100:.1f}%) | "
+                    f"Accuracy: {cur_acc:.2f}%",
+                    flush=True,
+                )
+
             if on_progress and (idx + 1) % max(1, total // 20) == 0:
-                cur_acc = correct_count / max(1, idx + 1)
-                on_progress(idx + 1, total, cur_acc)
+                cur_acc_f = correct_count / max(1, idx + 1)
+                on_progress(idx + 1, total, cur_acc_f)
 
         acc = correct_count / max(1, errors.total_completed)
         std_err = math.sqrt(acc * (1.0 - acc) / max(1, errors.total_completed)) if errors.total_completed > 0 else 0.0
