@@ -35,6 +35,7 @@ from llm.trainer.distributed import (
     get_world_size,
     is_rank_0,
     barrier,
+    unwrap_model,
 )
 
 
@@ -393,18 +394,20 @@ class DPOTrainer:
                             if eval_loss < self.best_eval_loss:
                                 self.best_eval_loss = eval_loss
                                 best_path = os.path.join(self.output_dir, "best_checkpoint_medium_dpo.pt")
+                                raw_model = unwrap_model(self.policy_model)
+                                model_cfg = getattr(raw_model, "model_config", None) or getattr(raw_model, "config", None)
                                 model_cfg_dict = (
-                                    self.policy_model.model_config.to_dict()
-                                    if hasattr(self.policy_model, "model_config") and hasattr(self.policy_model.model_config, "to_dict")
-                                    else (asdict(self.policy_model.config) if hasattr(self.policy_model.config, "__dataclass_fields__") else vars(self.policy_model.config))
+                                    model_cfg.to_dict()
+                                    if hasattr(model_cfg, "to_dict")
+                                    else (asdict(model_cfg) if hasattr(model_cfg, "__dataclass_fields__") else vars(model_cfg))
                                 )
                                 torch.save({
                                     "step": self.global_step,
                                     "epoch": epoch,
-                                    "model_state_dict": self.policy_model.state_dict(),
+                                    "model_state_dict": {k: v.detach().cpu() for k, v in raw_model.state_dict().items()},
                                     "model_config": model_cfg_dict,
                                     "best_eval_loss": self.best_eval_loss,
-                                    "eval_metrics": eval_metrics, 
+                                    "eval_metrics": eval_metrics,
                                 }, best_path)
                                 print(f"  🏆 Saved new BEST DPO checkpoint to: {best_path}")
 
@@ -415,28 +418,57 @@ class DPOTrainer:
                                 break
 
                     # 3. Checkpoint Saving & Rotation
-                    if is_rank_0() and self.global_step % getattr(self.config, "checkpoint_interval", 500) == 0:
-                        ckpt_name = f"checkpoint_dpo_step_{self.global_step}.pt"
-                        ckpt_path = os.path.join(self.output_dir, ckpt_name)
-                        model_cfg_dict = (
-                            self.policy_model.model_config.to_dict()
-                            if hasattr(self.policy_model, "model_config") and hasattr(self.policy_model.model_config, "to_dict")
-                            else (asdict(self.policy_model.config) if hasattr(self.policy_model.config, "__dataclass_fields__") else vars(self.policy_model.config))
+                    if self.global_step % getattr(self.config, "checkpoint_interval", 500) == 0:
+                        barrier()
+                        model_cfg = getattr(self.policy_model, "model_config", None) or getattr(self.policy_model, "config", None)
+                        self.checkpoint_manager.save_checkpoint(
+                            file_name=f"checkpoint_dpo_step_{self.global_step}.pt",
+                            model=self.policy_model,
+                            optimizer=self.optimizer,
+                            scheduler=self.scheduler,
+                            config=self.config,
+                            step=self.global_step,
+                            epoch=epoch,
+                            best_loss=self.best_eval_loss,
+                            is_periodic=True,
+                            model_config=model_cfg if isinstance(model_cfg, ModelConfig) else None,
+                            world_size=self.world_size,
+                            global_batch_size=self.effective_global_batch,
+                            local_batch_size=self.micro_batch_size,
+                            gradient_accumulation_steps=self.gradient_accumulation_steps,
+                            context_length=getattr(self.config, "context_length", 2048),
+                            device=self.device,
                         )
-                        torch.save({
-                            "step": self.global_step,
-                            "epoch": epoch,
-                            "model_state_dict": self.policy_model.state_dict(),
-                            "model_config": model_cfg_dict,
-                            "optimizer_state_dict": self.optimizer.state_dict(),
-                        }, ckpt_path)
-                        self.checkpoint_manager.save_checkpoint(ckpt_path, is_periodic=True)
+                        barrier()
 
                     if self.global_step >= self.total_steps:
                         break
 
             if self.global_step >= self.total_steps or getattr(self.early_stopping, "early_stop", False):
                 break
+
+        # Save Final Checkpoint
+        barrier()
+        model_cfg = getattr(self.policy_model, "model_config", None) or getattr(self.policy_model, "config", None)
+        self.checkpoint_manager.save_checkpoint(
+            file_name="checkpoint_dpo_final.pt",
+            model=self.policy_model,
+            optimizer=self.optimizer,
+            scheduler=self.scheduler,
+            config=self.config,
+            step=self.global_step,
+            epoch=self.epochs - 1,
+            best_loss=self.best_eval_loss,
+            is_periodic=False,
+            model_config=model_cfg if isinstance(model_cfg, ModelConfig) else None,
+            world_size=self.world_size,
+            global_batch_size=self.effective_global_batch,
+            local_batch_size=self.micro_batch_size,
+            gradient_accumulation_steps=self.gradient_accumulation_steps,
+            context_length=getattr(self.config, "context_length", 2048),
+            device=self.device,
+        )
+        barrier()
 
         # Save Experiment Manifest
         if is_rank_0():
