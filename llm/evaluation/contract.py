@@ -173,8 +173,10 @@ class RunDirectoryManager:
         self.seed = seed
 
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        self.run_id = f"run_{timestamp}_seed{seed}"
-        self.run_dir = os.path.join(self.base_dir, self.model_name, self.checkpoint_tag, self.run_id)
+        self.run_id = f"run_{timestamp}"
+        # Clean, intuitive structure: evaluations/base/v2/run_YYYYMMDD_HHMMSS
+        model_slug = "v2" if "v2" in self.model_name.lower() else self.model_name.lower()
+        self.run_dir = os.path.join(self.base_dir, model_slug, self.run_id)
 
         # Subdirectories for distinct evaluation pillars
         self.lm_dir = os.path.join(self.run_dir, "language_modeling")
