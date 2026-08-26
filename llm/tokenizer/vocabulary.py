@@ -101,6 +101,10 @@ class Vocabulary:
             raise KeyError(f"Token '{token}' not found in vocabulary.")
         return res
 
+    def is_special(self, token_id: int) -> bool:
+        """Check if a given token ID is a special token."""
+        return token_id in self._id_to_special_token
+
     def get_special_token_str(self, token_id: int) -> Optional[str]:
         """Get human-readable special token string if token_id is special."""
         return self._id_to_special_token.get(token_id)
