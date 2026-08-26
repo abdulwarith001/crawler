@@ -67,7 +67,7 @@ def build_generator_from_model(
         device = torch.device(device_str)
 
     tokenizer = Tokenizer.load(tokenizer_path)
-    state = torch.load(checkpoint_path, map_location="cpu")
+    state = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     model_cfg = state.get("model_config") or ModelConfig()
     model = GPTModel(model_cfg)
     model.load_state_dict(state.get("model_state_dict", state))
@@ -80,7 +80,7 @@ def build_generator_from_model(
         prompt_text = formatter.format_dialogue(messages)
         prompt_ids = tokenizer.encode(prompt_text, allowed_special=True)
         input_tensor = torch.tensor([prompt_ids], dtype=torch.long, device=device)
-        eos_id = getattr(tokenizer.vocab, "_special_token_to_id", {}).get("<eos>", 3)
+        eos_id = tokenizer.vocab.get("<|endofdoc|>") or tokenizer.vocab.get("<|im_end|>") or tokenizer.vocab.get("<eos>") or 3
         generated_ids = prompt_ids.copy()
 
         with torch.no_grad():
