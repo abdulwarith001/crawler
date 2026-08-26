@@ -10,6 +10,7 @@ from .adapters import (
     HuggingFaceDPOAdapter,
     SyntheticSeedDPOAdapter,
     NylonIdentityDPOAdapter,
+    NylonBehaviorDPOAdapter,
 )
 from .dedup import DPODeduplicator, NylonIntegrityGuard, DPOIdentityFilter
 from .splitting import DPOSplitter
@@ -28,6 +29,7 @@ __all__ = [
     "HuggingFaceDPOAdapter",
     "SyntheticSeedDPOAdapter",
     "NylonIdentityDPOAdapter",
+    "NylonBehaviorDPOAdapter",
     "DPODeduplicator",
     "NylonIntegrityGuard",
     "DPOIdentityFilter",

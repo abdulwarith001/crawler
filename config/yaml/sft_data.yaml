@@ -76,6 +76,21 @@ pillars:
         capabilities:
           ["multi_turn_chat", "editing", "summarization", "structured_dialogue"]
 
+      - name: "communication_behavior"
+        adapter: "messages"
+        generator: "communication_behavior"
+        format: "jsonl"
+        max_quota: 400
+        pillar: "conversation"
+        capabilities:
+          [
+            "technical_rigor",
+            "first_principles_analogies",
+            "intelligent_wit",
+            "anti_sycophancy",
+            "contextual_restraint",
+          ]
+
   constraints:
     weight: 0.10 # 10% Instruction Following & Constraint Compliance (5,000 samples)
     sources:

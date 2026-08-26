@@ -42,4 +42,4 @@ max_checkpoints_to_keep: 2                                         # Checkpoint 
 # ─── 6. Output & Versioning ───────────────────────────────────────────────────
 seed: 42                                                           # Deterministic PRNG seed
 version: v2                                              # Run version tag (saved to checkpoints/nylon_v1_sft/)
-output_dir: checkpoints                                            # Root checkpoint storage directory
+output_dir: checkpoints/sft                                            # Root checkpoint storage directory

@@ -1,0 +1,77 @@
+# ==============================================================================
+# 📥 Foundation Model Evaluation Benchmark Fetcher Configuration (Nylon V1)
+# ==============================================================================
+#
+# Usage:
+#   python -m cli.eval.fetch_benchmarks --config config/yaml/benchmarks.yaml
+#   python -m cli.eval.fetch_benchmarks --config config/yaml/benchmarks.yaml --all
+# ==============================================================================
+
+version: "1.0.0"
+output_dir: "evaluations/benchmarks"
+
+# ─── 1. Academic & Industry Benchmark Configurations ──────────────────────────
+benchmarks:
+  humaneval:
+    enabled: true
+    name: "OpenAI HumanEval"
+    url: "https://raw.githubusercontent.com/openai/human-eval/master/data/HumanEval.jsonl.gz"
+    format: "gzip_jsonl"
+    splits: ["validation", "test"]
+
+  gsm8k:
+    enabled: true
+    name: "OpenAI GSM8K (Grade School Math)"
+    url: "https://raw.githubusercontent.com/openai/grade-school-math/master/grade_school_math/data/test.jsonl"
+    format: "raw_jsonl"
+    splits: ["validation", "test"]
+
+  mmlu:
+    enabled: true
+    name: "MMLU (Massive Multitask Language Understanding)"
+    hf_dataset: "cais/mmlu"
+    format: "hf_server"
+    limit_per_subject: 100
+    splits: ["validation", "test"]
+    subjects:
+      - "abstract_algebra"
+      - "college_computer_science"
+      - "college_mathematics"
+      - "conceptual_physics"
+      - "elementary_mathematics"
+      - "high_school_biology"
+      - "high_school_chemistry"
+      - "high_school_physics"
+      - "machine_learning"
+      - "formal_logic"
+      - "philosophy"
+      - "world_religions"
+      - "econometrics"
+      - "sociology"
+
+  arc:
+    enabled: true
+    name: "AI2 Reasoning Challenge (ARC-Challenge)"
+    hf_dataset: "allenai/ai2_arc"
+    config_name: "ARC-Challenge"
+    format: "hf_server"
+    limit: 100
+    splits: ["validation", "test"]
+
+  hellaswag:
+    enabled: true
+    name: "HellaSwag (Common Sense Reasoning)"
+    hf_dataset: "Rowan/hellaswag"
+    config_name: "default"
+    format: "hf_server"
+    limit: 100
+    splits: ["validation", "test"]
+
+  openbookqa:
+    enabled: true
+    name: "OpenBookQA (Scientific Fact Association)"
+    hf_dataset: "allenai/openbookqa"
+    config_name: "main"
+    format: "hf_server"
+    limit: 100
+    splits: ["validation", "test"]

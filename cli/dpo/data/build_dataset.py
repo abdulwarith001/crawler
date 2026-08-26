@@ -76,6 +76,13 @@ def main():
                         pillar="safety",
                         max_quota=quota or 20,
                     )
+                elif src_format in ("behavior_dpo", "witty_dpo", "behavior"):
+                    from llm.dpo.data.adapters import NylonBehaviorDPOAdapter
+                    pipeline.add_source(
+                        NylonBehaviorDPOAdapter(),
+                        pillar=pillar_name,
+                        max_quota=quota or 300,
+                    )
                 elif src_format == "local" and src.get("file_path"):
                     pipeline.add_local_source(
                         file_path=src["file_path"],

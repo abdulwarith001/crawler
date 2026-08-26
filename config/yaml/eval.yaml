@@ -8,10 +8,9 @@
 #   python -m cli.eval.run --config config/yaml/eval.yaml --limit 20
 # ==============================================================================
 
-# ─── 1. Model & Tokenizer Paths ───────────────────────────────────────────────
-checkpoint: checkpoints/v2/checkpoint_medium_step_15000.pt  # Target PyTorch model checkpoint (.pt)
+checkpoint: checkpoints/v2/best_checkpoint_medium.pt  # Target PyTorch model checkpoint (.pt)
 tokenizer: models/v2/tokenizer                              # Trained Tokenizer directory
-eval_data_dir: data/v2_eval                                 # Pre-tokenized binary evaluation datasets directory (.bin)
+eval_data_dir: data/v2                                      # Pre-tokenized binary evaluation datasets directory (.bin)
 output_dir: evaluations/base                                # Root directory for saving immutable evaluation run reports
 
 # ─── 2. Evaluation Scope & Split ──────────────────────────────────────────────
@@ -28,7 +27,7 @@ suite: all
 # Target Split:
 #   - 'validation' : Standard development evaluation
 #   - 'test'       : Locked scientific test evaluation asset (Fail-loud protected)
-split: validation
+split: test
 
 # Limit: Optional integer to cap evaluated batches/examples (Set to null for full benchmark run)
 limit: null

@@ -40,39 +40,34 @@
       "description": "Complete pipeline outputs directory",
       "paths": ["output"]
     },
-    "sft_prepared": {
+    "alignment_data": {
       "enabled": false,
-      "description": "Standardized Stage 2 SFT dataset files",
-      "paths": ["output/sft"]
+      "description": "Standardized Stage 2 SFT and Stage 3 DPO dataset files",
+      "paths": ["output/sft", "output/dpo"]
     },
     "checkpoints": {
-      "enabled": false,
+      "enabled": true,
       "description": "PyTorch training checkpoints and optimizer states",
       "paths": ["checkpoints"]
     },
     "models": {
-      "enabled": true,
+      "enabled": false,
       "description": "Trained model weights and tokenizer files",
       "paths": ["models"]
     },
     "binary_data": {
-      "enabled": true,
+      "enabled": false,
       "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin)",
       "paths": ["data"]
     },
-    "experiments": {
-      "enabled": false,
-      "description": "Experiment configurations and historical runs",
-      "paths": ["experiments"]
-    },
     "evaluations": {
-      "enabled": false,
+      "enabled": true,
       "description": "Automated evaluation benchmarks and logs",
-      "paths": ["evaluations"]
+      "paths": ["evaluations", "reports"]
     },
     "training_history": {
-      "enabled": false,
-      "description": "Training logs, TensorBoard events, and historical metrics",
+      "enabled": true,
+      "description": "Training logs, run metadata, and historical metrics",
       "paths": ["training"]
     }
   }

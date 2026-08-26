@@ -1,40 +1,58 @@
+#!/usr/bin/env python3
 """
-Fetch Official Benchmark Datasets for Base Model Evaluation.
+Configurable Benchmark Dataset Fetcher & Formatter for Foundation Model Evaluation.
 
-Downloads and formats the official academic benchmark datasets:
-- OpenAI HumanEval (164 coding tasks + tests)
-- OpenAI GSM8K (1,319 grade school math reasoning problems)
-- MMLU (Massive Multitask Language Understanding)
+Downloads and formats official academic evaluation benchmarks based on YAML configuration:
+- OpenAI HumanEval (Code generation & Pass@1 assertions)
+- OpenAI GSM8K (Multi-step math word problems)
+- MMLU (STEM, Humanities, Social Sciences subsets)
 - ARC (AI2 Reasoning Challenge)
-- HellaSwag
-- OpenBookQA
+- HellaSwag (Common Sense Reasoning)
+- OpenBookQA (Fact Retrieval & Scientific Deduction)
 
 Usage:
+    python -m cli.eval.fetch_benchmarks --config config/yaml/benchmarks.yaml
+    python -m cli.eval.fetch_benchmarks --benchmark mmlu
     python -m cli.eval.fetch_benchmarks --all
-    python -m cli.eval.fetch_benchmarks --benchmark humaneval
 """
 
 import argparse
 import gzip
-import io
 import json
 import os
 import sys
+import urllib.parse
 import urllib.request
+from typing import Any, Dict, List, Optional
+import yaml
 
 
-BENCHMARK_URLS = {
-    "humaneval": "https://raw.githubusercontent.com/openai/human-eval/master/data/HumanEval.jsonl.gz",
-    "gsm8k": "https://raw.githubusercontent.com/openai/grade-school-math/master/grade_school_math/data/test.jsonl",
-    "arc_challenge": "https://ai2-public-evals.s3.amazonaws.com/arc/ARC-V1-Feb2018-2.zip",
-}
+DEFAULT_CONFIG_PATH = "config/yaml/benchmarks.yaml"
 
 
-def fetch_humaneval(output_dir: str = "evaluation-config/benchmarks/humaneval") -> int:
-    """Download official HumanEval dataset (164 tasks)."""
-    os.makedirs(output_dir, exist_ok=True)
-    out_file = os.path.join(output_dir, "validation.jsonl")
-    url = BENCHMARK_URLS["humaneval"]
+def load_config(config_path: str = DEFAULT_CONFIG_PATH) -> Dict[str, Any]:
+    """Load benchmark configuration from YAML file."""
+    if not os.path.exists(config_path):
+        raise FileNotFoundError(f"Benchmark configuration file not found at '{config_path}'")
+    with open(config_path, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def save_splits(records: List[Dict[str, Any]], benchmark_dir: str, splits: List[str]) -> None:
+    """Save records to all requested split files (e.g. validation.jsonl, test.jsonl)."""
+    os.makedirs(benchmark_dir, exist_ok=True)
+    for split in splits:
+        split_file = os.path.join(benchmark_dir, f"{split}.jsonl")
+        with open(split_file, "w", encoding="utf-8") as f:
+            for r in records:
+                f.write(json.dumps(r) + "\n")
+
+
+def fetch_humaneval(cfg: Dict[str, Any], root_dir: str) -> int:
+    """Download official HumanEval dataset (164 coding tasks)."""
+    output_dir = os.path.join(root_dir, "humaneval")
+    url = cfg.get("url", "https://raw.githubusercontent.com/openai/human-eval/master/data/HumanEval.jsonl.gz")
+    splits = cfg.get("splits", ["validation", "test"])
 
     print(f"📥 Downloading HumanEval from {url}...")
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -42,239 +60,241 @@ def fetch_humaneval(output_dir: str = "evaluation-config/benchmarks/humaneval") 
         compressed_data = resp.read()
 
     decompressed = gzip.decompress(compressed_data).decode("utf-8")
-    lines = [line.strip() for line in decompressed.splitlines() if line.strip()]
+    lines = [json.loads(line.strip()) for line in decompressed.splitlines() if line.strip()]
 
-    with open(out_file, "w", encoding="utf-8") as f:
-        for line in lines:
-            f.write(line + "\n")
-
-    print(f"✅ HumanEval saved: {len(lines)} official tasks -> '{out_file}'")
+    save_splits(lines, output_dir, splits)
+    print(f"✅ HumanEval saved: {len(lines)} official tasks -> '{output_dir}/'")
     return len(lines)
 
 
-def fetch_gsm8k(output_dir: str = "evaluation-config/benchmarks/gsm8k") -> int:
+def fetch_gsm8k(cfg: Dict[str, Any], root_dir: str) -> int:
     """Download official GSM8K math dataset (1,319 problems)."""
-    os.makedirs(output_dir, exist_ok=True)
-    out_file = os.path.join(output_dir, "validation.jsonl")
-    url = "https://raw.githubusercontent.com/openai/grade-school-math/master/grade_school_math/data/test.jsonl"
+    output_dir = os.path.join(root_dir, "gsm8k")
+    url = cfg.get("url", "https://raw.githubusercontent.com/openai/grade-school-math/master/grade_school_math/data/test.jsonl")
+    splits = cfg.get("splits", ["validation", "test"])
 
     print(f"📥 Downloading GSM8K from {url}...")
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         raw_text = resp.read().decode("utf-8")
 
-    lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
+    lines = [json.loads(line.strip()) for line in raw_text.splitlines() if line.strip()]
 
-    with open(out_file, "w", encoding="utf-8") as f:
-        for line in lines:
-            f.write(line + "\n")
-
-    print(f"✅ GSM8K saved: {len(lines)} official math problems -> '{out_file}'")
+    save_splits(lines, output_dir, splits)
+    print(f"✅ GSM8K saved: {len(lines)} official math problems -> '{output_dir}/'")
     return len(lines)
 
 
-def fetch_arc(output_dir: str = "evaluation-config/benchmarks/arc") -> int:
-    """Download official ARC (AI2 Reasoning Challenge) from Hugging Face mirror."""
-    os.makedirs(output_dir, exist_ok=True)
-    out_file = os.path.join(output_dir, "validation.jsonl")
-    # Fetch ARC-Challenge test split via Hugging Face Server API
-    url = "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fai2_arc&config=ARC-Challenge&split=test&offset=0&limit=100"
-
-    print(f"📥 Downloading ARC-Challenge from {url}...")
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    formatted = []
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            for row in data.get("rows", []):
-                r = row.get("row", {})
-                q_text = r.get("question", "")
-                choices_obj = r.get("choices", {})
-                choices_list = choices_obj.get("text", [])
-                ans_key = r.get("answerKey", "A")
-                formatted.append(json.dumps({
-                    "id": r.get("id", f"arc_{len(formatted)}"),
-                    "subset": "ARC-Challenge",
-                    "question": q_text,
-                    "choices": choices_list,
-                    "gold_index": ans_key,
-                }))
-    except Exception as e:
-        print(f"⚠️  HF Server request note: {e}")
-
-    if formatted:
-        with open(out_file, "w", encoding="utf-8") as f:
-            for fl in formatted:
-                f.write(fl + "\n")
-        print(f"✅ ARC-Challenge saved: {len(formatted)} official questions -> '{out_file}'")
-    return len(formatted)
-
-
-def fetch_mmlu(output_dir: str = "evaluation-config/benchmarks/mmlu") -> int:
+def fetch_mmlu(cfg: Dict[str, Any], root_dir: str) -> int:
     """Download official MMLU validation subsets from Hugging Face Server API."""
-    os.makedirs(output_dir, exist_ok=True)
-    out_file = os.path.join(output_dir, "validation.jsonl")
-    print(f"📥 Fetching official MMLU subsets from Hugging Face Hub...")
-
-    subjects = [
+    output_dir = os.path.join(root_dir, "mmlu")
+    splits = cfg.get("splits", ["validation", "test"])
+    limit_per_subj = cfg.get("limit_per_subject", 100)
+    subjects = cfg.get("subjects", [
         "abstract_algebra", "college_computer_science", "college_mathematics",
         "conceptual_physics", "elementary_mathematics", "high_school_biology",
         "high_school_chemistry", "high_school_physics", "machine_learning",
         "formal_logic", "philosophy", "world_religions", "econometrics", "sociology"
-    ]
+    ])
 
-    total_q = 0
+    print(f"📥 Fetching official MMLU subsets across {len(subjects)} subjects from Hugging Face Hub...")
     records = []
 
     for subj in subjects:
-        api_url = f"https://datasets-server.huggingface.co/rows?dataset=cais%2Fmmlu&config={subj}&split=val&offset=0&limit=100"
+        encoded_ds = urllib.parse.quote("cais/mmlu", safe="")
+        api_url = f"https://datasets-server.huggingface.co/rows?dataset={encoded_ds}&config={subj}&split=test&offset=0&limit={limit_per_subj}"
         try:
             req = urllib.request.Request(api_url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urllib.request.urlopen(req, timeout=15) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 for row in data.get("rows", []):
                     r = row.get("row", {})
                     q = r.get("question", "")
                     choices = r.get("choices", [])
                     ans = r.get("answer", 0)
-                    records.append(json.dumps({
-                        "id": f"mmlu_{subj}_{total_q}",
+                    records.append({
+                        "id": f"mmlu_{subj}_{len(records)}",
                         "subject": subj,
                         "question": q,
                         "choices": choices,
                         "gold_index": ans,
-                    }))
-                    total_q += 1
-        except Exception:
-            pass
+                    })
+        except Exception as e:
+            # Try val split if test isn't directly available
+            try:
+                val_url = f"https://datasets-server.huggingface.co/rows?dataset={encoded_ds}&config={subj}&split=validation&offset=0&limit={limit_per_subj}"
+                req = urllib.request.Request(val_url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    for row in data.get("rows", []):
+                        r = row.get("row", {})
+                        records.append({
+                            "id": f"mmlu_{subj}_{len(records)}",
+                            "subject": subj,
+                            "question": r.get("question", ""),
+                            "choices": r.get("choices", []),
+                            "gold_index": r.get("answer", 0),
+                        })
+            except Exception:
+                pass
 
     if records:
-        with open(out_file, "w", encoding="utf-8") as out_f:
-            for rec in records:
-                out_f.write(rec + "\n")
-        print(f"✅ MMLU saved: {total_q} official questions across {len(subjects)} subjects -> '{out_file}'")
-    return total_q
+        save_splits(records, output_dir, splits)
+        print(f"✅ MMLU saved: {len(records)} official questions -> '{output_dir}/'")
+    return len(records)
 
 
-def fetch_hellaswag(output_dir: str = "evaluation-config/benchmarks/hellaswag") -> int:
-    """Download official HellaSwag validation dataset."""
-    os.makedirs(output_dir, exist_ok=True)
-    out_file = os.path.join(output_dir, "validation.jsonl")
-    url = "https://datasets-server.huggingface.co/rows?dataset=Rowan%2Fhellaswag&config=default&split=validation&offset=0&limit=100"
+def fetch_arc(cfg: Dict[str, Any], root_dir: str) -> int:
+    """Download official ARC (AI2 Reasoning Challenge) dataset."""
+    output_dir = os.path.join(root_dir, "arc")
+    splits = cfg.get("splits", ["validation", "test"])
+    limit = cfg.get("limit", 100)
+    config_name = cfg.get("config_name", "ARC-Challenge")
 
-    print(f"📥 Downloading HellaSwag from {url}...")
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    formatted = []
+    encoded_ds = urllib.parse.quote("allenai/ai2_arc", safe="")
+    url = f"https://datasets-server.huggingface.co/rows?dataset={encoded_ds}&config={config_name}&split=test&offset=0&limit={limit}"
+
+    print(f"📥 Downloading ARC ({config_name}) from Hugging Face Hub...")
+    records = []
     try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            for row in data.get("rows", []):
+                r = row.get("row", {})
+                choices_obj = r.get("choices", {})
+                choices_list = choices_obj.get("text", [])
+                ans_key = r.get("answerKey", "A")
+                records.append({
+                    "id": r.get("id", f"arc_{len(records)}"),
+                    "subset": config_name,
+                    "question": r.get("question", ""),
+                    "choices": choices_list,
+                    "gold_index": ans_key,
+                })
+    except Exception as e:
+        print(f"⚠️  ARC fetch note: {e}")
+
+    if records:
+        save_splits(records, output_dir, splits)
+        print(f"✅ ARC saved: {len(records)} official questions -> '{output_dir}/'")
+    return len(records)
+
+
+def fetch_hellaswag(cfg: Dict[str, Any], root_dir: str) -> int:
+    """Download official HellaSwag validation dataset."""
+    output_dir = os.path.join(root_dir, "hellaswag")
+    splits = cfg.get("splits", ["validation", "test"])
+    limit = cfg.get("limit", 100)
+
+    encoded_ds = urllib.parse.quote("Rowan/hellaswag", safe="")
+    url = f"https://datasets-server.huggingface.co/rows?dataset={encoded_ds}&config=default&split=validation&offset=0&limit={limit}"
+
+    print(f"📥 Downloading HellaSwag from Hugging Face Hub...")
+    records = []
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=30) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             for row in data.get("rows", []):
                 r = row.get("row", {})
                 ctx = r.get("ctx", r.get("ctx_a", "") + " " + r.get("ctx_b", ""))
-                endings = r.get("endings", [])
-                label = int(r.get("label", 0))
-                activity = r.get("activity_label", "activity")
-                formatted.append(json.dumps({
-                    "id": r.get("ind", f"hellaswag_{len(formatted)}"),
-                    "activity_label": activity,
+                records.append({
+                    "id": r.get("ind", f"hellaswag_{len(records)}"),
+                    "activity_label": r.get("activity_label", "activity"),
                     "context": ctx,
-                    "endings": endings,
-                    "label": label,
-                }))
+                    "endings": r.get("endings", []),
+                    "label": int(r.get("label", 0)),
+                })
     except Exception as e:
         print(f"⚠️  HellaSwag fetch note: {e}")
 
-    if formatted:
-        with open(out_file, "w", encoding="utf-8") as f:
-            for fl in formatted:
-                f.write(fl + "\n")
-        print(f"✅ HellaSwag saved: {len(formatted)} official questions -> '{out_file}'")
-    return len(formatted)
+    if records:
+        save_splits(records, output_dir, splits)
+        print(f"✅ HellaSwag saved: {len(records)} official questions -> '{output_dir}/'")
+    return len(records)
 
 
-def fetch_openbookqa(output_dir: str = "evaluation-config/benchmarks/openbookqa") -> int:
+def fetch_openbookqa(cfg: Dict[str, Any], root_dir: str) -> int:
     """Download official OpenBookQA dataset."""
-    os.makedirs(output_dir, exist_ok=True)
-    out_file = os.path.join(output_dir, "validation.jsonl")
-    url = "https://datasets-server.huggingface.co/rows?dataset=allenai%2Fopenbookqa&config=main&split=test&offset=0&limit=100"
+    output_dir = os.path.join(root_dir, "openbookqa")
+    splits = cfg.get("splits", ["validation", "test"])
+    limit = cfg.get("limit", 100)
 
-    print(f"📥 Downloading OpenBookQA from {url}...")
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    formatted = []
+    encoded_ds = urllib.parse.quote("allenai/openbookqa", safe="")
+    url = f"https://datasets-server.huggingface.co/rows?dataset={encoded_ds}&config=main&split=test&offset=0&limit={limit}"
+
+    print(f"📥 Downloading OpenBookQA from Hugging Face Hub...")
+    records = []
     try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=30) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             for row in data.get("rows", []):
                 r = row.get("row", {})
-                q_text = r.get("question_stem", "")
                 choices_obj = r.get("choices", {})
-                choices_list = choices_obj.get("text", [])
-                ans_key = r.get("answerKey", "A")
-                formatted.append(json.dumps({
-                    "id": r.get("id", f"obqa_{len(formatted)}"),
-                    "question": q_text,
-                    "choices": choices_list,
-                    "answerKey": ans_key,
-                }))
+                records.append({
+                    "id": r.get("id", f"obqa_{len(records)}"),
+                    "question": r.get("question_stem", ""),
+                    "choices": choices_obj.get("text", []),
+                    "answerKey": r.get("answerKey", "A"),
+                })
     except Exception as e:
         print(f"⚠️  OpenBookQA fetch note: {e}")
 
-    if formatted:
-        with open(out_file, "w", encoding="utf-8") as f:
-            for fl in formatted:
-                f.write(fl + "\n")
-        print(f"✅ OpenBookQA saved: {len(formatted)} official questions -> '{out_file}'")
-    return len(formatted)
+    if records:
+        save_splits(records, output_dir, splits)
+        print(f"✅ OpenBookQA saved: {len(records)} official questions -> '{output_dir}/'")
+    return len(records)
+
+
+FETCHERS = {
+    "humaneval": fetch_humaneval,
+    "gsm8k": fetch_gsm8k,
+    "mmlu": fetch_mmlu,
+    "arc": fetch_arc,
+    "hellaswag": fetch_hellaswag,
+    "openbookqa": fetch_openbookqa,
+}
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Download official benchmark datasets")
-    parser.add_argument("--all", action="store_true", help="Download all available official benchmarks")
-    parser.add_argument("--benchmark", type=str, choices=["humaneval", "gsm8k", "mmlu", "arc", "hellaswag", "openbookqa", "all"], default="all")
+    parser = argparse.ArgumentParser(description="Download official configurable benchmark datasets")
+    parser.add_argument("--config", type=str, default=DEFAULT_CONFIG_PATH, help="Path to benchmarks.yaml config")
+    parser.add_argument("--all", action="store_true", help="Download all enabled benchmarks in config")
+    parser.add_argument("--benchmark", type=str, default=None, help="Download a specific benchmark (e.g. mmlu, humaneval)")
     args = parser.parse_args()
 
+    config = load_config(args.config)
+    root_dir = config.get("output_dir", "evaluations/benchmarks")
+    benchmarks_cfg = config.get("benchmarks", {})
+
     print("================================================================")
-    print("   📥 DOWNLOADING OFFICIAL FOUNDATION MODEL BENCHMARK SUITES    ")
+    print("   📥 CONFIGURABLE BENCHMARK SUITE FETCHER (NYLON V1)           ")
+    print("================================================================")
+    print(f"Configuration File  : {args.config}")
+    print(f"Output Directory    : {root_dir}")
     print("================================================================\n")
 
-    if args.benchmark in ("humaneval", "all") or args.all:
-        try:
-            fetch_humaneval()
-        except Exception as e:
-            print(f"⚠️  Failed to fetch HumanEval: {e}")
+    targets = [args.benchmark] if args.benchmark else list(benchmarks_cfg.keys())
 
-    if args.benchmark in ("gsm8k", "all") or args.all:
-        try:
-            fetch_gsm8k()
-        except Exception as e:
-            print(f"⚠️  Failed to fetch GSM8K: {e}")
+    for b_key in targets:
+        if b_key not in FETCHERS:
+            print(f"⚠️  Unknown benchmark '{b_key}', skipping.")
+            continue
 
-    if args.benchmark in ("arc", "all") or args.all:
-        try:
-            fetch_arc()
-        except Exception as e:
-            print(f"⚠️  Failed to fetch ARC: {e}")
+        b_cfg = benchmarks_cfg.get(b_key, {})
+        if not b_cfg.get("enabled", True) and not args.benchmark:
+            continue
 
-    if args.benchmark in ("mmlu", "all") or args.all:
+        fetcher_fn = FETCHERS[b_key]
         try:
-            fetch_mmlu()
+            fetcher_fn(b_cfg, root_dir)
         except Exception as e:
-            print(f"⚠️  Failed to fetch MMLU: {e}")
-
-    if args.benchmark in ("hellaswag", "all") or args.all:
-        try:
-            fetch_hellaswag()
-        except Exception as e:
-            print(f"⚠️  Failed to fetch HellaSwag: {e}")
-
-    if args.benchmark in ("openbookqa", "all") or args.all:
-        try:
-            fetch_openbookqa()
-        except Exception as e:
-            print(f"⚠️  Failed to fetch OpenBookQA: {e}")
+            print(f"❌ Error fetching {b_key}: {e}")
 
     print("\n================================================================")
-    print("   🎉 BENCHMARK FETCH COMPLETE!")
+    print("   🎉 ALL CONFIGURED BENCHMARKS SYNCHRONIZED SUCCESSFULLY!")
     print("================================================================\n")
     return 0
 

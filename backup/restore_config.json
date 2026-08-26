@@ -25,20 +25,15 @@
       "description": "Transformed pretraining dataset streams",
       "paths": ["output/transformed", "output/transformed/*", "output/transformed/**"]
     },
-    "sft_prepared": {
+    "alignment_data": {
       "enabled": false,
-      "description": "Standardized Stage 2 SFT dataset files",
-      "paths": ["data/sft_prepared.jsonl", "data/sft", "data/sft/*", "data/sft/**"]
+      "description": "Standardized Stage 2 SFT and Stage 3 DPO dataset files",
+      "paths": ["output/sft", "output/sft/*", "output/sft/**", "output/dpo", "output/dpo/*", "output/dpo/**"]
     },
     "output": {
       "enabled": false,
       "description": "Complete pipeline outputs directory (raw, corpus, datasets, deduplicated)",
       "paths": ["output", "output/*", "output/**"]
-    },
-    "experiments": {
-      "enabled": false,
-      "description": "Experiment configurations and historical runs",
-      "paths": ["experiments", "experiments/*", "experiments/**"]
     },
     "evaluations": {
       "enabled": false,

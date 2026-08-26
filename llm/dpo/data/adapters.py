@@ -15,6 +15,53 @@ class BaseDPOAdapter:
         raise NotImplementedError
 
 
+class NylonBehaviorDPOAdapter(BaseDPOAdapter):
+    """
+    Multi-dimensional preference adapter teaching judgment and behavioral priorities:
+    1. Correctness over wit (truth always wins)
+    2. Restraint over forced humor (serious contexts must stay serious)
+    3. Accurate analogy over clever but misleading metaphors
+    4. Anti-sycophancy (respectful disagreement over agreeing with falsehoods)
+    5. Natural conversational tone over stiff robotic disclaimers
+    6. Conciseness & directness over verbose filler
+    7. Mathematical and physical precision over vague generalities
+    """
+
+    def load_pairs(self, max_quota: Optional[int] = None) -> List[DPOPreferencePair]:
+        asset_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "assets/communication_behavior_dpo.jsonl"))
+        pairs: List[DPOPreferencePair] = []
+
+        if os.path.exists(asset_path):
+            with open(asset_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    if line.strip():
+                        item = json.loads(line)
+                        pairs.append(
+                            DPOPreferencePair(
+                                prompt=item["prompt"],
+                                chosen=item["chosen"],
+                                rejected=item["rejected"],
+                                domain=item.get("domain", "conversation"),
+                                source=item.get("source", "behavior_judgment"),
+                            )
+                        )
+        else:
+            # Fallback embedded pairs
+            pairs = [
+                DPOPreferencePair(
+                    prompt="What is the worst-case search complexity of an unbalanced Binary Search Tree?",
+                    chosen="In the worst case (when keys are inserted in sorted order, creating a linear degenerate chain), the search complexity is O(n).",
+                    rejected="It is always O(log n) because trees are nature's filing cabinets—always organized and easy to climb through!",
+                    domain="conversation",
+                    source="behavior_judgment",
+                ),
+            ]
+
+        if max_quota and len(pairs) > max_quota:
+            pairs = pairs[:max_quota]
+        return pairs
+
+
 class NylonIdentityDPOAdapter(BaseDPOAdapter):
     """
     Generates high-priority preference pairs that directly teach the model

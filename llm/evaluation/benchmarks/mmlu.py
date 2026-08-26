@@ -100,8 +100,10 @@ class MMLUAdapter(BaseBenchmarkAdapter):
         """
         Load MMLU examples from JSON or JSONL benchmark directory.
         """
-        base_dir = data_dir or os.path.join("evaluation-config", "benchmarks", "mmlu")
+        base_dir = data_dir or (os.path.join("evaluations", "benchmarks", "mmlu") if os.path.exists(os.path.join("evaluations", "benchmarks", "mmlu")) else os.path.join("evaluation", "benchmarks", "mmlu"))
         split_file = os.path.join(base_dir, f"{split}.jsonl")
+        if not os.path.exists(split_file) and os.path.exists(os.path.join(base_dir, "validation.jsonl")):
+            split_file = os.path.join(base_dir, "validation.jsonl")
         alt_json = os.path.join(base_dir, f"{split}.json")
 
         examples: List[MultipleChoiceExample] = []

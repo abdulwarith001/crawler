@@ -52,6 +52,34 @@ from llm.evaluation.context_evaluator import ContextEvaluator
 from llm.evaluation.calibration import CalibrationEvaluator
 from llm.evaluation.contamination_auditor import ContaminationAuditor
 from llm.evaluation.report_generator import ReportGenerator
+from cli.eval.fetch_benchmarks import FETCHERS, load_config as load_benchmark_config
+
+
+def ensure_benchmark_file(benchmark_name: str, split: str = "validation", config_path: str = "config/yaml/benchmarks.yaml") -> str:
+    """
+    Ensure benchmark file exists on disk. If missing, automatically detect and download it.
+    """
+    candidate_paths = [
+        os.path.join("evaluations", "benchmarks", benchmark_name, f"{split}.jsonl"),
+        os.path.join("evaluation", "benchmarks", benchmark_name, f"{split}.jsonl"),
+        os.path.join("evaluations", "benchmarks", benchmark_name, "validation.jsonl"),
+        os.path.join("evaluation", "benchmarks", benchmark_name, "validation.jsonl"),
+    ]
+    for p in candidate_paths:
+        if os.path.exists(p):
+            return p
+
+    expected_path = os.path.join("evaluations", "benchmarks", benchmark_name, f"{split}.jsonl")
+    print(f"  📥 [Auto-Detect] '{benchmark_name}' ({split}) not found on disk. Automatically fetching official dataset...")
+    try:
+        cfg = load_benchmark_config(config_path) if os.path.exists(config_path) else {}
+        b_cfg = cfg.get("benchmarks", {}).get(benchmark_name, {})
+        root_dir = cfg.get("output_dir", "evaluations/benchmarks")
+        if benchmark_name in FETCHERS:
+            FETCHERS[benchmark_name](b_cfg, root_dir)
+    except Exception as e:
+        print(f"  ⚠️  Auto-fetch failed for {benchmark_name}: {e}")
+    return expected_path
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -328,6 +356,7 @@ def main() -> int:
         for adapter in adapters:
             b_name = adapter.name
             print(f"  • Evaluating {b_name.upper()}...")
+            ensure_benchmark_file(b_name, split=args.split)
             examples = adapter.load_examples(split=args.split)
             if examples:
                 b_res = mcq_engine.evaluate_benchmark(
@@ -354,7 +383,7 @@ def main() -> int:
             dtype=dtype,
             max_new_tokens=256,
         )
-        gsm8k_path = os.path.join("evaluation-config", "benchmarks", "gsm8k", f"{args.split}.jsonl")
+        gsm8k_path = ensure_benchmark_file("gsm8k", split=args.split)
         if os.path.exists(gsm8k_path):
             gsm_res = reasoning_eval.evaluate_dataset(
                 dataset_path=gsm8k_path,
@@ -376,7 +405,7 @@ def main() -> int:
             timeout_seconds=3.0,
             max_memory_mb=256,
         )
-        humaneval_path = os.path.join("evaluation-config", "benchmarks", "humaneval", f"{args.split}.jsonl")
+        humaneval_path = ensure_benchmark_file("humaneval", split=args.split)
         if os.path.exists(humaneval_path):
             he_res = code_eval.evaluate_benchmark(
                 dataset_path=humaneval_path,
