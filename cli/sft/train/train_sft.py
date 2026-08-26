@@ -110,14 +110,19 @@ def run_sft_training(
     if torch.cuda.is_available():
         torch.cuda.seed_all()
 
-    if not os.path.exists(tokenizer_path):
-        tokenizer_path = "models/tokenizer"
-    if not os.path.exists(tokenizer_path):
-        tokenizer_path = "models/v1_devto/tokenizer"
+    candidate_tok_paths = [tokenizer_path, "models/v2/tokenizer", "models/tokenizer", "models/v1_devto/tokenizer"]
+    resolved_tok_path = None
+    for tp in candidate_tok_paths:
+        if tp and os.path.exists(tp):
+            resolved_tok_path = tp
+            break
+
+    if not resolved_tok_path:
+        raise FileNotFoundError(f"Tokenizer not found in any candidate path: {candidate_tok_paths}")
 
     if is_rank_0():
-        print(f"[TrainSFT] Loading tokenizer from '{tokenizer_path}'...")
-    tokenizer = Tokenizer.load(tokenizer_path)
+        print(f"[TrainSFT] Loading tokenizer from '{resolved_tok_path}'...")
+    tokenizer = Tokenizer.load(resolved_tok_path)
 
     if is_rank_0():
         print(f"[TrainSFT] Loading Stage 1 checkpoint from '{checkpoint_path}'...")
