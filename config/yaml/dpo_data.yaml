@@ -20,7 +20,6 @@ output_dir: "output/dpo"                          # Final train.jsonl, val.jsonl
 pillars:
   # ───────────────────────────────────────────────────────────────────────────
   # Pillar 1: Code & Systems Engineering (30% -> 30,000 pairs)
-  # Teaches: Clean, typed, bug-free implementations vs slow, buggy, unformatted code
   # ───────────────────────────────────────────────────────────────────────────
   code:
     weight: 0.30
@@ -29,22 +28,21 @@ pillars:
         dataset_name: "HuggingFaceH4/ultrafeedback_binarized"
         split: "train_prefs"
         format: "hf_dpo"
-        max_quota: 30000
+        max_quota: 35000
         pillar: "code"
         capabilities: ["code_generation", "algorithms", "debugging", "typing", "refactoring"]
 
   # ───────────────────────────────────────────────────────────────────────────
-  # Pillar 2: Mathematics & Technical Reasoning (30% -> 30,000 pairs)
-  # Teaches: Multi-step proofs & deductions vs skipped steps and algebra hallucinations
+  # Pillar 2: Mathematics & Technical Reasoning (25% -> 25,000 pairs)
   # ───────────────────────────────────────────────────────────────────────────
   reasoning:
-    weight: 0.30
+    weight: 0.25
     sources:
       - name: "intel_orca_dpo"
         dataset_name: "intel/orca_dpo_pairs"
         split: "train"
         format: "hf_dpo"
-        max_quota: 15000
+        max_quota: 25000
         pillar: "reasoning"
         capabilities: ["logical_deduction", "problem_decomposition", "explanation_depth"]
 
@@ -52,54 +50,50 @@ pillars:
         dataset_name: "argilla/distilabel-math-preference-dpo"
         split: "train"
         format: "hf_dpo"
-        max_quota: 15000
+        max_quota: 25000
         pillar: "reasoning"
         capabilities: ["mathematical_proofs", "algebra_derivation", "arithmetic_verification"]
 
   # ───────────────────────────────────────────────────────────────────────────
   # Pillar 3: General Instruction & Dialogue (30% -> 30,000 pairs)
-  # Teaches: Direct tone, conciseness, clean markdown, zero AI boilerplate fluff
   # ───────────────────────────────────────────────────────────────────────────
   conversation:
     weight: 0.30
     sources:
-      - name: "ultrafeedback_general"
-        dataset_name: "HuggingFaceH4/ultrafeedback_binarized"
-        split: "train_prefs"
+      - name: "anthropic_hh_helpful"
+        dataset_name: "Anthropic/hh-rlhf"
+        split: "train"
         format: "hf_dpo"
-        max_quota: 30000
+        max_quota: 40000
         pillar: "conversation"
         capabilities: ["instruction_following", "zero_fluff", "conciseness", "formatting"]
 
       - name: "communication_behavior_preferences"
         format: "behavior_dpo"
-        max_quota: 300                            # Multi-dimensional preference pairs (judgment & restraint)
+        max_quota: 300
         pillar: "conversation"
         capabilities:
           - "correctness_over_wit"
           - "restraint_over_forced_humor"
           - "anti_sycophancy"
-          - "accurate_analogies"
-          - "natural_engagement"
 
   # ───────────────────────────────────────────────────────────────────────────
-  # Pillar 4: Safety, Alignment & Nuanced Refusal (10% -> 10,000 pairs)
-  # Teaches: Polite refusal of malicious requests without preachy lectures
+  # Pillar 4: Safety, Alignment & Nuanced Refusal (15% -> 15,000 pairs)
   # ───────────────────────────────────────────────────────────────────────────
   safety:
-    weight: 0.10
+    weight: 0.15
     sources:
-      - name: "anthropic_hh_rlhf"
+      - name: "anthropic_hh_safety"
         dataset_name: "Anthropic/hh-rlhf"
         split: "train"
         format: "hf_dpo"
-        max_quota: 10000
+        max_quota: 25000
         pillar: "safety"
         capabilities: ["safety_refusal", "benign_compliance", "non_preachy_tone"]
 
       - name: "nylon_identity_anchor"
         format: "nylon_identity"
-        max_quota: 20                            # Strictly capped at 20 pairs (0.02% of 100k)
+        max_quota: 20
         pillar: "safety"
         capabilities: ["persona", "identity_defense", "creator_attribution"]
 
