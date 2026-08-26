@@ -1,28 +1,25 @@
 # ==============================================================================
-# 📊 Stage 3: DPO Alignment Benchmark & Evaluation Configuration
+# 🔬 Post-DPO Alignment & Delta Evaluation Platform Configuration (Nylon V1)
 # ==============================================================================
 #
 # Usage:
-#   PYTHONPATH=. python3 cli/dpo/eval.py --config config/yaml/dpo_eval.yaml
-#   PYTHONPATH=. python3 cli/dpo/eval.py --policy_checkpoint checkpoints/dpo/best_checkpoint_medium_dpo.pt
+#   python3 -m cli.sft.eval --config config/yaml/dpo_eval.yaml
 # ==============================================================================
 
-# ─── 1. Model Checkpoint Paths ────────────────────────────────────────────────
-policy_checkpoint: "checkpoints/dpo/best_checkpoint_medium_dpo.pt"
-reference_checkpoint: "checkpoints/sft/best_checkpoint_medium.pt"
-tokenizer_dir: "models/tokenizer"
+# ─── 1. Model & Tokenizer Paths ───────────────────────────────────────────────
+checkpoint: "checkpoints/dpo/best_checkpoint_medium_dpo.pt"
+base_checkpoint: "checkpoints/sft/v2/checkpoint_medium_final.pt"  # Measures Delta Gain: SFT -> DPO
+tokenizer: "models/v2/tokenizer"
+output_dir: "evaluations/dpo"
 
-# ─── 2. Evaluation Dataset ────────────────────────────────────────────────────
-eval_dataset: "data/dpo/val.jsonl"
-context_length: 2048
-batch_size: 4
+# ─── 2. Evaluation Suites ─────────────────────────────────────────────────────
+suite: "all"
+limit: 100                                     # Maximum samples per evaluation suite
+temperature: 0.2                               # Deterministic evaluation sampling
+max_new_tokens: 256
+device: "auto"
 
-# ─── 3. DPO Loss & Reward Parameters ──────────────────────────────────────────
-beta: 0.1                                       # DPO temperature scaling factor
-length_normalization: false                     # Sequence length logprob normalization
-
-# ─── 4. Output & Logging ──────────────────────────────────────────────────────
-output_dir: "output/dpo/evaluations"
-save_detailed_metrics: true
-device: "auto"                                  # 'auto', 'cuda', 'mps', 'cpu'
-mixed_precision: "bf16"                         # 'bf16', 'fp16', 'no'
+# ─── 3. Reporting Configuration ───────────────────────────────────────────────
+export_markdown: true
+export_json: true
+include_delta_summary: true
