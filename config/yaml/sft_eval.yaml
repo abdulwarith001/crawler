@@ -12,7 +12,7 @@
 checkpoint: "checkpoints/sft/v2/checkpoint_medium_final.pt"
 base_checkpoint: "checkpoints/v2/best_checkpoint_medium.pt"  # For delta tracking
 tokenizer: "models/v2/tokenizer"
-output_dir: "output/sft/evaluations"
+output_dir: "evaluations/sft"
 
 # ─── 2. Evaluation Suites ─────────────────────────────────────────────────────
 # Enabled Suites:
