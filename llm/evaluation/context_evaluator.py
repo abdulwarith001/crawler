@@ -55,9 +55,11 @@ class ContextEvaluator:
 
         self.model.eval()
 
+        metadata_file = os.path.join(os.path.dirname(dataset_path), "metadata.json")
         for ctx_len in eval_ladder:
             dataset = GPTDataset(
                 file_path=dataset_path,
+                metadata_path=metadata_file,
                 context_length=ctx_len,
                 return_tensors="pt",
             )

@@ -32,11 +32,36 @@ class DatasetLoader:
         self.path = path
         self.metadata_path = metadata
 
-        if not os.path.exists(self.path):
-            raise DatasetFileNotFoundError(f"Binary dataset file not found: '{self.path}'")
+        # 1. Resolve metadata manifest path
+        resolved_metadata_path = self.metadata_path
+        if not os.path.exists(resolved_metadata_path):
+            sibling_metadata = os.path.join(os.path.dirname(self.path), "metadata.json")
+            if os.path.exists(sibling_metadata):
+                resolved_metadata_path = sibling_metadata
 
-        # 1. Load metadata manifest
-        self.metadata = DatasetMetadata.load(self.metadata_path)
+        if os.path.exists(resolved_metadata_path):
+            self.metadata = DatasetMetadata.load(resolved_metadata_path)
+        else:
+            # Fallback to standard uint16 (vocab_size < 65536)
+            self.metadata = DatasetMetadata(
+                corpus_path="",
+                tokenizer_path="models/v2/tokenizer",
+                tokenizer_version="v2",
+                vocab_size=32768,
+                dtype="uint16",
+                train_split=0.9,
+                seed=42,
+                total_documents=0,
+                skipped_documents=0,
+                total_tokens=0,
+                train_tokens=0,
+                validation_tokens=0,
+                average_tokens_per_document=0.0,
+                encoding_time_seconds=0.0,
+                created_at="",
+                corpus_sha256="",
+                tokenizer_sha256="",
+            )
 
         # 2. Determine NumPy dtype
         if self.metadata.dtype == "uint16" or self.metadata.vocab_size < 65536:

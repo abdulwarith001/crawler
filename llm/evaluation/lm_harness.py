@@ -83,9 +83,11 @@ class LanguageModelingHarness:
             raise FileNotFoundError(f"Evaluation dataset '{dataset_path}' not found.")
 
         dataset_sha256 = compute_file_sha256(dataset_path)
+        metadata_file = os.path.join(os.path.dirname(dataset_path), "metadata.json")
 
         dataset = GPTDataset(
             file_path=dataset_path,
+            metadata_path=metadata_file,
             context_length=self.context_length,
             return_tensors="pt",
         )
