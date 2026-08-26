@@ -35,5 +35,6 @@ log_interval: 10
 eval_interval: 100
 checkpoint_interval: 500
 max_checkpoints_to_keep: 3
-early_stopping_patience: 3
+early_stopping_patience: null               # Disabled: allow the full 8,841-step epoch to execute
 early_stopping_min_delta: 0.001
+max_eval_batches: 100                       # Fast validation sampling (100 batches = 200 pairs)

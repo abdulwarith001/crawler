@@ -272,8 +272,11 @@ class DPOTrainer:
         total_rejected_reward = 0.0
         num_batches = 0
 
+        max_eval_batches = getattr(self.config, "max_eval_batches", 100)
         with torch.no_grad():
-            for batch in self.eval_loader:
+            for i, batch in enumerate(self.eval_loader):
+                if max_eval_batches is not None and i >= max_eval_batches:
+                    break
                 chosen_input_ids = batch["chosen_input_ids"].to(self.device)
                 chosen_labels = batch["chosen_labels"].to(self.device)
                 rejected_input_ids = batch["rejected_input_ids"].to(self.device)
