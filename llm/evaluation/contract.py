@@ -172,11 +172,24 @@ class RunDirectoryManager:
         self.checkpoint_tag = checkpoint_tag
         self.seed = seed
 
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        self.run_id = f"run_{timestamp}"
-        # Clean, intuitive structure: evaluations/base/v2/run_YYYYMMDD_HHMMSS
+        # Clean, intuitive sequential structure: evaluations/base/v2/run-01, run-02, ...
         model_slug = "v2" if "v2" in self.model_name.lower() else self.model_name.lower()
-        self.run_dir = os.path.join(self.base_dir, model_slug, self.run_id)
+        parent_dir = os.path.join(self.base_dir, model_slug)
+        os.makedirs(parent_dir, exist_ok=True)
+
+        existing = [
+            d for d in os.listdir(parent_dir)
+            if os.path.isdir(os.path.join(parent_dir, d)) and d.startswith("run-")
+        ]
+        run_numbers = []
+        for d in existing:
+            try:
+                run_numbers.append(int(d.split("-")[1]))
+            except Exception:
+                pass
+        next_num = max(run_numbers, default=0) + 1
+        self.run_id = f"run-{next_num:02d}"
+        self.run_dir = os.path.join(parent_dir, self.run_id)
 
         # Subdirectories for distinct evaluation pillars
         self.lm_dir = os.path.join(self.run_dir, "language_modeling")
