@@ -66,11 +66,23 @@ def build_generator_from_model(
     else:
         device = torch.device(device_str)
 
+    from llm.config.defaults import get_preset
+
     tokenizer = Tokenizer.load(tokenizer_path)
     state = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
-    model_cfg = state.get("model_config") or ModelConfig()
+
+    if "model_config" in state and isinstance(state["model_config"], dict):
+        model_cfg = ModelConfig.from_dict(state["model_config"])
+    elif isinstance(state.get("model_config"), ModelConfig):
+        model_cfg = state["model_config"]
+    else:
+        model_cfg = get_preset("medium")
+
+    model_cfg.device = str(device)
     model = GPTModel(model_cfg)
-    model.load_state_dict(state.get("model_state_dict", state))
+    state_dict = state.get("model_state_dict", state.get("model", state))
+    clean_state = {k.replace("_orig_mod.", "").replace("module.", ""): v for k, v in state_dict.items()}
+    model.load_state_dict(clean_state, strict=True)
     model.to(device)
     model.eval()
 
