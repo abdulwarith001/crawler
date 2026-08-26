@@ -61,7 +61,7 @@
       "paths": ["data"]
     },
     "evaluations": {
-      "enabled": true,
+      "enabled": false,
       "description": "Automated evaluation benchmarks and logs",
       "paths": ["evaluations", "reports"]
     },
