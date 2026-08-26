@@ -9,8 +9,8 @@
 # ==============================================================================
 
 # ─── 1. Model & Tokenizer Paths ───────────────────────────────────────────────
-checkpoint: "checkpoints/sft/nylon_v1_step_5000.pt"
-base_checkpoint: "checkpoints/v2/checkpoint_medium_step_15000.pt"  # For delta tracking
+checkpoint: "checkpoints/sft/v2/checkpoint_medium_final.pt"
+base_checkpoint: "checkpoints/v2/best_checkpoint_medium.pt"  # For delta tracking
 tokenizer: "models/v2/tokenizer"
 output_dir: "output/sft/evaluations"
 
