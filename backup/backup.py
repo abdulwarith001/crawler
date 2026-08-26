@@ -335,7 +335,7 @@ def main(args_list: Optional[List[str]] = None) -> int:
     load_dotenv_fallback()
     parser = argparse.ArgumentParser(description="Master Hugging Face Backup Utility")
     parser.add_argument("--repo", "-r", type=str, default=None, help="Hugging Face Dataset repo ID (e.g. username/crawler-backup)")
-    parser.add_argument("--only", nargs="+", default=None, help="Backup specific stage names")
+    parser.add_argument("--only", "--stage", dest="only", nargs="+", default=None, help="Backup specific stage names")
     parser.add_argument("--private", action="store_true", default=False, help="Set repository to private")
     parser.add_argument("--public", action="store_true", default=False, help="Explicitly set repository to public")
     parser.add_argument("--fast", "--no-checksum", action="store_true", help="Skip local SHA-256 calculation for instant upload")

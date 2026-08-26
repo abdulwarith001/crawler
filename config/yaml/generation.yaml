@@ -9,7 +9,7 @@
 # ==============================================================================
 
 # ─── 1. Model & Tokenizer Paths ───────────────────────────────────────────────
-checkpoint: checkpoints/v2/checkpoint_medium_step_15000.pt  # Target PyTorch model checkpoint (.pt)
+checkpoint: checkpoints/v2/best_checkpoint_medium.pt  # Target PyTorch model checkpoint (.pt)
 tokenizer: models/v2/tokenizer                              # Trained Tokenizer directory
 preset: medium                                              # Model architecture preset
 

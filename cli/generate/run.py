@@ -180,11 +180,17 @@ def main(args_list: Optional[List[str]] = None) -> int:
         print(f"❌ Failed to load model: {e}")
         return 1
 
-    tokenizer = Tokenizer()
-    if os.path.exists(args.tokenizer):
-        tokenizer.load(args.tokenizer)
+    candidate_tok_paths = [args.tokenizer, "models/v2/tokenizer", "models/tokenizer"]
+    resolved_tok = None
+    for tp in candidate_tok_paths:
+        if tp and os.path.exists(tp):
+            resolved_tok = tp
+            break
+
+    if resolved_tok:
+        tokenizer = Tokenizer.load(resolved_tok)
     else:
-        print(f"⚠️  Tokenizer path '{args.tokenizer}' not found, using fallback.")
+        raise FileNotFoundError(f"Tokenizer not found at candidate paths: {candidate_tok_paths}")
 
     print("================================================================")
     print("           ✨ AUTOREGRESSIVE TEXT GENERATION REPL               ")
