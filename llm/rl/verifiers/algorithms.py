@@ -96,7 +96,7 @@ class AlgorithmVerifier(Verifier):
             "            else:",
             "                if results['failed_index'] == -1:",
             "                    results['failed_index'] = i",
-            "                    results['error'] = f'Test {i+1} output mismatch'",
+            "                    results['error'] = f'Test {i+1} failed: for input {inp!r}, expected {exp!r}, but got {got!r}'",
             "        except Exception as e:",
             "            if results['failed_index'] == -1:",
             "                results['failed_index'] = i",

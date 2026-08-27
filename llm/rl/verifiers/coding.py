@@ -93,7 +93,8 @@ class CodingVerifier(Verifier):
                 for t_idx, t in enumerate(tests):
                     inp = t.get("input")
                     exp = t.get("output")
-                    test_lines.append(f"    assert {entry_point}(*{inp!r}) == {exp!r}, 'Test case {t_idx + 1} failed'")
+                    test_lines.append(f"    got = {entry_point}(*{inp!r}) if isinstance({inp!r}, list) else {entry_point}({inp!r})")
+                    test_lines.append(f"    assert got == {exp!r}, f'Test case {t_idx + 1} failed: for input {inp!r}, expected {exp!r}, but got {{got!r}}'")
                 test_code = "\n".join(test_lines)
 
         if not test_code:

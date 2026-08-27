@@ -33,13 +33,18 @@ class VerifiableRLPolicy(nn.Module):
         self.device = device or next(model.parameters()).device
 
     def format_initial_prompt(self, problem_prompt: str) -> str:
-        return f"<problem>\n{problem_prompt.strip()}\n</problem>\n<reasoning>\n"
+        return (
+            f"<problem>\n{problem_prompt.strip()}\n</problem>\n"
+            f"Think through the problem step-by-step inside <reasoning>...</reasoning>, then provide the final Python code inside <solution>...</solution>.\n"
+            f"<reasoning>\n"
+        )
 
     def format_retry_prompt(self, problem_prompt: str, previous_response: str, feedback: str) -> str:
         return (
             f"<problem>\n{problem_prompt.strip()}\n</problem>\n"
             f"<previous_attempt>\n{previous_response.strip()}\n</previous_attempt>\n"
             f"<feedback>\n{feedback.strip()}\n</feedback>\n"
+            f"Analyze why the previous attempt failed based on the verifier feedback inside <reasoning>...</reasoning>, then provide the corrected Python code inside <solution>...</solution>.\n"
             f"<reasoning>\n"
         )
 
@@ -83,8 +88,9 @@ class VerifiableRLPolicy(nn.Module):
         Autoregressively generates reasoning and solution tokens.
         """
         self.model.eval()
-        stop_strings = stop_strings or ["</solution>"]
-        
+        default_stops = ["</solution>", "<eos>", "<|endoftext|>", "<|startofdoc|>", "<|im_end|>"]
+        stop_strings = list(set((stop_strings or []) + default_stops))
+
         prompt_ids = self.tokenizer.encode(prompt, allowed_special=True)
         max_ctx = getattr(self.model.model_config, "context_length", 2048)
         if max_new_tokens >= max_ctx:
@@ -101,6 +107,13 @@ class VerifiableRLPolicy(nn.Module):
         generated_ids: List[int] = []
 
         eos_id = getattr(self.tokenizer, "eot_token", None) or getattr(self.tokenizer, "eos_token_id", None)
+        special_ids = set()
+        if eos_id is not None:
+            special_ids.add(eos_id)
+        if hasattr(self.tokenizer, "special_tokens"):
+            for s_tok, s_id in self.tokenizer.special_tokens.items():
+                if s_tok in ["<eos>", "<|endoftext|>", "<|startofdoc|>", "<|im_end|>"]:
+                    special_ids.add(s_id)
 
         for _ in range(max_new_tokens):
             if input_tensor.size(1) >= max_ctx:
@@ -129,7 +142,7 @@ class VerifiableRLPolicy(nn.Module):
             generated_ids.append(token_id)
             input_tensor = torch.cat([input_tensor, next_token], dim=1)
 
-            if eos_id is not None and token_id == eos_id:
+            if token_id in special_ids:
                 break
 
             # Check stop strings
@@ -138,6 +151,10 @@ class VerifiableRLPolicy(nn.Module):
                 break
 
         full_generated_text = self.tokenizer.decode(generated_ids)
+        # Trim any trailing stop strings or pretraining doc boundaries
+        for s_stop in ["<eos>", "<|endoftext|>", "<|startofdoc|>", "<|im_end|>"]:
+            if s_stop in full_generated_text:
+                full_generated_text = full_generated_text.split(s_stop)[0].strip()
         reasoning, solution = self.parse_reasoning_and_solution(full_generated_text)
 
         # Build token action mask
