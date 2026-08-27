@@ -145,7 +145,10 @@ class RetryController:
             )
             attempts.append(attempt)
 
-            prev_response = full_text
+            prev_response = solution.strip() if solution.strip() else full_text.strip()[:250]
+            # Strip outer XML tags from prev_response to prevent malformed nested tags
+            for tag in ["<previous_attempt>", "</previous_attempt>", "<feedback>", "</feedback>", "<reasoning>", "</reasoning>"]:
+                prev_response = prev_response.replace(tag, "")
             prev_feedback = v_res.feedback
 
             if v_res.passed:

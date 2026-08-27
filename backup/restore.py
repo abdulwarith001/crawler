@@ -69,7 +69,9 @@ def resolve_restore_patterns(
                     allow_patterns.extend(stages[st].get("paths", []))
                 else:
                     allow_patterns.append(st)
-                    allow_patterns.append(f"{st}/*")
+                    if not st.endswith("*"):
+                        allow_patterns.append(f"{st}/*")
+                        allow_patterns.append(f"{st}/**")
 
         if include_patterns:
             allow_patterns.extend(include_patterns)

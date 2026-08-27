@@ -31,27 +31,35 @@ class CodingVerifier(Verifier):
     @classmethod
     def extract_code(cls, response: str) -> str:
         """
-        Extracts code from <solution> tag or markdown code blocks.
+        Extracts code from <solution> tag, markdown blocks, triple quotes, or function definitions.
         """
         if not response:
             return ""
 
         # 1. Check <solution>...</solution>
         sol_match = re.search(r"<solution>(.*?)</solution>", response, re.DOTALL | re.IGNORECASE)
-        if sol_match:
-            candidate = sol_match.group(1).strip()
-            # If candidate itself has markdown blocks, strip them
-            code_block = re.search(r"```(?:python|py)?\s*(.*?)\s*```", candidate, re.DOTALL | re.IGNORECASE)
-            if code_block:
-                return code_block.group(1).strip()
-            return candidate
+        candidate = sol_match.group(1).strip() if sol_match else response
 
         # 2. Check ```python ... ```
-        block_match = re.findall(r"```(?:python|py|javascript|js|typescript|ts)?\s*(.*?)\s*```", response, re.DOTALL | re.IGNORECASE)
+        block_match = re.findall(r"```(?:python|py|javascript|js|typescript|ts)?\s*(.*?)\s*```", candidate, re.DOTALL | re.IGNORECASE)
         if block_match:
             return block_match[-1].strip()
 
-        return response.strip()
+        # 3. Check '''python ... ''' or """python ... """
+        triple_quotes = re.findall(r"(?:'''|\"\"\")(?:python|py)?\s*(.*?)\s*(?:'''|\"\"\")", candidate, re.DOTALL | re.IGNORECASE)
+        if triple_quotes:
+            return triple_quotes[-1].strip()
+
+        # 4. Check if python function 'def ' exists in candidate
+        if "def " in candidate:
+            def_idx = candidate.find("def ")
+            func_code = candidate[def_idx:].strip()
+            for end_marker in ["'''", '"""', "</solution>", "<eos>", "<|endoftext|>"]:
+                if end_marker in func_code:
+                    func_code = func_code.split(end_marker)[0].strip()
+            return func_code
+
+        return candidate.strip()
 
     def verify(self, problem: Problem, response: str) -> VerificationResult:
         code = self.extract_code(response)
