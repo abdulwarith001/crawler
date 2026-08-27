@@ -1,0 +1,90 @@
+output_dir: runs/rl
+checkpoint_dir: checkpoints/rl
+
+data:
+  train_path: data/rl/train_problems.jsonl
+  val_path: data/rl/val_problems.jsonl
+  test_path: data/rl/test_problems.jsonl
+  transfer_path: data/rl/transfer_problems.jsonl
+
+model:
+  checkpoint: checkpoints/dpo/best_checkpoint_medium_dpo.pt
+  reference_checkpoint: checkpoints/dpo/best_checkpoint_medium_dpo.pt
+  tokenizer_dir: models/v2/tokenizer
+  context_length: 2048
+
+training:
+  seed: 42
+  max_steps: 100
+  batch_size: 1
+  gradient_accumulation_steps: 1
+  learning_rate: 1.0e-6
+  max_grad_norm: 1.0
+  mixed_precision: bf16
+  update_mode: online
+  log_interval: 1
+  save_interval: 50
+  save_best: true
+
+rl:
+  algorithm: reinforce
+  train_reasoning: true
+  train_solution: true
+  clip_range: 0.2
+  gamma: 1.0
+  gae_lambda: 0.95
+  entropy_coef: 0.01
+  value_coef: 0.5
+
+attempts:
+  enabled: true
+  max_attempts: 3
+  feedback_enabled: true
+  previous_attempts_visible: true
+
+reward:
+  mode: partial
+  success_reward: 1.0
+  failure_reward: 0.0
+  timeout_penalty: -0.2
+  runtime_error_penalty: -0.1
+  credit_assignment_mode: episode
+
+reasoning:
+  enabled: true
+  max_tokens: 512
+
+generation:
+  temperature: 0.7
+  top_p: 0.95
+  max_new_tokens: 512
+
+retention:
+  enabled: true
+  lm_weight: 0.05
+  kl_weight: 0.02
+
+replay:
+  enabled: false
+  capacity: 10000
+  replay_ratio: 0.25
+
+sandbox:
+  backend: subprocess
+  timeout_seconds: 3.0
+  memory_limit_mb: 512
+  network_enabled: false
+
+curriculum:
+  enabled: true
+  strategy: adaptive
+  initial_level: 1
+  max_level: 3
+  success_threshold: 0.75
+
+sampling:
+  strategy: domain_balanced
+  domain_weights:
+    mathematics: 0.34
+    coding: 0.33
+    algorithms: 0.33
