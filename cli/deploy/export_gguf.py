@@ -42,6 +42,22 @@ def convert_and_upload(model_dir: str, outfile: str, upload: bool = False, repo:
         subprocess.check_call(["git", "clone", "--depth", "1", "https://github.com/ggerganov/llama.cpp.git", llama_cpp_dir])
         print("✅ Converter repository ready.")
 
+    # Ensure config.json vocab_size perfectly matches vocab.json
+    cfg_path = os.path.join(abs_model_dir, "config.json")
+    vocab_path = os.path.join(abs_model_dir, "vocab.json")
+    if os.path.exists(cfg_path) and os.path.exists(vocab_path):
+        import json
+        with open(vocab_path, "r", encoding="utf-8") as f:
+            v_data = json.load(f)
+            true_vocab = max(len(v_data), max(v_data.values()) + 1)
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            cfg_data = json.load(f)
+        if cfg_data.get("vocab_size") != true_vocab:
+            cfg_data["vocab_size"] = true_vocab
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump(cfg_data, f, indent=2)
+            print(f"🔧 Auto-aligned config.json vocab_size -> {true_vocab}")
+
     # Run conversion
     print(f"\n⚙️ Converting '{abs_model_dir}' to GGUF format...")
     cmd = [sys.executable, convert_script, abs_model_dir, "--outfile", outfile, "--outtype", "f16"]

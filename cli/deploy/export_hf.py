@@ -120,12 +120,13 @@ def convert_state_dict_to_hf_gpt2(custom_state_dict: Dict[str, torch.Tensor]) ->
     return hf_state_dict
 
 
-def generate_hf_config(model_config: Dict[str, Any]) -> Dict[str, Any]:
+def generate_hf_config(model_config: Dict[str, Any], vocab_size: int = 32768) -> Dict[str, Any]:
     """Generates standard Hugging Face GPT2Config JSON dictionary."""
+    actual_vocab_size = model_config.get("vocab_size") or vocab_size
     return {
         "architectures": ["GPT2LMHeadModel"],
         "model_type": "gpt2",
-        "vocab_size": model_config.get("vocab_size", 50257),
+        "vocab_size": actual_vocab_size,
         "n_positions": model_config.get("context_length", 2048),
         "n_ctx": model_config.get("context_length", 2048),
         "n_embd": model_config.get("embedding_dim", 1024),
@@ -137,7 +138,6 @@ def generate_hf_config(model_config: Dict[str, Any]) -> Dict[str, Any]:
         "embd_pdrop": model_config.get("dropout", 0.0),
         "attn_pdrop": model_config.get("dropout", 0.0),
         "layer_norm_epsilon": model_config.get("layer_norm_eps", 1e-5),
-        "initializer_range": 0.02,
         "bos_token_id": 1,
         "eos_token_id": 2,
         "pad_token_id": 3,
@@ -307,12 +307,24 @@ def export_model_to_hf(
     torch.save(hf_state_dict, bin_path)
     print(f"✅ [Weights] Saved PyTorch Bin -> '{bin_path}'")
 
-    # 4. Generate and save config.json
-    hf_config = generate_hf_config(model_cfg_dict)
+    # 4. Determine true vocab size and save config.json
+    vocab_size = 32768
+    vocab_file = os.path.join(tokenizer_dir, "vocab.json") if tokenizer_dir else None
+    if vocab_file and os.path.exists(vocab_file):
+        try:
+            with open(vocab_file, "r", encoding="utf-8") as f:
+                v_data = json.load(f)
+                vocab_size = max(len(v_data), max(v_data.values()) + 1)
+        except Exception:
+            pass
+    elif "transformer.wte.weight" in hf_state_dict:
+        vocab_size = hf_state_dict["transformer.wte.weight"].shape[0]
+
+    hf_config = generate_hf_config(model_cfg_dict, vocab_size=vocab_size)
     config_path = os.path.join(output_dir, "config.json")
     with open(config_path, "w", encoding="utf-8") as f:
         json.dump(hf_config, f, indent=2)
-    print(f"✅ [Config] Saved -> '{config_path}'")
+    print(f"✅ [Config] Saved (vocab_size={vocab_size}) -> '{config_path}'")
 
     # 5. Generate and save generation_config.json
     gen_config = generate_generation_config()
