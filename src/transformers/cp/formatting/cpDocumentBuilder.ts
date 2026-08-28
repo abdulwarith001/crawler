@@ -8,11 +8,7 @@ export class CpDocumentBuilder {
   public build(problem: ExtractedCpProblem): TransformedCpDocument {
     const slugSource = problem.source.toLowerCase().replace(/[^a-z0-9]/g, '_');
     const slugCategory = problem.category.toLowerCase().replace(/[^a-z0-9]/g, '_');
-    const slugTitle = problem.title.toLowerCase().replace(/[^a-z0-9]/g, '_');
-
-    const header = `// cp/${slugSource}/${slugCategory}/${slugTitle}.md`;
-
-    const sections: string[] = [header, `# Problem: ${problem.title}\n`];
+    const sections: string[] = [`# Problem: ${problem.title}\n`];
 
     sections.push(`## Category\n${problem.category}\n`);
     sections.push(`## Difficulty\n${problem.difficulty.toUpperCase()}\n`);

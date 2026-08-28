@@ -12,6 +12,15 @@ export class StackFilter {
     /\b(share|follow)\b/gi,
     /edited \w+ \d+ at \d+:\d+/gi,
     /copyright \d{4}/gi,
+    // Conversational forum boilerplate & signatures
+    /\b(hope this helps|hope it helps)[.!]/gi,
+    /\blet me know if (you have|there are) any questions[.!]/gi,
+    /\bthanks in advance[.!]/gi,
+    /\bany help (is|would be) (greatly )?appreciated[.!]/gi,
+    /\bcheers,?\s*$/gim,
+    /\bregards,?\s*$/gim,
+    /^\s*edit:\s*/gim,
+    /^\s*update:\s*/gim,
   ];
 
   /**

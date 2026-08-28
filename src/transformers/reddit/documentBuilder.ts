@@ -34,17 +34,19 @@ export class RedditDocumentBuilder {
     const sections: string[] = [];
 
     // Title
-    sections.push(`TITLE:\n${thread.title}`);
+    sections.push(`# ${thread.title.trim()}`);
 
     // Selftext / Body
-    if (thread.selftext) {
-      sections.push(`BODY:\n${thread.selftext}`);
+    if (thread.selftext && thread.selftext.trim()) {
+      sections.push(thread.selftext.trim());
     }
 
     // High-quality discussion responses
     if (thread.comments && thread.comments.length > 0) {
-      const commentTexts = thread.comments.map((c) => c.body).join('\n\n');
-      sections.push(`DISCUSSION:\n${commentTexts}`);
+      const commentTexts = thread.comments.map((c) => c.body.trim()).filter(Boolean).join('\n\n');
+      if (commentTexts) {
+        sections.push(commentTexts);
+      }
     }
 
     const fullText = sections.join('\n\n').trim();
