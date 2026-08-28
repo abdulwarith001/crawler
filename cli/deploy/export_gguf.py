@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""
+CLI Tool: Convert exported Hugging Face model directory to GGUF format and optionally upload to Hugging Face.
+
+Usage:
+    python3 -m cli.deploy.export_gguf --model-dir output/deploy/nylon-v1 --upload --repo enigmare/nylon-v1
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+
+
+def convert_and_upload(model_dir: str, outfile: str, upload: bool = False, repo: str = None):
+    abs_model_dir = os.path.abspath(model_dir)
+    if not os.path.exists(abs_model_dir):
+        print(f"❌ Error: Model directory '{abs_model_dir}' does not exist.")
+        sys.exit(1)
+
+    print("=" * 75)
+    print(" 🦙 NYLON V1 GGUF EXPORTER FOR OLLAMA & LLAMA.CPP")
+    print("=" * 75)
+    print(f"Model Directory : {abs_model_dir}")
+    print(f"GGUF Output     : {outfile}")
+
+    # Ensure gguf is installed
+    import importlib.util
+    if importlib.util.find_spec("gguf") is None:
+        print("📦 Installing 'gguf' package...")
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "gguf"])
+
+    # Download convert script if not present
+    convert_script = "/tmp/convert_hf_to_gguf.py"
+    if not os.path.exists(convert_script):
+        print("📥 Downloading official HuggingFace to GGUF conversion script...")
+        url = "https://raw.githubusercontent.com/ggerganov/llama.cpp/master/convert_hf_to_gguf.py"
+        try:
+            import urllib.request
+            urllib.request.urlretrieve(url, convert_script)
+            print("✅ Converter script ready.")
+        except Exception as e:
+            print(f"⚠️ Could not download script directly: {e}")
+
+    # Run conversion
+    print(f"\n⚙️ Converting '{abs_model_dir}' to GGUF format...")
+    cmd = [sys.executable, convert_script, abs_model_dir, "--outfile", outfile, "--outtype", "f16"]
+    res = subprocess.run(cmd)
+
+    if res.returncode != 0:
+        print("❌ Conversion failed.")
+        sys.exit(res.returncode)
+
+    print(f"🎉 [GGUF Conversion Complete] Saved to '{outfile}'")
+
+    if upload and repo:
+        print(f"\n🚀 Uploading '{outfile}' to Hugging Face repo '{repo}'...")
+        upload_cmd = ["huggingface-cli", "upload", repo, outfile, os.path.basename(outfile)]
+        subprocess.run(upload_cmd)
+        print(f"🎉 Uploaded! Anyone can now run:")
+        print(f"👉 ollama run hf.co/{repo}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Convert HF model to GGUF for Ollama")
+    parser.add_argument("--model-dir", type=str, default="output/deploy/nylon-v1", help="Path to HF model directory")
+    parser.add_argument("--outfile", type=str, default="output/deploy/nylon-v1/nylon-v1.gguf", help="Output GGUF file path")
+    parser.add_argument("--upload", action="store_true", help="Upload GGUF to Hugging Face")
+    parser.add_argument("--repo", type=str, default="enigmare/nylon-v1", help="Hugging Face repo ID")
+
+    args = parser.parse_args()
+    convert_and_upload(
+        model_dir=args.model_dir,
+        outfile=args.outfile,
+        upload=args.upload,
+        repo=args.repo,
+    )
+
+
+if __name__ == "__main__":
+    main()
