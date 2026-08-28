@@ -429,7 +429,10 @@ class VerifiableRLTrainer:
                             self.best_reward = reward
                             self.save_checkpoint("best.pt")
 
+                # Reset accumulated trajectories for next step and release CUDA cache
                 accumulated_trajectories.clear()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
 
         if is_rank_0():
             self.save_checkpoint("latest.pt")
