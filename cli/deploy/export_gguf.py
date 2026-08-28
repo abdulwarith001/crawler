@@ -42,21 +42,33 @@ def convert_and_upload(model_dir: str, outfile: str, upload: bool = False, repo:
         subprocess.check_call(["git", "clone", "--depth", "1", "https://github.com/ggerganov/llama.cpp.git", llama_cpp_dir])
         print("✅ Converter repository ready.")
 
-    # Ensure config.json vocab_size perfectly matches vocab.json
+    # Ensure config.json vocab_size strictly covers base tokens + all added special tokens
     cfg_path = os.path.join(abs_model_dir, "config.json")
-    vocab_path = os.path.join(abs_model_dir, "vocab.json")
-    if os.path.exists(cfg_path) and os.path.exists(vocab_path):
+    if os.path.exists(cfg_path):
         import json
-        with open(vocab_path, "r", encoding="utf-8") as f:
-            v_data = json.load(f)
-            true_vocab = max(len(v_data), max(v_data.values()) + 1)
+        from transformers import AutoTokenizer
+        try:
+            tok = AutoTokenizer.from_pretrained(abs_model_dir)
+            tok_vocab_map = tok.get_vocab()
+            required_vocab_size = max(len(tok_vocab_map), max(tok_vocab_map.values()) + 1)
+        except Exception:
+            vocab_path = os.path.join(abs_model_dir, "vocab.json")
+            if os.path.exists(vocab_path):
+                with open(vocab_path, "r", encoding="utf-8") as f:
+                    v_data = json.load(f)
+                    required_vocab_size = max(len(v_data), max(v_data.values()) + 1)
+            else:
+                required_vocab_size = 32768
+
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg_data = json.load(f)
-        if cfg_data.get("vocab_size") != true_vocab:
-            cfg_data["vocab_size"] = true_vocab
+
+        target_vocab_size = max(cfg_data.get("vocab_size", 0), required_vocab_size)
+        if cfg_data.get("vocab_size") != target_vocab_size:
+            cfg_data["vocab_size"] = target_vocab_size
             with open(cfg_path, "w", encoding="utf-8") as f:
                 json.dump(cfg_data, f, indent=2)
-            print(f"🔧 Auto-aligned config.json vocab_size -> {true_vocab}")
+            print(f"🔧 Auto-aligned config.json vocab_size -> {target_vocab_size}")
 
     # Run conversion
     print(f"\n⚙️ Converting '{abs_model_dir}' to GGUF format...")
