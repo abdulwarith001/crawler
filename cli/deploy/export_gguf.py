@@ -30,22 +30,21 @@ def convert_and_upload(model_dir: str, outfile: str, upload: bool = False, repo:
         print("📦 Installing 'gguf' package...")
         subprocess.check_call([sys.executable, "-m", "pip", "install", "gguf"])
 
-    # Download convert script if not present
-    convert_script = "/tmp/convert_hf_to_gguf.py"
+    # Ensure llama.cpp repository is present with all internal conversion modules
+    llama_cpp_dir = "/tmp/llama_cpp_repo"
+    convert_script = os.path.join(llama_cpp_dir, "convert_hf_to_gguf.py")
     if not os.path.exists(convert_script):
-        print("📥 Downloading official HuggingFace to GGUF conversion script...")
-        url = "https://raw.githubusercontent.com/ggerganov/llama.cpp/master/convert_hf_to_gguf.py"
-        try:
-            import urllib.request
-            urllib.request.urlretrieve(url, convert_script)
-            print("✅ Converter script ready.")
-        except Exception as e:
-            print(f"⚠️ Could not download script directly: {e}")
+        print("📥 Cloning llama.cpp repository (shallow depth 1)...")
+        if os.path.exists(llama_cpp_dir):
+            import shutil
+            shutil.rmtree(llama_cpp_dir)
+        subprocess.check_call(["git", "clone", "--depth", "1", "https://github.com/ggerganov/llama.cpp.git", llama_cpp_dir])
+        print("✅ Converter repository ready.")
 
     # Run conversion
     print(f"\n⚙️ Converting '{abs_model_dir}' to GGUF format...")
     cmd = [sys.executable, convert_script, abs_model_dir, "--outfile", outfile, "--outtype", "f16"]
-    res = subprocess.run(cmd)
+    res = subprocess.run(cmd, cwd=llama_cpp_dir)
 
     if res.returncode != 0:
         print("❌ Conversion failed.")
