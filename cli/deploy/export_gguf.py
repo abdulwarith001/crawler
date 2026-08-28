@@ -181,10 +181,22 @@ def main():
 
     if args.upload and args.repo:
         print(f"\n🚀 Uploading '{args.outfile}' to Hugging Face repository '{args.repo}'...")
-        upload_cmd = ["huggingface-cli", "upload", args.repo, args.outfile, os.path.basename(args.outfile)]
-        subprocess.check_call(upload_cmd)
-        print(f"\n🎉 [Upload Complete] GGUF is live on Hugging Face!")
-        print(f"👉 Anyone can now run: ollama run hf.co/{args.repo}")
+        try:
+            from huggingface_hub import HfApi
+            token = os.getenv("HF_TOKEN") or os.getenv("HUGGING_FACE_HUB_TOKEN")
+            api = HfApi(token=token)
+            api.upload_file(
+                path_or_fileobj=args.outfile,
+                path_in_repo=os.path.basename(args.outfile),
+                repo_id=args.repo,
+                repo_type="model",
+            )
+            print(f"\n🎉 [Upload Complete] GGUF is live on Hugging Face!")
+            print(f"👉 Anyone can now run: ollama run hf.co/{args.repo}")
+        except Exception as e:
+            print(f"⚠️ Upload via HfApi failed: {e}")
+            print("Trying fallback 'hf' CLI...")
+            subprocess.run(["hf", "upload", args.repo, args.outfile, os.path.basename(args.outfile)])
 
 
 if __name__ == "__main__":
