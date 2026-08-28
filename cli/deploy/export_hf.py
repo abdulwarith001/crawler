@@ -346,14 +346,22 @@ def export_model_to_hf(
 def main():
     parser = argparse.ArgumentParser(description="Export Nylon V1 model to Hugging Face format")
     parser.add_argument("--checkpoint", type=str, default="checkpoints/dpo/best_checkpoint_medium_dpo.pt", help="Path to checkpoint .pt")
-    parser.add_argument("--tokenizer", type=str, default="models/tokenizer", help="Path to tokenizer directory")
+    parser.add_argument("--tokenizer", type=str, default="models/v2/tokenizer", help="Path to tokenizer directory")
     parser.add_argument("--output-dir", type=str, default="output/deploy/nylon-v1", help="Output export directory")
-    parser.add_argument("--model-name", type=str, default="Nylon V1 (DPO Aligned)", help="Display model name")
+    parser.add_argument("--model-name", type=str, default="Nylon V1", help="Display model name")
 
     args = parser.parse_args()
+
+    tokenizer_path = args.tokenizer
+    if not os.path.exists(tokenizer_path):
+        for candidate in ["models/v2/tokenizer", "models/v2/tokenzer", "models/tokenizer"]:
+            if os.path.exists(candidate):
+                tokenizer_path = candidate
+                break
+
     export_model_to_hf(
         checkpoint_path=args.checkpoint,
-        tokenizer_dir=args.tokenizer,
+        tokenizer_dir=tokenizer_path,
         output_dir=args.output_dir,
         model_name=args.model_name,
     )
