@@ -34,7 +34,11 @@ class RLProblemDataset:
                         continue
                     try:
                         record = json.loads(line)
-                        loaded.append(Problem.from_dict(record))
+                        if "problem_a" in record and "problem_b" in record:
+                            loaded.append(Problem.from_dict(record["problem_a"]))
+                            loaded.append(Problem.from_dict(record["problem_b"]))
+                        else:
+                            loaded.append(Problem.from_dict(record))
                     except Exception as e:
                         raise ValueError(f"Error parsing JSONL line {line_idx + 1} in {data_path}: {e}")
         elif data_path.endswith(".json"):
