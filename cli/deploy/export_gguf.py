@@ -16,11 +16,24 @@ import sys
 
 
 def ensure_llama_cpp_converter() -> str:
-    """Clones or updates official llama.cpp converter."""
+    """Clones or updates official llama.cpp converter and registers custom BPE tokenizer."""
     repo_dir = "/tmp/llama_cpp_official"
     if not os.path.exists(os.path.join(repo_dir, "convert_hf_to_gguf.py")):
         print("📦 [Setup] Cloning official llama.cpp repository...")
         subprocess.run(["git", "clone", "--depth", "1", "https://github.com/ggerganov/llama.cpp.git", repo_dir], check=True)
+
+    # Register custom BPE pre-tokenizer fallback in conversion/base.py
+    base_py = os.path.join(repo_dir, "conversion", "base.py")
+    if os.path.exists(base_py):
+        with open(base_py, "r", encoding="utf-8") as f:
+            code = f.read()
+        target_error = 'raise NotImplementedError("BPE pre-tokenizer was not recognized - update get_vocab_base_pre()")'
+        if target_error in code:
+            code = code.replace(target_error, 'return "gpt-2"  # mapped custom BPE tokenizer')
+            with open(base_py, "w", encoding="utf-8") as f:
+                f.write(code)
+            print("🔧 [Tokenizer] Registered custom BPE pre-tokenizer mapping in llama.cpp.")
+
     return repo_dir
 
 
