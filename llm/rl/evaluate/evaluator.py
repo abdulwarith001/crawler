@@ -108,7 +108,7 @@ class VRRLEvaluator:
                 model_version="eval",
             )
 
-            is_first_pass = traj.attempts and traj.attempts[0].verifier_result.passed
+            is_first_pass = bool(traj.attempts and traj.attempts[0].verifier_result.passed)
             if is_first_pass:
                 first_attempt_pass += 1
 
@@ -131,6 +131,10 @@ class VRRLEvaluator:
             level_totals[level] += 1
             if traj.success:
                 level_passes[level] += 1
+
+            status_icon = "✅ PASSED" if traj.success else "❌ FAILED"
+            attempts_str = f"({traj.num_attempts} att)"
+            print(f"  [{p_idx + 1:02d}/{total:02d}] {problem.id:<18} [{domain.upper()[:4]}-L{level}] -> {status_icon} {attempts_str}")
 
             details.append({
                 "problem_id": problem.id,
