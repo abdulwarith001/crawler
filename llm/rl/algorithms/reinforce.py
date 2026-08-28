@@ -56,12 +56,16 @@ class REINFORCEAlgorithm(RLAlgorithm):
 
         advantages = rewards - baseline
 
-        if self.normalize_advantages and advantages.numel() > 1:
-            adv_std = advantages.std().clamp(min=1e-8)
-            advantages = (advantages - advantages.mean()) / adv_std
+        # Length-normalized policy log-probability (mean token logprob)
+        if action_mask is not None:
+            mask = action_mask[:, 1:] if action_mask.size(1) > 1 else action_mask
+            mask_counts = mask.sum(dim=-1).clamp(min=1.0)
+            norm_logprobs = summed_logprobs / mask_counts
+        else:
+            norm_logprobs = summed_logprobs
 
         # Policy gradient loss
-        policy_loss = -(advantages * summed_logprobs).mean()
+        policy_loss = -(advantages * norm_logprobs).mean()
 
         # Entropy bonus (subtract entropy to maximize it)
         ent_val = 0.0
