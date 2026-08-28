@@ -18,6 +18,11 @@ import os
 import shutil
 import sys
 from typing import Any, Dict, Tuple
+
+# Prevent transformers from loading broken torchvision C++ extension
+os.environ["TRANSFORMERS_NO_TORCHVISION"] = "1"
+os.environ["USE_TORCHVISION"] = "0"
+
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, GPT2Config, GPT2LMHeadModel
 
