@@ -153,7 +153,13 @@ def export_native_gguf(model_dir: str, outfile: str) -> None:
         writer.add_tensor(gguf_name, data)
         added_names.add(gguf_name)
 
-    print(f"⚙️ Added {len(added_names)} unique tensors to GGUF file (including 'token_embd.weight').")
+    # Strict validation of essential GGUF tensors
+    required_tensors = ["token_embd.weight", "position_embd.weight", "output_norm.weight"]
+    for req in required_tensors:
+        if req not in added_names:
+            raise RuntimeError(f"❌ Critical Error: GGUF file is missing essential tensor '{req}'. Loaded HF keys: {list(weights.keys())[:10]}")
+
+    print(f"⚙️ Added {len(added_names)} unique tensors to GGUF file (Verified: token_embd, position_embd, output_norm).")
 
     # 6. Write GGUF file
     writer.write_header_to_file()

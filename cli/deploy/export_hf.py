@@ -53,10 +53,10 @@ def convert_state_dict_to_hf_gpt2(custom_state_dict: Dict[str, torch.Tensor]) ->
         clean_key = key.replace("_orig_mod.", "").replace("module.", "")
         
         # 1. Embeddings
-        if "token_embedding" in clean_key or "token_emb" in clean_key or "wte" in clean_key:
+        if any(tok in clean_key.lower() for tok in ["tok_emb", "token_emb", "token_embedding", "wte"]):
             hf_state_dict["transformer.wte.weight"] = tensor.clone().contiguous()
             hf_state_dict["lm_head.weight"] = tensor.clone().contiguous()
-        elif "positional_embedding" in clean_key or "pos_emb" in clean_key or "wpe" in clean_key:
+        elif any(pos in clean_key.lower() for pos in ["pos_emb", "positional_embedding", "wpe"]):
             hf_state_dict["transformer.wpe.weight"] = tensor.clone().contiguous()
 
         # 2. LayerNorm Final
