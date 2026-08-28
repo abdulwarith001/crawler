@@ -119,22 +119,57 @@ def run_ollama_runtime_test(gguf_path: str) -> None:
 
 
 def upload_to_huggingface(gguf_path: str, repo_id: str) -> None:
-    """Uploads the verified GGUF file to Hugging Face Hub."""
-    print(f"\n🚀 [Upload] Uploading '{gguf_path}' to Hugging Face repository '{repo_id}'...")
+    """Uploads the verified GGUF file and Modelfile to Hugging Face Hub."""
+    print(f"\n🚀 [Upload] Uploading GGUF & Modelfile to Hugging Face repository '{repo_id}'...")
+    
+    # 1. Generate canonical Modelfile for Hugging Face Hub
+    modelfile_content = f"""FROM {os.path.basename(gguf_path)}
+
+SYSTEM \"\"\"You are Nylon V1, a helpful AI engineering assistant created by Abdulwarith.\"\"\"
+
+PARAMETER temperature 0.2
+PARAMETER top_p 0.95
+PARAMETER repeat_penalty 1.15
+PARAMETER stop "<|im_end|>"
+PARAMETER stop "<|endofdoc|>"
+PARAMETER stop "<|im_start|>"
+
+TEMPLATE \"\"\"{{{{ if .System }}}}<|im_start|>system
+{{{{ .System }}}}<|im_end|>
+{{{{ end }}}}{{{{ if .Prompt }}}}<|im_start|>user
+{{{{ .Prompt }}}}<|im_end|>
+{{{{ end }}}}<|im_start|>assistant
+{{{{ .Response }}}}<|im_end|>\"\"\"
+"""
+    modelfile_local = os.path.join(os.path.dirname(gguf_path), "Modelfile")
+    with open(modelfile_local, "w", encoding="utf-8") as f:
+        f.write(modelfile_content)
+
     try:
         from huggingface_hub import HfApi
         token = os.getenv("HF_TOKEN") or os.getenv("HUGGING_FACE_HUB_TOKEN")
         api = HfApi(token=token)
+
+        # Upload GGUF
         api.upload_file(
             path_or_fileobj=gguf_path,
             path_in_repo=os.path.basename(gguf_path),
             repo_id=repo_id,
             commit_message="deploy: upload official verified GGUF binary",
         )
-        print(f"🎉 [Upload Complete] GGUF is live on Hugging Face: https://huggingface.co/{repo_id}")
+        
+        # Upload Modelfile
+        api.upload_file(
+            path_or_fileobj=modelfile_local,
+            path_in_repo="Modelfile",
+            repo_id=repo_id,
+            commit_message="deploy: add official Ollama Modelfile with stop tokens and ChatML parameters",
+        )
+        print(f"🎉 [Upload Complete] GGUF & Modelfile are live on Hugging Face: https://huggingface.co/{repo_id}")
     except Exception as e:
         print(f"⚠️ HfApi upload warning: {e}. Attempting fallback CLI upload...")
         subprocess.run(["hf", "upload", repo_id, gguf_path, os.path.basename(gguf_path)], check=True)
+        subprocess.run(["hf", "upload", repo_id, modelfile_local, "Modelfile"], check=True)
 
 
 def main():
