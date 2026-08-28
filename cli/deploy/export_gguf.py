@@ -22,13 +22,13 @@ import torch
 
 def map_hf_to_gguf_name(hf_name: str) -> Optional[str]:
     """Translates Hugging Face GPT-2 tensor names to official GGUF architecture names."""
-    if hf_name == "transformer.wte.weight":
+    if hf_name in ["transformer.wte.weight", "wte.weight", "lm_head.weight"]:
         return "token_embd.weight"
-    if hf_name == "transformer.wpe.weight":
+    if hf_name in ["transformer.wpe.weight", "wpe.weight"]:
         return "position_embd.weight"
-    if hf_name == "transformer.ln_f.weight":
+    if hf_name in ["transformer.ln_f.weight", "ln_f.weight"]:
         return "output_norm.weight"
-    if hf_name == "transformer.ln_f.bias":
+    if hf_name in ["transformer.ln_f.bias", "ln_f.bias"]:
         return "output_norm.bias"
 
     # Layer blocks: transformer.h.{i}.*
