@@ -71,7 +71,7 @@ class GradientDiagnostics:
 
         for name, param in current_model.named_parameters():
             if name in old_params and param.requires_grad:
-                old_p = old_params[name]
+                old_p = old_params[name].to(param.device)
                 diff = (param.data - old_p).norm(2).item()
                 diff_norm_sq += diff ** 2
                 param_norm_sq += param.data.norm(2).item() ** 2

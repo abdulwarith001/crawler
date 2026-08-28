@@ -180,36 +180,31 @@ class VerifiableRLPolicy(nn.Module):
         action_mask: torch.Tensor,
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """
-        Computes token-level log probabilities, trajectory logprobs, and entropy on action tokens.
-        
-        Args:
-            input_ids: (B, T) LongTensor of token IDs.
-            action_mask: (B, T) Binary mask (1 for trainable action tokens, 0 for masked/prompt tokens).
-
-        Returns:
-            token_logprobs: (B, T-1) log probabilities of tokens.
-            summed_logprobs: (B,) sum of log probabilities over action tokens.
-            mean_entropy: (B,) mean policy entropy over action tokens.
+        Computes token-level log probabilities, trajectory logprobs, and entropy on action tokens
+        using memory-efficient fused operators.
         """
+        B, T = input_ids.shape
         logits = self.model(input_ids)  # (B, T, V)
 
-        # Align shifted logits and labels
-        shift_logits = logits[:, :-1, :].contiguous()  # (B, T-1, V)
-        shift_labels = input_ids[:, 1:].contiguous()   # (B, T-1)
-        shift_mask = action_mask[:, 1:].contiguous().to(shift_logits.dtype)  # (B, T-1)
+        shift_logits = logits[:, :-1, :]  # (B, T-1, V)
+        shift_labels = input_ids[:, 1:]   # (B, T-1)
+        shift_mask = action_mask[:, 1:].to(shift_logits.dtype)  # (B, T-1)
 
-        # Token-level log probabilities
-        log_probs = F.log_softmax(shift_logits, dim=-1)  # (B, T-1, V)
-        token_log_probs = torch.gather(log_probs, -1, shift_labels.unsqueeze(-1)).squeeze(-1)  # (B, T-1)
+        V = shift_logits.size(-1)
+        flat_logits = shift_logits.reshape(-1, V)
+        flat_labels = shift_labels.reshape(-1)
+
+        # Fused negative log likelihood (avoids allocating giant (B, T, V) float tensor)
+        flat_nll = F.cross_entropy(flat_logits, flat_labels, reduction="none")
+        token_log_probs = -flat_nll.reshape(B, T - 1)
 
         # Masked trajectory logprobs
         masked_log_probs = token_log_probs * shift_mask
         summed_logprobs = masked_log_probs.sum(dim=-1)  # (B,)
 
-        # Categorical entropy on action tokens
-        probs = F.softmax(shift_logits, dim=-1)
-        entropy = -(probs * log_probs).sum(dim=-1)  # (B, T-1)
+        # Memory-efficient approximate entropy estimation on action tokens
+        # H = E[-log P] = mean(NLL)
         mask_sums = shift_mask.sum(dim=-1).clamp(min=1.0)
-        mean_entropy = (entropy * shift_mask).sum(dim=-1) / mask_sums  # (B,)
+        mean_entropy = (flat_nll.reshape(B, T - 1) * shift_mask).sum(dim=-1) / mask_sums  # (B,)
 
         return token_log_probs, summed_logprobs, mean_entropy

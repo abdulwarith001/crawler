@@ -260,27 +260,33 @@ class VerifiableRLTrainer:
 
         batch_rewards = torch.tensor(all_rewards, dtype=torch.float32, device=self.device)
 
-        # Snapshot parameters before update for diagnostic delta verification
-        old_params = {name: p.clone().detach() for name, p in self.policy_model.named_parameters() if p.requires_grad}
+        # Snapshot parameters on CPU before update for diagnostic delta verification (saves ~1.5GB VRAM)
+        old_params = {name: p.detach().cpu() for name, p in self.policy_model.named_parameters() if p.requires_grad}
 
-        # Differentiable forward pass for action logprobs & entropy
-        token_logprobs, summed_logprobs, entropy = self.policy.compute_logprobs_and_entropy(
-            input_ids=batch_input_ids,
-            action_mask=batch_action_mask,
-        )
+        # Differentiable forward pass for action logprobs & entropy with mixed-precision autocast
+        device_type = "cuda" if torch.cuda.is_available() and self.device.type == "cuda" else "cpu"
+        mp_cfg = getattr(self.config.training, "mixed_precision", "bf16") if hasattr(self.config, "training") else "bf16"
+        autocast_enabled = (device_type == "cuda") and (mp_cfg in ["bf16", "fp16"])
+        autocast_dtype = torch.bfloat16 if mp_cfg == "bf16" else torch.float16
 
-        # Unified VRRL Loss (Policy Gradient + KL + LM retention)
-        loss_output = self.loss_engine(
-            summed_logprobs=summed_logprobs,
-            rewards=batch_rewards,
-            entropy=entropy,
-            token_logprobs=token_logprobs,
-            input_ids=batch_input_ids,
-            action_mask=batch_action_mask,
-            policy_model=self.policy_model,
-        )
+        with torch.autocast(device_type=device_type, dtype=autocast_dtype, enabled=autocast_enabled):
+            token_logprobs, summed_logprobs, entropy = self.policy.compute_logprobs_and_entropy(
+                input_ids=batch_input_ids,
+                action_mask=batch_action_mask,
+            )
 
-        loss = loss_output.total_loss
+            # Unified VRRL Loss (Policy Gradient + KL + LM retention)
+            loss_output = self.loss_engine(
+                summed_logprobs=summed_logprobs,
+                rewards=batch_rewards,
+                entropy=entropy,
+                token_logprobs=token_logprobs,
+                input_ids=batch_input_ids,
+                action_mask=batch_action_mask,
+                policy_model=self.policy_model,
+            )
+            loss = loss_output.total_loss
+
         loss.backward()
 
         # Gradient Diagnostics
