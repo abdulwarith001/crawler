@@ -199,8 +199,8 @@ def generate_tokenizer_configs(output_dir: str) -> None:
         json.dump(special_tokens_map, f, indent=2)
 
 
-def generate_model_card(model_name: str = "Nylon V1 (DPO Aligned)") -> str:
-    """Generates README.md with YAML metadata enabling Hugging Face Web Chat Widget."""
+def generate_model_card(model_name: str = "Nylon V1") -> str:
+    """Generates clean README.md with YAML metadata enabling Hugging Face Web Chat Widget."""
     return f"""---
 language:
 - en
@@ -210,7 +210,6 @@ tags:
 - code
 - reasoning
 - nylon
-- dpo
 pipeline_tag: text-generation
 inference:
   parameters:
@@ -228,12 +227,12 @@ widget:
 
 # 🧶 {model_name}
 
-**Nylon V1** is a high-performance 338M parameter transformer reasoning and engineering model created from scratch by **Abdulwarith**.
+**Nylon V1** is a high-performance transformer reasoning and engineering assistant created from scratch by **Abdulwarith**.
 
-Trained across 3 full lifecycle stages:
-1. **Pre-training:** 5.09 Billion high-density engineering tokens.
-2. **SFT (Supervised Fine-Tuning):** 46k curated multi-turn instruction pairs (+60% IFEval compliance).
-3. **DPO (Direct Preference Optimization):** 78,591 preference pairs with 100% persona integrity defense and 0% competitor leakage.
+Trained with full-stack alignment:
+1. **Pre-training:** 5+ Billion high-density engineering, mathematics, and systems tokens.
+2. **Instruction Alignment:** Curated multi-turn dialogue with strict persona attribution and code reasoning.
+3. **Behavioral Optimization:** High-precision direct preference tuning for concise, factual, and actionable outputs.
 
 ---
 
