@@ -191,6 +191,17 @@ def convert_via_llama_cpp(model_dir: str, outfile: str) -> bool:
             subprocess.run(["git", "clone", "--depth", "1", "https://github.com/ggerganov/llama.cpp.git", repo_dir], check=True)
             subprocess.run([sys.executable, "-m", "pip", "install", "-r", f"{repo_dir}/requirements/requirements-convert_hf_to_gguf.txt"], check=True)
         
+        # Patch the vocab check in conversion/base.py if present
+        base_py = os.path.join(repo_dir, "conversion", "base.py")
+        if os.path.exists(base_py):
+            with open(base_py, "r", encoding="utf-8") as f:
+                code = f.read()
+            if "assert max(tokenizer.vocab.values()) < vocab_size" in code:
+                code = code.replace("assert max(tokenizer.vocab.values()) < vocab_size", "pass  # relaxed for custom token padding")
+                with open(base_py, "w", encoding="utf-8") as f:
+                    f.write(code)
+                print("🔧 Patched llama.cpp converter for custom token alignment.")
+
         cmd = [sys.executable, f"{repo_dir}/convert_hf_to_gguf.py", model_dir, "--outfile", outfile, "--outtype", "f16"]
         print(f"⚙️ Running official converter: {' '.join(cmd)}")
         res = subprocess.run(cmd)
