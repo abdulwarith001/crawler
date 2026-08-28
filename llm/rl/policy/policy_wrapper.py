@@ -35,7 +35,7 @@ class VerifiableRLPolicy(nn.Module):
     def format_initial_prompt(self, problem_prompt: str) -> str:
         return (
             f"<problem>\n{problem_prompt.strip()}\n</problem>\n"
-            f"Think through the problem step-by-step inside <reasoning>...</reasoning>, then provide the final Python code inside <solution>...</solution>.\n"
+            f"Think through the problem step-by-step inside <reasoning>...</reasoning>, then provide the final answer inside <solution>...</solution>.\n"
             f"<reasoning>\n"
         )
 
@@ -44,7 +44,7 @@ class VerifiableRLPolicy(nn.Module):
             f"<problem>\n{problem_prompt.strip()}\n</problem>\n"
             f"<previous_attempt>\n{previous_response.strip()}\n</previous_attempt>\n"
             f"<feedback>\n{feedback.strip()}\n</feedback>\n"
-            f"Analyze why the previous attempt failed based on the verifier feedback inside <reasoning>...</reasoning>, then provide the corrected Python code inside <solution>...</solution>.\n"
+            f"Analyze why the previous attempt failed based on the verifier feedback inside <reasoning>...</reasoning>, then provide the corrected answer inside <solution>...</solution>.\n"
             f"<reasoning>\n"
         )
 
