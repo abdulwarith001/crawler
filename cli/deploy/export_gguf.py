@@ -70,10 +70,15 @@ def convert_and_upload(model_dir: str, outfile: str, upload: bool = False, repo:
                 json.dump(cfg_data, f, indent=2)
             print(f"🔧 Auto-aligned config.json vocab_size -> {target_vocab_size}")
 
-    # Run conversion
+    # Run conversion with explicit GPT-2 BPE pre-tokenizer
     print(f"\n⚙️ Converting '{abs_model_dir}' to GGUF format...")
-    cmd = [sys.executable, convert_script, abs_model_dir, "--outfile", outfile, "--outtype", "f16"]
+    cmd = [sys.executable, convert_script, abs_model_dir, "--outfile", outfile, "--outtype", "f16", "--bpe-pre", "gpt-2"]
     res = subprocess.run(cmd, cwd=llama_cpp_dir)
+
+    if res.returncode != 0:
+        print("⚠️ Retrying with --bpe-pre default...")
+        cmd = [sys.executable, convert_script, abs_model_dir, "--outfile", outfile, "--outtype", "f16", "--bpe-pre", "default"]
+        res = subprocess.run(cmd, cwd=llama_cpp_dir)
 
     if res.returncode != 0:
         print("❌ Conversion failed.")
