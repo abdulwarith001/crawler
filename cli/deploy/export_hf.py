@@ -49,27 +49,25 @@ def convert_state_dict_to_hf_gpt2(custom_state_dict: Dict[str, torch.Tensor]) ->
     """
     hf_state_dict: Dict[str, torch.Tensor] = {}
 
-    print(f"   [Debug] Total keys in checkpoint: {len(custom_state_dict)}")
     for key, tensor in custom_state_dict.items():
         clean_key = key.replace("_orig_mod.", "").replace("module.", "")
         
         # 1. Embeddings
-        if any(w in clean_key.lower() for w in ["token_emb", "tok_emb", "wte", "word_emb", "token_embedding", "embedding_stack.token"]):
+        if "token_embedding" in clean_key or "token_emb" in clean_key or "wte" in clean_key:
             hf_state_dict["transformer.wte.weight"] = tensor.clone().contiguous()
             hf_state_dict["lm_head.weight"] = tensor.clone().contiguous()
-            print(f"   -> Found Token Embedding: '{key}' (shape {tensor.shape})")
-        elif any(w in clean_key.lower() for w in ["pos_emb", "position", "wpe", "positional_embedding", "embedding_stack.pos"]):
+        elif "positional_embedding" in clean_key or "pos_emb" in clean_key or "wpe" in clean_key:
             hf_state_dict["transformer.wpe.weight"] = tensor.clone().contiguous()
-            print(f"   -> Found Positional Embedding: '{key}' (shape {tensor.shape})")
 
         # 2. LayerNorm Final
-        elif "ln_f.layer_norm.weight" in clean_key or "ln_f.weight" in clean_key:
-            hf_state_dict["transformer.ln_f.weight"] = tensor.clone().contiguous()
-        elif "ln_f.layer_norm.bias" in clean_key or "ln_f.bias" in clean_key:
-            hf_state_dict["transformer.ln_f.bias"] = tensor.clone().contiguous()
+        elif "ln_f" in clean_key:
+            if "weight" in clean_key:
+                hf_state_dict["transformer.ln_f.weight"] = tensor.clone().contiguous()
+            elif "bias" in clean_key:
+                hf_state_dict["transformer.ln_f.bias"] = tensor.clone().contiguous()
 
         # 3. LM Head (if untied)
-        elif "lm_head.head.weight" in clean_key:
+        elif "lm_head" in clean_key and "weight" in clean_key:
             hf_state_dict["lm_head.weight"] = tensor.clone().contiguous()
 
         # 4. Transformer Blocks
@@ -77,48 +75,49 @@ def convert_state_dict_to_hf_gpt2(custom_state_dict: Dict[str, torch.Tensor]) ->
             parts = clean_key.split(".")
             block_idx = parts[1]
             subpath = ".".join(parts[2:])
-
             prefix = f"transformer.h.{block_idx}"
 
             # ln_1 (pre-attention norm)
-            if "ln_1.layer_norm.weight" in subpath or "ln_1.weight" in subpath:
-                hf_state_dict[f"{prefix}.ln_1.weight"] = tensor.clone().contiguous()
-            elif "ln_1.layer_norm.bias" in subpath or "ln_1.bias" in subpath:
-                hf_state_dict[f"{prefix}.ln_1.bias"] = tensor.clone().contiguous()
+            if "ln_1" in subpath:
+                if "weight" in subpath:
+                    hf_state_dict[f"{prefix}.ln_1.weight"] = tensor.clone().contiguous()
+                elif "bias" in subpath:
+                    hf_state_dict[f"{prefix}.ln_1.bias"] = tensor.clone().contiguous()
 
             # ln_2 (pre-mlp norm)
-            elif "ln_2.layer_norm.weight" in subpath or "ln_2.weight" in subpath:
-                hf_state_dict[f"{prefix}.ln_2.weight"] = tensor.clone().contiguous()
-            elif "ln_2.layer_norm.bias" in subpath or "ln_2.bias" in subpath:
-                hf_state_dict[f"{prefix}.ln_2.bias"] = tensor.clone().contiguous()
+            elif "ln_2" in subpath:
+                if "weight" in subpath:
+                    hf_state_dict[f"{prefix}.ln_2.weight"] = tensor.clone().contiguous()
+                elif "bias" in subpath:
+                    hf_state_dict[f"{prefix}.ln_2.bias"] = tensor.clone().contiguous()
 
             # Attention QKV projection (c_attn)
-            elif "attn.qkv_proj.c_attn.weight" in subpath:
-                # HF Conv1D expects shape (d_model, 3 * d_model)
-                hf_state_dict[f"{prefix}.attn.c_attn.weight"] = tensor.clone().t().contiguous()
-            elif "attn.qkv_proj.c_attn.bias" in subpath:
-                hf_state_dict[f"{prefix}.attn.c_attn.bias"] = tensor.clone().contiguous()
+            elif "c_attn" in subpath or ("attn" in subpath and "qkv" in subpath):
+                if "weight" in subpath:
+                    hf_state_dict[f"{prefix}.attn.c_attn.weight"] = tensor.clone().t().contiguous()
+                elif "bias" in subpath:
+                    hf_state_dict[f"{prefix}.attn.c_attn.bias"] = tensor.clone().contiguous()
 
             # Attention Output projection (c_proj)
-            elif "attn.out_proj.c_proj.weight" in subpath:
-                # HF Conv1D expects shape (d_model, d_model)
-                hf_state_dict[f"{prefix}.attn.c_proj.weight"] = tensor.clone().t().contiguous()
-            elif "attn.out_proj.c_proj.bias" in subpath:
-                hf_state_dict[f"{prefix}.attn.c_proj.bias"] = tensor.clone().contiguous()
+            elif "attn" in subpath and ("c_proj" in subpath or "out_proj" in subpath):
+                if "weight" in subpath:
+                    hf_state_dict[f"{prefix}.attn.c_proj.weight"] = tensor.clone().t().contiguous()
+                elif "bias" in subpath:
+                    hf_state_dict[f"{prefix}.attn.c_proj.bias"] = tensor.clone().contiguous()
 
             # MLP First expansion projection (c_fc)
-            elif "mlp.c_fc.weight" in subpath:
-                # HF Conv1D expects shape (d_model, 4 * d_model)
-                hf_state_dict[f"{prefix}.mlp.c_fc.weight"] = tensor.clone().t().contiguous()
-            elif "mlp.c_fc.bias" in subpath:
-                hf_state_dict[f"{prefix}.mlp.c_fc.bias"] = tensor.clone().contiguous()
+            elif "mlp" in subpath and "c_fc" in subpath:
+                if "weight" in subpath:
+                    hf_state_dict[f"{prefix}.mlp.c_fc.weight"] = tensor.clone().t().contiguous()
+                elif "bias" in subpath:
+                    hf_state_dict[f"{prefix}.mlp.c_fc.bias"] = tensor.clone().contiguous()
 
             # MLP Second contraction projection (c_proj)
-            elif "mlp.c_proj.weight" in subpath:
-                # HF Conv1D expects shape (4 * d_model, d_model)
-                hf_state_dict[f"{prefix}.mlp.c_proj.weight"] = tensor.clone().t().contiguous()
-            elif "mlp.c_proj.bias" in subpath:
-                hf_state_dict[f"{prefix}.mlp.c_proj.bias"] = tensor.clone().contiguous()
+            elif "mlp" in subpath and "c_proj" in subpath:
+                if "weight" in subpath:
+                    hf_state_dict[f"{prefix}.mlp.c_proj.weight"] = tensor.clone().t().contiguous()
+                elif "bias" in subpath:
+                    hf_state_dict[f"{prefix}.mlp.c_proj.bias"] = tensor.clone().contiguous()
 
     return hf_state_dict
 
