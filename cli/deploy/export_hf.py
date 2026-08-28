@@ -19,9 +19,12 @@ import shutil
 import sys
 from typing import Any, Dict, Tuple
 
-# Prevent transformers from loading broken torchvision C++ extension
-os.environ["TRANSFORMERS_NO_TORCHVISION"] = "1"
-os.environ["USE_TORCHVISION"] = "0"
+# Block broken torchvision C++ extension in container from crashing Transformers
+import sys
+sys.modules["torchvision"] = None
+sys.modules["torchvision.transforms"] = None
+sys.modules["torchvision.ops"] = None
+sys.modules["torchvision.io"] = None
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, GPT2Config, GPT2LMHeadModel
