@@ -227,23 +227,35 @@ def export_model_to_hf(
     # 1. Load custom checkpoint
     state_dict, model_cfg_dict = load_model_checkpoint(checkpoint_path)
 
-    # 2. Load / Prepare Tokenizer
-    print("\n📖 [Tokenizer] Loading tokenizer...")
-    tokenizer = AutoTokenizer.from_pretrained(tokenizer_dir)
+    # 2. Load / Prepare Canonical Tokenizer
+    print("\n📖 [Tokenizer] Loading canonical tokenizer...")
+    from transformers import GPT2TokenizerFast
+    
+    tokenizer = GPT2TokenizerFast.from_pretrained(tokenizer_dir)
+    
+    # Configure special tokens safely via canonical Hugging Face API
+    special_tokens_dict = {
+        "bos_token": "<|im_start|>",
+        "eos_token": "<|im_end|>",
+        "pad_token": "<|endofdoc|>",
+        "unk_token": "<|unk|>",
+        "additional_special_tokens": ["<|fim_prefix|>", "<|fim_middle|>", "<|fim_suffix|>"],
+    }
+    tokenizer.add_special_tokens(special_tokens_dict)
     
     # Configure chat template
     chat_template = "{{ bos_token }}{% for message in messages %}{% if message['role'] == 'system' %}<|im_start|>system\n{{ message['content'] }}<|im_end|>\n{% elif message['role'] == 'user' %}<|im_start|>user\n{{ message['content'] }}<|im_end|>\n{% elif message['role'] == 'assistant' %}<|im_start|>assistant\n{{ message['content'] }}<|im_end|>\n{% endif %}{% endfor %}{% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}"
     tokenizer.chat_template = chat_template
     
     vocab_size = len(tokenizer)
-    print(f"   -> Canonical Tokenizer Vocab Size: {vocab_size}")
+    print(f"   -> Canonical Tokenizer Vocab Size: {vocab_size} (Max Token ID: {max(tokenizer.get_vocab().values())})")
 
     # 3. Remap weights to Hugging Face GPT2 format
     print("\n⚙️  [Conversion] Translating layer weights to Hugging Face GPT2 format...")
     hf_state_dict = convert_state_dict_to_hf_gpt2(state_dict)
     print(f"   -> Mapped {len(hf_state_dict)} state dict tensors.")
 
-    # 4. Pad embedding weights if needed to match tokenizer vocab_size
+    # 4. Pad embedding weights if needed to match canonical tokenizer vocab_size
     for emb_key in ["transformer.wte.weight", "lm_head.weight"]:
         if emb_key in hf_state_dict and hf_state_dict[emb_key].shape[0] < vocab_size:
             diff = vocab_size - hf_state_dict[emb_key].shape[0]
