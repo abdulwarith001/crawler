@@ -294,48 +294,9 @@ def export_model_to_hf(
     hf_state_dict = convert_state_dict_to_hf_gpt2(state_dict)
     print(f"   -> Mapped {len(hf_state_dict)} state dict tensors.")
 
-    # 3. Save model weights (safetensors or pytorch_model.bin)
-    safetensors_saved = False
-    try:
-        from safetensors.torch import save_file
-        st_path = os.path.join(output_dir, "model.safetensors")
-        save_file(hf_state_dict, st_path)
-        print(f"✅ [Weights] Saved SafeTensors -> '{st_path}'")
-        safetensors_saved = True
-    except ImportError:
-        pass
-
-    bin_path = os.path.join(output_dir, "pytorch_model.bin")
-    torch.save(hf_state_dict, bin_path)
-    print(f"✅ [Weights] Saved PyTorch Bin -> '{bin_path}'")
-
-    # 4. Determine true vocab size and save config.json
+    # 3. Copy Tokenizer files & synchronize special tokens
+    special_tokens = ["<|im_start|>", "<|im_end|>", "<|endofdoc|>", "<|fim_prefix|>", "<|fim_middle|>", "<|fim_suffix|>", "<|unk|>"]
     vocab_size = 32768
-    vocab_file = os.path.join(tokenizer_dir, "vocab.json") if tokenizer_dir else None
-    if vocab_file and os.path.exists(vocab_file):
-        try:
-            with open(vocab_file, "r", encoding="utf-8") as f:
-                v_data = json.load(f)
-                vocab_size = max(len(v_data), max(v_data.values()) + 1)
-        except Exception:
-            pass
-    elif "transformer.wte.weight" in hf_state_dict:
-        vocab_size = hf_state_dict["transformer.wte.weight"].shape[0]
-
-    hf_config = generate_hf_config(model_cfg_dict, vocab_size=vocab_size)
-    config_path = os.path.join(output_dir, "config.json")
-    with open(config_path, "w", encoding="utf-8") as f:
-        json.dump(hf_config, f, indent=2)
-    print(f"✅ [Config] Saved (vocab_size={vocab_size}) -> '{config_path}'")
-
-    # 5. Generate and save generation_config.json
-    gen_config = generate_generation_config()
-    gen_path = os.path.join(output_dir, "generation_config.json")
-    with open(gen_path, "w", encoding="utf-8") as f:
-        json.dump(gen_config, f, indent=2)
-    print(f"✅ [GenConfig] Saved -> '{gen_path}'")
-
-    # 6. Copy Tokenizer files
     if os.path.exists(tokenizer_dir):
         for fname in ["tokenizer.json", "vocab.json", "merges.txt"]:
             src = os.path.join(tokenizer_dir, fname)
@@ -343,9 +304,59 @@ def export_model_to_hf(
                 shutil.copy2(src, os.path.join(output_dir, fname))
                 print(f"✅ [Tokenizer] Copied '{fname}'")
 
-    # 7. Generate Tokenizer configs
+        # Synchronize special tokens into vocab.json
+        vocab_file = os.path.join(output_dir, "vocab.json")
+        if os.path.exists(vocab_file):
+            try:
+                with open(vocab_file, "r", encoding="utf-8") as f:
+                    v_data = json.load(f)
+                next_id = len(v_data)
+                for tok in special_tokens:
+                    if tok not in v_data:
+                        v_data[tok] = next_id
+                        next_id += 1
+                with open(vocab_file, "w", encoding="utf-8") as f:
+                    json.dump(v_data, f, indent=2)
+                vocab_size = len(v_data)
+            except Exception as e:
+                print(f"⚠️ Could not synchronize special tokens in vocab: {e}")
+
+    # Generate Tokenizer configs
     generate_tokenizer_configs(output_dir)
     print("✅ [Tokenizer] Generated 'tokenizer_config.json' & 'special_tokens_map.json'")
+
+    # 4. Pad embedding weights (wte and lm_head) to match synchronized vocab_size
+    for key in ["transformer.wte.weight", "lm_head.weight"]:
+        if key in hf_state_dict and hf_state_dict[key].shape[0] < vocab_size:
+            diff = vocab_size - hf_state_dict[key].shape[0]
+            pad = torch.zeros((diff, hf_state_dict[key].shape[1]), dtype=hf_state_dict[key].dtype)
+            hf_state_dict[key] = torch.cat([hf_state_dict[key], pad], dim=0)
+
+    # 5. Save model weights (safetensors and pytorch_model.bin)
+    try:
+        from safetensors.torch import save_file
+        st_path = os.path.join(output_dir, "model.safetensors")
+        save_file(hf_state_dict, st_path)
+        print(f"✅ [Weights] Saved SafeTensors -> '{st_path}'")
+    except ImportError:
+        pass
+
+    bin_path = os.path.join(output_dir, "pytorch_model.bin")
+    torch.save(hf_state_dict, bin_path)
+    print(f"✅ [Weights] Saved PyTorch Bin -> '{bin_path}'")
+
+    # 6. Save config.json & generation_config.json
+    hf_config = generate_hf_config(model_cfg_dict, vocab_size=vocab_size)
+    config_path = os.path.join(output_dir, "config.json")
+    with open(config_path, "w", encoding="utf-8") as f:
+        json.dump(hf_config, f, indent=2)
+    print(f"✅ [Config] Saved (vocab_size={vocab_size}) -> '{config_path}'")
+
+    gen_config = generate_generation_config()
+    gen_path = os.path.join(output_dir, "generation_config.json")
+    with open(gen_path, "w", encoding="utf-8") as f:
+        json.dump(gen_config, f, indent=2)
+    print(f"✅ [GenConfig] Saved -> '{gen_path}'")
 
     # 8. Generate README.md with Web Chat Widget
     readme_content = generate_model_card(model_name)
