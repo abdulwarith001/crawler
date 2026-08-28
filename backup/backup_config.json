@@ -30,13 +30,18 @@
       "description": "Transformed pretraining dataset streams",
       "paths": ["output/transformed"]
     },
+    "deploy": {
+      "enabled": true,
+      "description": "Exported Hugging Face, GGUF, and Ollama deployment artifacts",
+      "paths": ["output/deploy"]
+    },
     "config": {
       "enabled": true,
       "description": "Pipeline YAML and JSON configuration files",
       "paths": ["config"]
     },
     "output": {
-      "enabled": false,
+      "enabled": true,
       "description": "Complete pipeline outputs directory",
       "paths": ["output"]
     },
