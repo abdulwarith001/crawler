@@ -24,11 +24,12 @@ def convert_and_upload(model_dir: str, outfile: str, upload: bool = False, repo:
     print(f"Model Directory : {abs_model_dir}")
     print(f"GGUF Output     : {outfile}")
 
-    # Ensure gguf is installed
+    # Ensure dependencies are installed
     import importlib.util
-    if importlib.util.find_spec("gguf") is None:
-        print("📦 Installing 'gguf' package...")
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "gguf"])
+    for pkg in ["gguf", "transformers"]:
+        if importlib.util.find_spec(pkg) is None:
+            print(f"📦 Installing '{pkg}' package...")
+            subprocess.check_call([sys.executable, "-m", "pip", "install", pkg])
 
     # Ensure llama.cpp repository is present with all internal conversion modules
     llama_cpp_dir = "/tmp/llama_cpp_repo"
