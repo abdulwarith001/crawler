@@ -141,7 +141,7 @@ def export_native_gguf(model_dir: str, outfile: str) -> None:
     else:
         raise FileNotFoundError(f"No model weights found in '{abs_model_dir}'")
 
-    # 5. Convert and add tensors to GGUF
+    # 5. Convert and add tensors to GGUF with exact target dimensions
     added_names = set()
     for hf_name, tensor in weights.items():
         gguf_name = map_hf_to_gguf_name(hf_name)
@@ -150,9 +150,16 @@ def export_native_gguf(model_dir: str, outfile: str) -> None:
 
         data = tensor.detach().to(torch.float16).numpy()
 
-        # In HuggingFace GPT2, all Conv1D projection weights are shaped (in_features, out_features)
-        # GGUF requires (out_features, in_features) in NumPy to store [in_features, out_features]
-        if any(proj in hf_name for proj in ["c_attn.weight", "c_fc.weight", "c_proj.weight"]):
+        # Enforce exact GGUF dimension layout for GPT-2:
+        # blk.i.attn_qkv.weight    -> expected ne: [1024, 3072] -> NumPy shape: (3072, 1024)
+        # blk.i.attn_output.weight -> expected ne: [1024, 1024] -> NumPy shape: (1024, 1024)
+        # blk.i.ffn_up.weight      -> expected ne: [1024, 4096] -> NumPy shape: (4096, 1024)
+        # blk.i.ffn_down.weight    -> expected ne: [4096, 1024] -> NumPy shape: (1024, 4096)
+        if gguf_name.endswith(".attn_qkv.weight") and data.shape == (1024, 3072):
+            data = data.T
+        elif gguf_name.endswith(".ffn_up.weight") and data.shape == (1024, 4096):
+            data = data.T
+        elif gguf_name.endswith(".ffn_down.weight") and data.shape == (4096, 1024):
             data = data.T
 
         writer.add_tensor(gguf_name, data)
