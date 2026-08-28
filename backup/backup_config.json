@@ -41,7 +41,7 @@
       "paths": ["config"]
     },
     "output": {
-      "enabled": true,
+      "enabled": false,
       "description": "Complete pipeline outputs directory",
       "paths": ["output"]
     },
@@ -74,6 +74,11 @@
       "enabled": true,
       "description": "Training logs, run metadata, and historical metrics",
       "paths": ["training"]
+    },
+    "runs": {
+      "enabled": true,
+      "description": "Training runs, TensorBoard logs, and run session outputs",
+      "paths": ["runs"]
     }
   }
 }
