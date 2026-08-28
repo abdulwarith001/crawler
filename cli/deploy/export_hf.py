@@ -251,8 +251,8 @@ def export_model_to_hf(
     }
     tokenizer.add_special_tokens(special_tokens_dict)
     
-    # Configure standard ChatML chat template (without redundant bos_token prefix)
-    chat_template = "{% for message in messages %}{% if message['role'] == 'system' %}<|im_start|>system\n{{ message['content'] }}<|im_end|>\n{% elif message['role'] == 'user' %}<|im_start|>user\n{{ message['content'] }}<|im_end|>\n{% elif message['role'] == 'assistant' %}<|im_start|>assistant\n{{ message['content'] }}<|im_end|>\n{% endif %}{% endfor %}{% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}"
+    # Configure exact SFT training chat template (matching llm/sft/train/formatting.py)
+    chat_template = "{% for message in messages %}{% if message['role'] == 'system' %}System: {{ message['content'] }}\n\n{% elif message['role'] == 'user' %}User: {{ message['content'] }}\n\n{% elif message['role'] == 'assistant' %}Assistant: {{ message['content'] }}<eos>\n\n{% endif %}{% endfor %}{% if add_generation_prompt %}Assistant: {% endif %}"
     tokenizer.chat_template = chat_template
     
     vocab_size = len(tokenizer)

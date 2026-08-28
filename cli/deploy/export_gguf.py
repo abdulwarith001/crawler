@@ -122,7 +122,7 @@ def upload_to_huggingface(gguf_path: str, repo_id: str) -> None:
     """Uploads the verified GGUF file and Modelfile to Hugging Face Hub."""
     print(f"\n🚀 [Upload] Uploading GGUF & Modelfile to Hugging Face repository '{repo_id}'...")
     
-    # 1. Generate canonical Modelfile for Hugging Face Hub
+    # 1. Generate canonical Modelfile for Hugging Face Hub (matching SFT formatting)
     modelfile_content = f"""FROM {os.path.basename(gguf_path)}
 
 SYSTEM \"\"\"You are Nylon V1, a helpful AI engineering assistant created by Abdulwarith.\"\"\"
@@ -130,16 +130,15 @@ SYSTEM \"\"\"You are Nylon V1, a helpful AI engineering assistant created by Abd
 PARAMETER temperature 0.2
 PARAMETER top_p 0.95
 PARAMETER repeat_penalty 1.15
-PARAMETER stop "<|im_end|>"
-PARAMETER stop "<|endofdoc|>"
-PARAMETER stop "<|im_start|>"
+PARAMETER stop "<eos>"
+PARAMETER stop "User:"
+PARAMETER stop "System:"
 
-TEMPLATE \"\"\"{{{{ if .System }}}}<|im_start|>system
-{{{{ .System }}}}<|im_end|>
-{{{{ end }}}}{{{{ if .Prompt }}}}<|im_start|>user
-{{{{ .Prompt }}}}<|im_end|>
-{{{{ end }}}}<|im_start|>assistant
-{{{{ .Response }}}}<|im_end|>\"\"\"
+TEMPLATE \"\"\"{{{{ if .System }}}}System: {{{{ .System }}}}
+
+{{{{ end }}}}{{{{ if .Prompt }}}}User: {{{{ .Prompt }}}}
+
+{{{{ end }}}}Assistant: {{{{ .Response }}}}<eos>\"\"\"
 """
     modelfile_local = os.path.join(os.path.dirname(gguf_path), "Modelfile")
     with open(modelfile_local, "w", encoding="utf-8") as f:
