@@ -46,7 +46,7 @@
       "paths": ["output"]
     },
     "alignment_data": {
-      "enabled": false,
+      "enabled": true,
       "description": "Standardized Stage 2 SFT and Stage 3 DPO dataset files",
       "paths": ["output/sft", "output/dpo"]
     },
@@ -56,7 +56,7 @@
       "paths": ["checkpoints"]
     },
     "models": {
-      "enabled": false,
+      "enabled": true,
       "description": "Trained model weights and tokenizer files",
       "paths": ["models"]
     },
