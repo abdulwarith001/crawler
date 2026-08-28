@@ -150,14 +150,10 @@ def export_native_gguf(model_dir: str, outfile: str) -> None:
 
         data = tensor.detach().to(torch.float16).numpy()
 
-        # In HuggingFace GPT2, Conv1D weights are shaped (in_features, out_features)
-        # GGUF / llama.cpp requires standard PyTorch Linear shape (out_features, in_features)
-        # In NumPy, transposing (in, out) -> (out, in) ensures GGUF stores [in, out]
-        if "c_attn.weight" in hf_name or "c_fc.weight" in hf_name or "c_proj.weight" in hf_name:
-            if data.ndim == 2 and data.shape[0] < data.shape[1] and "c_attn" in hf_name:
-                data = data.T
-            elif data.ndim == 2 and data.shape[0] < data.shape[1] and "c_fc" in hf_name:
-                data = data.T
+        # In HuggingFace GPT2, all Conv1D projection weights are shaped (in_features, out_features)
+        # GGUF requires (out_features, in_features) in NumPy to store [in_features, out_features]
+        if any(proj in hf_name for proj in ["c_attn.weight", "c_fc.weight", "c_proj.weight"]):
+            data = data.T
 
         writer.add_tensor(gguf_name, data)
         added_names.add(gguf_name)
