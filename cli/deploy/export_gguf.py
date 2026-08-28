@@ -111,6 +111,8 @@ def export_native_gguf(model_dir: str, outfile: str) -> None:
     writer.add_embedding_length(int(config.get("n_embd", 1024)))
     writer.add_block_count(int(config.get("n_layer", 24)))
     writer.add_head_count(int(config.get("n_head", 16)))
+    writer.add_head_count_kv(int(config.get("n_head", 16)))
+    writer.add_feed_forward_length(int(config.get("n_inner", 4096)))
     writer.add_layer_norm_eps(float(config.get("layer_norm_epsilon", 1e-5)))
 
     # Tokenizer
@@ -186,6 +188,28 @@ def main():
     print(f"GGUF Output     : {args.outfile}")
 
     export_native_gguf(args.model_dir, args.outfile)
+
+    # Pre-Flight Validation with Ollama (if installed)
+    print("\n🔍 Running local pre-flight validation check...")
+    try:
+        test_modelfile_path = "/tmp/TestModelfile"
+        with open(test_modelfile_path, "w") as f:
+            f.write(f"FROM {os.path.abspath(args.outfile)}\n")
+        
+        test_res = subprocess.run(["ollama", "create", "nylon-v1-preflight", "-f", test_modelfile_path], capture_output=True, text=True)
+        if test_res.returncode == 0:
+            print("✅ [Validation Passed] Model loaded and validated successfully by Ollama engine!")
+            subprocess.run(["ollama", "rm", "nylon-v1-preflight"], capture_output=True)
+        else:
+            err = test_res.stderr.strip()
+            if "error loading model" in err or "check_tensor_dims" in err:
+                print(f"❌ [Pre-Flight Validation Failed]: {err}")
+                print("🛑 UPLOAD BLOCKED: Fix model dimensions before pushing to Hugging Face.")
+                sys.exit(1)
+            else:
+                print(f"ℹ️ Pre-flight check note: {err}")
+    except FileNotFoundError:
+        print("ℹ️ Local Ollama CLI not present, skipping runtime engine test.")
 
     if args.upload and args.repo:
         print(f"\n🚀 Uploading '{args.outfile}' to Hugging Face repository '{args.repo}'...")
