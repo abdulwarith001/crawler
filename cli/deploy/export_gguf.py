@@ -182,8 +182,26 @@ def export_native_gguf(model_dir: str, outfile: str) -> None:
     print(f"🎉 [GGUF Conversion Complete] Saved to: '{outfile}'")
 
 
+def convert_via_llama_cpp(model_dir: str, outfile: str) -> bool:
+    """Uses official llama.cpp converter for 100% engine compatibility."""
+    repo_dir = "/tmp/llama_cpp_official"
+    try:
+        if not os.path.exists(os.path.join(repo_dir, "convert_hf_to_gguf.py")):
+            print("📦 Cloning official llama.cpp converter repository...")
+            subprocess.run(["git", "clone", "--depth", "1", "https://github.com/ggerganov/llama.cpp.git", repo_dir], check=True)
+            subprocess.run([sys.executable, "-m", "pip", "install", "-r", f"{repo_dir}/requirements/requirements-convert_hf_to_gguf.txt"], check=True)
+        
+        cmd = [sys.executable, f"{repo_dir}/convert_hf_to_gguf.py", model_dir, "--outfile", outfile, "--outtype", "f16"]
+        print(f"⚙️ Running official converter: {' '.join(cmd)}")
+        res = subprocess.run(cmd)
+        return res.returncode == 0
+    except Exception as e:
+        print(f"⚠️ Official converter failed: {e}. Falling back to native GGUF writer.")
+        return False
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Native GGUF Exporter for Nylon V1")
+    parser = argparse.ArgumentParser(description="Official GGUF Exporter for Nylon V1")
     parser.add_argument("--model-dir", type=str, default="output/deploy/nylon-v1", help="Path to HF model directory")
     parser.add_argument("--outfile", type=str, default="output/deploy/nylon-v1/nylon-v1.gguf", help="Output GGUF file path")
     parser.add_argument("--upload", action="store_true", help="Upload GGUF to Hugging Face")
@@ -192,12 +210,15 @@ def main():
     args = parser.parse_args()
 
     print("=" * 75)
-    print(" 🦙 NYLON V1 NATIVE GGUF EXPORTER")
+    print(" 🦙 NYLON V1 GGUF EXPORTER (LLAMA.CPP COMPATIBLE)")
     print("=" * 75)
     print(f"Model Directory : {args.model_dir}")
     print(f"GGUF Output     : {args.outfile}")
 
-    export_native_gguf(args.model_dir, args.outfile)
+    # 1. Try official llama.cpp converter first
+    success = convert_via_llama_cpp(args.model_dir, args.outfile)
+    if not success:
+        export_native_gguf(args.model_dir, args.outfile)
 
     # Pre-Flight Validation with Ollama (if installed)
     print("\n🔍 Running local pre-flight validation check...")
