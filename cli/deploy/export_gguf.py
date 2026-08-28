@@ -111,13 +111,13 @@ def export_native_gguf(model_dir: str, outfile: str) -> None:
     writer.add_embedding_length(int(config.get("n_embd", 1024)))
     writer.add_block_count(int(config.get("n_layer", 24)))
     writer.add_head_count(int(config.get("n_head", 16)))
-    writer.add_head_count_kv(int(config.get("n_head", 16)))
     writer.add_feed_forward_length(int(config.get("n_inner", 4096)))
     writer.add_layer_norm_eps(float(config.get("layer_norm_epsilon", 1e-5)))
 
     # Tokenizer
     sorted_tokens = [k.encode("utf-8") for k, _ in sorted(vocab.items(), key=lambda item: item[1])]
     writer.add_tokenizer_model("gpt2")
+    writer.add_tokenizer_pre("gpt-2")
     writer.add_token_list(sorted_tokens)
     if merges:
         writer.add_token_merges([m.encode("utf-8") for m in merges])
