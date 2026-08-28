@@ -184,14 +184,7 @@ def generate_tokenizer_configs(output_dir: str) -> None:
         "eos_token": "<|im_end|>",
         "pad_token": "<|endofdoc|>",
         "unk_token": "<|unk|>",
-        "additional_special_tokens": [
-            "<|im_start|>",
-            "<|im_end|>",
-            "<|endofdoc|>",
-            "<|fim_prefix|>",
-            "<|fim_middle|>",
-            "<|fim_suffix|>",
-        ],
+        "additional_special_tokens": [],
     }
 
     with open(os.path.join(output_dir, "tokenizer_config.json"), "w", encoding="utf-8") as f:
@@ -325,10 +318,11 @@ def export_model_to_hf(
     generate_tokenizer_configs(output_dir)
     print("✅ [Tokenizer] Generated 'tokenizer_config.json' & 'special_tokens_map.json'")
 
-    # 4. Pad embedding weights (wte and lm_head) to match synchronized vocab_size
+    # 4. Pad embedding weights (wte and lm_head) to match synchronized vocab_size with headroom
+    target_vocab_size = max(vocab_size, 32800)
     for key in ["transformer.wte.weight", "lm_head.weight"]:
-        if key in hf_state_dict and hf_state_dict[key].shape[0] < vocab_size:
-            diff = vocab_size - hf_state_dict[key].shape[0]
+        if key in hf_state_dict and hf_state_dict[key].shape[0] < target_vocab_size:
+            diff = target_vocab_size - hf_state_dict[key].shape[0]
             pad = torch.zeros((diff, hf_state_dict[key].shape[1]), dtype=hf_state_dict[key].dtype)
             hf_state_dict[key] = torch.cat([hf_state_dict[key], pad], dim=0)
 
@@ -346,11 +340,11 @@ def export_model_to_hf(
     print(f"✅ [Weights] Saved PyTorch Bin -> '{bin_path}'")
 
     # 6. Save config.json & generation_config.json
-    hf_config = generate_hf_config(model_cfg_dict, vocab_size=vocab_size)
+    hf_config = generate_hf_config(model_cfg_dict, vocab_size=target_vocab_size)
     config_path = os.path.join(output_dir, "config.json")
     with open(config_path, "w", encoding="utf-8") as f:
         json.dump(hf_config, f, indent=2)
-    print(f"✅ [Config] Saved (vocab_size={vocab_size}) -> '{config_path}'")
+    print(f"✅ [Config] Saved (vocab_size={target_vocab_size}) -> '{config_path}'")
 
     gen_config = generate_generation_config()
     gen_path = os.path.join(output_dir, "generation_config.json")
