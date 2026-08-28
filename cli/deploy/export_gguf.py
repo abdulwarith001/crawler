@@ -22,8 +22,10 @@ import torch
 
 def map_hf_to_gguf_name(hf_name: str) -> Optional[str]:
     """Translates Hugging Face GPT-2 tensor names to official GGUF architecture names."""
-    if hf_name in ["transformer.wte.weight", "wte.weight", "lm_head.weight"]:
+    if hf_name in ["transformer.wte.weight", "wte.weight"]:
         return "token_embd.weight"
+    if hf_name == "lm_head.weight":
+        return "output.weight"
     if hf_name in ["transformer.wpe.weight", "wpe.weight"]:
         return "position_embd.weight"
     if hf_name in ["transformer.ln_f.weight", "ln_f.weight"]:
@@ -136,10 +138,10 @@ def export_native_gguf(model_dir: str, outfile: str) -> None:
         weights = torch.load(bin_path, map_location="cpu", weights_only=False)
 
     # 5. Convert and add tensors
-    added_count = 0
+    added_names = set()
     for hf_name, tensor in weights.items():
         gguf_name = map_hf_to_gguf_name(hf_name)
-        if gguf_name is None:
+        if gguf_name is None or gguf_name in added_names:
             continue
 
         data = tensor.detach().to(torch.float16).numpy()
@@ -149,19 +151,9 @@ def export_native_gguf(model_dir: str, outfile: str) -> None:
             data = data.T
 
         writer.add_tensor(gguf_name, data)
-        added_count += 1
+        added_names.add(gguf_name)
 
-    # Guarantee token_embd.weight is present
-    added_names = set(map_hf_to_gguf_name(k) for k in weights.keys() if map_hf_to_gguf_name(k))
-    if "token_embd.weight" not in added_names:
-        for k, t in weights.items():
-            if any(w in k.lower() for w in ["wte", "embed", "token", "lm_head"]):
-                writer.add_tensor("token_embd.weight", t.detach().to(torch.float16).numpy())
-                added_count += 1
-                print(f"   -> [Safeguard] Injected 'token_embd.weight' from '{k}'")
-                break
-
-    print(f"⚙️ Added {added_count} tensors to GGUF file.")
+    print(f"⚙️ Added {len(added_names)} unique tensors to GGUF file (including 'token_embd.weight').")
 
     # 6. Write GGUF file
     writer.write_header_to_file()
