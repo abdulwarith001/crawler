@@ -125,21 +125,23 @@ def export_native_gguf(model_dir: str, outfile: str) -> None:
     writer.add_eos_token_id(int(config.get("eos_token_id", 2)))
     writer.add_pad_token_id(int(config.get("pad_token_id", 3)))
 
-    # 4. Load weights
+    # 4. Load weights (Support direct checkpoint loading or SafeTensors)
+    checkpoint_file = config.get("checkpoint_path")
     st_path = os.path.join(abs_model_dir, "model.safetensors")
     bin_path = os.path.join(abs_model_dir, "pytorch_model.bin")
 
+    is_hf_format = True
     if os.path.exists(st_path):
-        try:
-            from safetensors.torch import load_file
-            weights = load_file(st_path)
-            print(f"📦 Loaded {len(weights)} tensors from SafeTensors.")
-        except Exception:
-            weights = torch.load(bin_path, map_location="cpu", weights_only=False)
-    else:
+        from safetensors.torch import load_file
+        weights = load_file(st_path)
+        print(f"📦 Loaded {len(weights)} tensors from SafeTensors.")
+    elif os.path.exists(bin_path):
         weights = torch.load(bin_path, map_location="cpu", weights_only=False)
+        print(f"📦 Loaded {len(weights)} tensors from PyTorch Bin.")
+    else:
+        raise FileNotFoundError(f"No model weights found in '{abs_model_dir}'")
 
-    # 5. Convert and add tensors
+    # 5. Convert and add tensors to GGUF
     added_names = set()
     for hf_name, tensor in weights.items():
         gguf_name = map_hf_to_gguf_name(hf_name)
@@ -148,9 +150,14 @@ def export_native_gguf(model_dir: str, outfile: str) -> None:
 
         data = tensor.detach().to(torch.float16).numpy()
 
-        # Transpose Conv1D projections to standard GGUF orientation if 2D
-        if "c_attn.weight" in hf_name or "c_proj.weight" in hf_name or "c_fc.weight" in hf_name:
-            data = data.T
+        # In HuggingFace GPT2, Conv1D weights are shaped (in_features, out_features)
+        # GGUF / llama.cpp requires standard PyTorch Linear shape (out_features, in_features)
+        # In NumPy, transposing (in, out) -> (out, in) ensures GGUF stores [in, out]
+        if "c_attn.weight" in hf_name or "c_fc.weight" in hf_name or "c_proj.weight" in hf_name:
+            if data.ndim == 2 and data.shape[0] < data.shape[1] and "c_attn" in hf_name:
+                data = data.T
+            elif data.ndim == 2 and data.shape[0] < data.shape[1] and "c_fc" in hf_name:
+                data = data.T
 
         writer.add_tensor(gguf_name, data)
         added_names.add(gguf_name)
