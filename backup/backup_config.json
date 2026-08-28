@@ -79,6 +79,11 @@
       "enabled": true,
       "description": "Training runs, TensorBoard logs, and run session outputs",
       "paths": ["runs"]
+    },
+    "rl_data": {
+      "enabled": true,
+      "description": "Verifiable RL datasets, problem banks, and test benches",
+      "paths": ["data/rl"]
     }
   }
 }
