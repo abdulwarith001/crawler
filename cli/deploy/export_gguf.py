@@ -1,113 +1,190 @@
 #!/usr/bin/env python3
 """
-CLI Tool: Convert exported Hugging Face model directory to GGUF format and optionally upload to Hugging Face.
+CLI Tool: Native GGUF Exporter for Nylon V1.
+
+Converts exported Hugging Face model directory to GGUF format natively using the
+official 'gguf' Python package (zero external repository dependencies).
 
 Usage:
     python3 -m cli.deploy.export_gguf --model-dir output/deploy/nylon-v1 --upload --repo enigmare/nylon-v1
 """
 
 import argparse
+import json
 import os
+import re
 import subprocess
 import sys
+from typing import Dict, Optional
+import numpy as np
+import torch
 
 
-def convert_and_upload(model_dir: str, outfile: str, upload: bool = False, repo: str = None):
-    abs_model_dir = os.path.abspath(model_dir)
-    if not os.path.exists(abs_model_dir):
-        print(f"❌ Error: Model directory '{abs_model_dir}' does not exist.")
-        sys.exit(1)
+def map_hf_to_gguf_name(hf_name: str) -> Optional[str]:
+    """Translates Hugging Face GPT-2 tensor names to official GGUF architecture names."""
+    if hf_name == "transformer.wte.weight":
+        return "token_embd.weight"
+    if hf_name == "transformer.wpe.weight":
+        return "position_embd.weight"
+    if hf_name == "transformer.ln_f.weight":
+        return "output_norm.weight"
+    if hf_name == "transformer.ln_f.bias":
+        return "output_norm.bias"
 
-    print("=" * 75)
-    print(" 🦙 NYLON V1 GGUF EXPORTER FOR OLLAMA & LLAMA.CPP")
-    print("=" * 75)
-    print(f"Model Directory : {abs_model_dir}")
-    print(f"GGUF Output     : {outfile}")
+    # Layer blocks: transformer.h.{i}.*
+    block_match = re.match(r"^transformer\.h\.(\d+)\.(.+)$", hf_name)
+    if block_match:
+        idx, sub = block_match.groups()
+        prefix = f"blk.{idx}"
 
-    # Ensure dependencies are installed
+        if sub == "ln_1.weight":
+            return f"{prefix}.attn_norm.weight"
+        if sub == "ln_1.bias":
+            return f"{prefix}.attn_norm.bias"
+        if sub == "attn.c_attn.weight":
+            return f"{prefix}.attn_qkv.weight"
+        if sub == "attn.c_attn.bias":
+            return f"{prefix}.attn_qkv.bias"
+        if sub == "attn.c_proj.weight":
+            return f"{prefix}.attn_output.weight"
+        if sub == "attn.c_proj.bias":
+            return f"{prefix}.attn_output.bias"
+        if sub == "ln_2.weight":
+            return f"{prefix}.ffn_norm.weight"
+        if sub == "ln_2.bias":
+            return f"{prefix}.ffn_norm.bias"
+        if sub == "mlp.c_fc.weight":
+            return f"{prefix}.ffn_up.weight"
+        if sub == "mlp.c_fc.bias":
+            return f"{prefix}.ffn_up.bias"
+        if sub == "mlp.c_proj.weight":
+            return f"{prefix}.ffn_down.weight"
+        if sub == "mlp.c_proj.bias":
+            return f"{prefix}.ffn_down.bias"
+
+    return None
+
+
+def export_native_gguf(model_dir: str, outfile: str) -> None:
+    """Exports model to GGUF format natively using Python gguf library."""
+    import importlib
     import importlib.util
-    for pkg in ["gguf", "transformers"]:
-        if importlib.util.find_spec(pkg) is None:
-            print(f"📦 Installing '{pkg}' package...")
-            subprocess.check_call([sys.executable, "-m", "pip", "install", pkg])
 
-    # Ensure llama.cpp repository is present with all internal conversion modules
-    llama_cpp_dir = "/tmp/llama_cpp_repo"
-    convert_script = os.path.join(llama_cpp_dir, "convert_hf_to_gguf.py")
-    if not os.path.exists(convert_script):
-        print("📥 Cloning llama.cpp repository (shallow depth 1)...")
-        if os.path.exists(llama_cpp_dir):
-            import shutil
-            shutil.rmtree(llama_cpp_dir)
-        subprocess.check_call(["git", "clone", "--depth", "1", "https://github.com/ggerganov/llama.cpp.git", llama_cpp_dir])
-        print("✅ Converter repository ready.")
+    if importlib.util.find_spec("gguf") is None:
+        print("📦 Installing official 'gguf' package...")
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "gguf"])
 
-    # Ensure config.json vocab_size strictly covers base tokens + all added special tokens
-    cfg_path = os.path.join(abs_model_dir, "config.json")
-    if os.path.exists(cfg_path):
-        import json
-        from transformers import AutoTokenizer
+    gguf = importlib.import_module("gguf")
+
+    abs_model_dir = os.path.abspath(model_dir)
+    os.makedirs(os.path.dirname(os.path.abspath(outfile)), exist_ok=True)
+
+    # 1. Load config.json
+    cfg_file = os.path.join(abs_model_dir, "config.json")
+    with open(cfg_file, "r", encoding="utf-8") as f:
+        config = json.load(f)
+
+    # 2. Load vocab.json and merges.txt
+    vocab_file = os.path.join(abs_model_dir, "vocab.json")
+    with open(vocab_file, "r", encoding="utf-8") as f:
+        vocab: Dict[str, int] = json.load(f)
+
+    merges = []
+    merges_file = os.path.join(abs_model_dir, "merges.txt")
+    if os.path.exists(merges_file):
+        with open(merges_file, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#"):
+                    merges.append(line)
+
+    print(f"📖 Loaded vocabulary: {len(vocab):,} tokens, {len(merges):,} BPE merges.")
+
+    # 3. Initialize GGUFWriter
+    writer = gguf.GGUFWriter(outfile, "gpt2")
+
+    # Metadata
+    writer.add_name("nylon-v1")
+    writer.add_context_length(int(config.get("n_ctx", 2048)))
+    writer.add_embedding_length(int(config.get("n_embd", 1024)))
+    writer.add_block_count(int(config.get("n_layer", 24)))
+    writer.add_head_count(int(config.get("n_head", 16)))
+    writer.add_layer_norm_eps(float(config.get("layer_norm_epsilon", 1e-5)))
+
+    # Tokenizer
+    sorted_tokens = [k.encode("utf-8") for k, _ in sorted(vocab.items(), key=lambda item: item[1])]
+    writer.add_tokenizer_model("gpt2")
+    writer.add_token_list(sorted_tokens)
+    if merges:
+        writer.add_token_merges([m.encode("utf-8") for m in merges])
+    writer.add_bos_token_id(int(config.get("bos_token_id", 1)))
+    writer.add_eos_token_id(int(config.get("eos_token_id", 2)))
+    writer.add_pad_token_id(int(config.get("pad_token_id", 3)))
+
+    # 4. Load weights
+    st_path = os.path.join(abs_model_dir, "model.safetensors")
+    bin_path = os.path.join(abs_model_dir, "pytorch_model.bin")
+
+    if os.path.exists(st_path):
         try:
-            tok = AutoTokenizer.from_pretrained(abs_model_dir)
-            tok_vocab_map = tok.get_vocab()
-            required_vocab_size = max(len(tok_vocab_map), max(tok_vocab_map.values()) + 1)
+            from safetensors.torch import load_file
+            weights = load_file(st_path)
+            print(f"📦 Loaded {len(weights)} tensors from SafeTensors.")
         except Exception:
-            vocab_path = os.path.join(abs_model_dir, "vocab.json")
-            if os.path.exists(vocab_path):
-                with open(vocab_path, "r", encoding="utf-8") as f:
-                    v_data = json.load(f)
-                    required_vocab_size = max(len(v_data), max(v_data.values()) + 1)
-            else:
-                required_vocab_size = 32768
+            weights = torch.load(bin_path, map_location="cpu", weights_only=False)
+    else:
+        weights = torch.load(bin_path, map_location="cpu", weights_only=False)
 
-        with open(cfg_path, "r", encoding="utf-8") as f:
-            cfg_data = json.load(f)
+    # 5. Convert and add tensors
+    added_count = 0
+    for hf_name, tensor in weights.items():
+        gguf_name = map_hf_to_gguf_name(hf_name)
+        if gguf_name is None:
+            continue
 
-        target_vocab_size = max(cfg_data.get("vocab_size", 0), required_vocab_size)
-        if cfg_data.get("vocab_size") != target_vocab_size:
-            cfg_data["vocab_size"] = target_vocab_size
-            with open(cfg_path, "w", encoding="utf-8") as f:
-                json.dump(cfg_data, f, indent=2)
-            print(f"🔧 Auto-aligned config.json vocab_size -> {target_vocab_size}")
+        data = tensor.detach().to(torch.float16).numpy()
 
-    # Run conversion with explicit GPT-2 BPE pre-tokenizer
-    print(f"\n⚙️ Converting '{abs_model_dir}' to GGUF format...")
-    cmd = [sys.executable, convert_script, abs_model_dir, "--outfile", outfile, "--outtype", "f16", "--bpe-pre", "gpt-2"]
-    res = subprocess.run(cmd, cwd=llama_cpp_dir)
+        # Transpose Conv1D projections to standard GGUF orientation if 2D
+        if "c_attn.weight" in hf_name or "c_proj.weight" in hf_name or "c_fc.weight" in hf_name:
+            data = data.T
 
-    if res.returncode != 0:
-        print("⚠️ Retrying with --bpe-pre default...")
-        cmd = [sys.executable, convert_script, abs_model_dir, "--outfile", outfile, "--outtype", "f16", "--bpe-pre", "default"]
-        res = subprocess.run(cmd, cwd=llama_cpp_dir)
+        writer.add_tensor(gguf_name, data)
+        added_count += 1
 
-    if res.returncode != 0:
-        print("❌ Conversion failed.")
-        sys.exit(res.returncode)
+    print(f"⚙️ Added {added_count} tensors to GGUF file.")
 
-    print(f"🎉 [GGUF Conversion Complete] Saved to '{outfile}'")
+    # 6. Write GGUF file
+    writer.write_header_to_file()
+    writer.write_kv_data_to_file()
+    writer.write_tensors_to_file()
+    writer.close()
 
-    if upload and repo:
-        print(f"\n🚀 Uploading '{outfile}' to Hugging Face repo '{repo}'...")
-        upload_cmd = ["huggingface-cli", "upload", repo, outfile, os.path.basename(outfile)]
-        subprocess.run(upload_cmd)
-        print(f"🎉 Uploaded! Anyone can now run:")
-        print(f"👉 ollama run hf.co/{repo}")
+    print(f"🎉 [GGUF Conversion Complete] Saved to: '{outfile}'")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Convert HF model to GGUF for Ollama")
+    parser = argparse.ArgumentParser(description="Native GGUF Exporter for Nylon V1")
     parser.add_argument("--model-dir", type=str, default="output/deploy/nylon-v1", help="Path to HF model directory")
     parser.add_argument("--outfile", type=str, default="output/deploy/nylon-v1/nylon-v1.gguf", help="Output GGUF file path")
     parser.add_argument("--upload", action="store_true", help="Upload GGUF to Hugging Face")
     parser.add_argument("--repo", type=str, default="enigmare/nylon-v1", help="Hugging Face repo ID")
 
     args = parser.parse_args()
-    convert_and_upload(
-        model_dir=args.model_dir,
-        outfile=args.outfile,
-        upload=args.upload,
-        repo=args.repo,
-    )
+
+    print("=" * 75)
+    print(" 🦙 NYLON V1 NATIVE GGUF EXPORTER")
+    print("=" * 75)
+    print(f"Model Directory : {args.model_dir}")
+    print(f"GGUF Output     : {args.outfile}")
+
+    export_native_gguf(args.model_dir, args.outfile)
+
+    if args.upload and args.repo:
+        print(f"\n🚀 Uploading '{args.outfile}' to Hugging Face repository '{args.repo}'...")
+        upload_cmd = ["huggingface-cli", "upload", args.repo, args.outfile, os.path.basename(args.outfile)]
+        subprocess.check_call(upload_cmd)
+        print(f"\n🎉 [Upload Complete] GGUF is live on Hugging Face!")
+        print(f"👉 Anyone can now run: ollama run hf.co/{args.repo}")
 
 
 if __name__ == "__main__":
