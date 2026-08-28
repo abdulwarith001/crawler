@@ -151,6 +151,16 @@ def export_native_gguf(model_dir: str, outfile: str) -> None:
         writer.add_tensor(gguf_name, data)
         added_count += 1
 
+    # Guarantee token_embd.weight is present
+    added_names = set(map_hf_to_gguf_name(k) for k in weights.keys() if map_hf_to_gguf_name(k))
+    if "token_embd.weight" not in added_names:
+        for k, t in weights.items():
+            if any(w in k.lower() for w in ["wte", "embed", "token", "lm_head"]):
+                writer.add_tensor("token_embd.weight", t.detach().to(torch.float16).numpy())
+                added_count += 1
+                print(f"   -> [Safeguard] Injected 'token_embd.weight' from '{k}'")
+                break
+
     print(f"⚙️ Added {added_count} tensors to GGUF file.")
 
     # 6. Write GGUF file
