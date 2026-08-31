@@ -21,19 +21,22 @@ class ModelConfig:
     - Output LM Head & Weight Tying
     
     Attributes:
-        vocab_size: Vocabulary size (e.g. 32000).
+        vocab_size: Vocabulary size (e.g. 32000, 65536).
         context_length: Transformer context sequence length L (e.g. 512, 1024, 2048, 4096).
-        embedding_dim: Hidden dimension size d_model (e.g. 768).
-        num_layers: Number of transformer blocks (e.g. 12).
-        num_heads: Number of parallel attention heads (e.g. 12).
-        mlp_hidden_dim: Hidden dimension of FeedForward MLP (default: 4 * embedding_dim = 3072).
+        embedding_dim: Hidden dimension size d_model (e.g. 768, 2560).
+        num_layers: Number of transformer blocks (e.g. 12, 32).
+        num_heads: Number of parallel attention query heads (e.g. 12, 32).
+        num_kv_heads: Number of Key/Value heads for Grouped-Query Attention (default: None -> equal to num_heads).
+        mlp_hidden_dim: Hidden dimension of FeedForward MLP (default: 4 * embedding_dim, or ~8/3 * embedding_dim for SwiGLU).
         dropout: Dropout probability float between 0.0 and 1.0 (default: 0.1).
-        activation: Non-linear activation function name ('gelu', 'silu', 'relu') (default: 'gelu').
+        activation: Non-linear activation function name ('gelu', 'silu', 'relu', 'swiglu') (default: 'gelu').
         bias: Whether to include bias terms in Linear & LayerNorm layers (default: True).
-        layer_norm_eps: Epsilon threshold for numerical stability in LayerNorm (default: 1e-5).
+        layer_norm_eps: Epsilon threshold for numerical stability in LayerNorm/RMSNorm (default: 1e-5).
+        norm_type: Normalization layer type ('layernorm', 'rmsnorm') (default: 'layernorm').
         initializer_range: Standard deviation range for normal weight initialization (default: 0.02).
         tie_embeddings: Whether to tie token embedding weights with output LM head (default: True).
         rotary_embeddings: Flag enabling Rotary Position Embeddings (RoPE) (default: False).
+        rope_theta: Base frequency for RoPE (default: 1,000,000.0).
         flash_attention: Flag enabling PyTorch Scaled Dot Product / FlashAttention (default: True).
         gradient_checkpointing: Flag enabling gradient checkpointing for VRAM savings (default: False).
         device: Hardware device target ('auto', 'cuda', 'mps', 'cpu') (default: 'auto').
@@ -45,14 +48,17 @@ class ModelConfig:
     embedding_dim: int = 768
     num_layers: int = 12
     num_heads: int = 12
+    num_kv_heads: Optional[int] = None
     mlp_hidden_dim: Optional[int] = None
     dropout: float = 0.1
     activation: str = "gelu"
     bias: bool = True
     layer_norm_eps: float = 1e-5
+    norm_type: str = "layernorm"
     initializer_range: float = 0.02
     tie_embeddings: bool = True
     rotary_embeddings: bool = False
+    rope_theta: float = 1000000.0
     flash_attention: bool = True
     gradient_checkpointing: bool = False
     device: str = "auto"
@@ -72,6 +78,17 @@ class ModelConfig:
         if self.num_heads <= 0:
             raise InvalidModelConfigError(f"num_heads must be > 0, got {self.num_heads}")
 
+        if self.num_kv_heads is None:
+            self.num_kv_heads = self.num_heads
+
+        if self.num_kv_heads <= 0:
+            raise InvalidModelConfigError(f"num_kv_heads must be > 0, got {self.num_kv_heads}")
+
+        if self.num_heads % self.num_kv_heads != 0:
+            raise InvalidModelConfigError(
+                f"num_heads ({self.num_heads}) must be divisible by num_kv_heads ({self.num_kv_heads})"
+            )
+
         if self.embedding_dim % self.num_heads != 0:
             raise InvalidModelConfigError(
                 f"embedding_dim ({self.embedding_dim}) must be divisible by num_heads ({self.num_heads})"
@@ -81,12 +98,22 @@ class ModelConfig:
             raise InvalidModelConfigError(f"dropout must be between 0.0 and 1.0, got {self.dropout}")
 
         if self.mlp_hidden_dim is None or self.mlp_hidden_dim <= 0:
-            self.mlp_hidden_dim = 4 * self.embedding_dim
+            if self.activation.lower() in ["swiglu", "swi_glu"]:
+                # Standard SwiGLU sizing: ~ 8/3 * d_model aligned to multiple of 256
+                hidden_dim = int(2 * (4 * self.embedding_dim) / 3)
+                self.mlp_hidden_dim = ((hidden_dim + 255) // 256) * 256
+            else:
+                self.mlp_hidden_dim = 4 * self.embedding_dim
 
     @property
     def head_dim(self) -> int:
         """Return individual attention head dimension size d_k = embedding_dim / num_heads."""
         return self.embedding_dim // self.num_heads
+
+    @property
+    def is_gqa(self) -> bool:
+        """Return whether Grouped-Query Attention is active."""
+        return (self.num_kv_heads or self.num_heads) < self.num_heads
 
     def estimate_parameters(self) -> Dict[str, int]:
         """
@@ -100,29 +127,45 @@ class ModelConfig:
         l = self.context_length
         mlp = self.mlp_hidden_dim or (4 * d)
         b = 1 if self.bias else 0
+        h_q = self.num_heads
+        h_kv = self.num_kv_heads or self.num_heads
+        d_k = self.head_dim
+        d_kv = h_kv * d_k
 
-        # 1. Embeddings: Token embeddings (V * d) + Positional embeddings (L * d)
+        # 1. Embeddings: Token embeddings (V * d) + Positional embeddings (L * d if not RoPE)
         token_emb = v * d
         pos_emb = 0 if self.rotary_embeddings else (l * d)
         embed_params = token_emb + pos_emb
 
         # 2. Single Transformer Layer:
-        # Attn QKV: 3 * (d * d + b * d)
+        # Attn Q: d * (h_q * d_k) + b * (h_q * d_k) = d * d + b * d
+        # Attn K: d * d_kv + b * d_kv
+        # Attn V: d * d_kv + b * d_kv
         # Attn Out: d * d + b * d
-        # LN 1 & LN 2: 2 * (2 * d)
-        # MLP Up: d * mlp + b * mlp
-        # MLP Down: mlp * d + b * d
-        qkv_params = 3 * (d * d + b * d)
+        q_params = d * d + b * d
+        k_params = d * d_kv + b * d_kv
+        v_params = d * d_kv + b * d_kv
         attn_out_params = d * d + b * d
-        attn_params = qkv_params + attn_out_params
-        mlp_params = (d * mlp + b * mlp) + (mlp * d + b * d)
-        ln_params = 4 * d  # LN1 scale/bias + LN2 scale/bias
+        attn_params = q_params + k_params + v_params + attn_out_params
+
+        # MLP: SwiGLU has 3 projections (gate, up, down); standard MLP has 2 (fc1, fc2)
+        is_swiglu = self.activation.lower() in ["swiglu", "swi_glu"]
+        if is_swiglu:
+            # Gate (d -> mlp), Up (d -> mlp), Down (mlp -> d)
+            mlp_params = 2 * (d * mlp + b * mlp) + (mlp * d + b * d)
+        else:
+            mlp_params = (d * mlp + b * mlp) + (mlp * d + b * d)
+
+        # Norms: RMSNorm has 1 scale param (d), LayerNorm has scale + bias (2d)
+        is_rms = self.norm_type.lower() in ["rmsnorm", "rms_norm"]
+        params_per_norm = d if is_rms else (2 * d)
+        ln_params = 2 * params_per_norm  # Pre-attention norm + Pre-MLP norm
 
         layer_params = attn_params + mlp_params + ln_params
         total_layers_params = self.num_layers * layer_params
 
         # 3. Final LN & LM Head (if untied)
-        final_ln_params = 2 * d
+        final_ln_params = params_per_norm
         head_params = 0 if self.tie_embeddings else (d * v + b * v)
 
         total_params = embed_params + total_layers_params + final_ln_params + head_params

@@ -1,30 +1,59 @@
-# Production Stage 1 Pre-training Configuration for V2 339M GPT Foundation Model
-preset: medium
-dataset_dir: data/v2
+# Production Stage 1 Pre-training Configuration for Modern Frontier GPT Foundation Model
+# Supports Presets: 5b (~5.03B), 3b (~3.05B), 1b (~1.00B), 500m (~392M)
+preset: 5b
+version: v3_5b_1t
 checkpoint_dir: checkpoints
-version: v2
-tokenizer_path: models/v2/tokenizer
+tokenizer_path: models/v3/tokenizer
 
-# Sequence & Model Configuration
-context_length: 2048
-vocab_size: 32768
+# Target Corpus Accounting
+target_tokens: 1000000000000        # 1 Trillion Tokens Target
+min_tokens_required: 500000000000  # 500B Minimum Tokens Required to Start
 
-# Global Batch Invariant Configuration
-# - batch_size: per-GPU micro-batch size
-# - global_batch_size: fixed total sequences per optimizer update (across all GPUs and accumulation steps)
-# - The trainer dynamically resolves gradient accumulation steps: G = global_batch_size // (batch_size * world_size)
+# Sequence & Model Hyperparameters
+context_length: 4096
+vocab_size: 65536
+
+# Architecture Customization (Preset '5b': L=32, d=3584, h_q=28, h_kv=4, d_mlp=10240)
+norm_type: rmsnorm
+rotary_embeddings: true
+rope_theta: 1000000.0
+activation: swiglu
+num_heads: 28
+num_kv_heads: 4
+
+# Dataset & Sharding Engine
+dataset_dir: data/shards
+manifest_path: data/shards/corpus_manifest.json
+
+# Batch Invariant Configuration
+# - batch_size: per-GPU micro-batch size (e.g. 2 or 4)
+# - global_batch_size: fixed total sequences per optimizer update (512 sequences * 4096 = 2.1M tokens/step)
+# - gradient_accumulation_steps = global_batch_size // (batch_size * world_size)
 batch_size: 2
-global_batch_size: 16
+global_batch_size: 512
 
-# Optimization & Precision
-learning_rate: 1e-4
+# Optimization & Warmup-Stable-Decay (WSD) Schedule
+learning_rate: 2e-4
+min_learning_rate: 2e-5
+weight_decay: 0.1
+scheduler: wsd
+warmup_steps: 2000
+decay_ratio: 0.15          # 15% 1-cosine decay at the end of training
 epochs: 1
 seed: 42
-max_checkpoints: 3
+
+# Regularization & Stability
+z_loss_weight: 1e-4        # Auxiliary logit penalty preventing drift in BF16
+label_smoothing: 0.0
+
+# Hardware & Distributed Acceleration
 mixed_precision: bf16
 compile: false
+use_fsdp: true            # PyTorch FSDP ZeRO-3 parameter sharding
+activation_checkpointing: true  # Saves ~70% peak activation memory
 
-# Optional Interval Customizations
-log_interval: 10          # Print every N optimizer steps (default: 10)
-eval_interval: 500        # Evaluate every N steps (default: 500)
-checkpoint_interval: 1000 # Save periodic checkpoint every N steps (default: 1000)
+# Checkpointing & Intervals
+max_checkpoints: 3
+log_interval: 10           # Print metrics every N optimizer steps
+eval_interval: 500         # Evaluate every N steps
+checkpoint_interval: 1000  # Save periodic checkpoint every N steps

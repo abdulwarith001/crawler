@@ -38,7 +38,12 @@ class FeedForwardInitializer:
             std: Standard deviation for normal/uniform distributions (default: 0.02).
             seed: Optional random seed integer for reproducible initialization.
         """
-        if not hasattr(ffn, "c_fc") or not hasattr(ffn, "c_proj"):
+        layers = []
+        if hasattr(ffn, "is_swiglu") and ffn.is_swiglu:
+            layers = [ffn.w_gate, ffn.w_up, ffn.w_down]
+        elif hasattr(ffn, "c_fc") and hasattr(ffn, "c_proj"):
+            layers = [ffn.c_fc, ffn.c_proj]
+        else:
             raise FeedForwardError("Invalid GPTFeedForward instance passed to FeedForwardInitializer")
 
         if seed is not None:
@@ -47,7 +52,7 @@ class FeedForwardInitializer:
         scheme_lower = scheme.lower()
 
         with torch.no_grad():
-            for layer in [ffn.c_fc, ffn.c_proj]:
+            for layer in layers:
                 if scheme_lower == "normal":
                     nn.init.normal_(layer.weight, mean=0.0, std=std)
                 elif scheme_lower == "uniform":

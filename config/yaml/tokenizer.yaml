@@ -1,11 +1,17 @@
-# Default Tokenizer Training Configuration
+# Production Tokenizer Training Configuration
 input: output/tokenizer/train.txt
-vocab_size: 32768
+vocab_size: 65536
 special_tokens:
   - "<pad>"
   - "<unk>"
   - "<bos>"
   - "<eos>"
-normalizer: nfc
-pretokenizer: regex
-output_dir: models/v2/tokenizer
+  - "<think>"
+  - "</think>"
+  - "<solution>"
+  - "</solution>"
+normalizer: nfkc
+pretokenizer: production
+split_digits: true
+code_indentation_runs: true
+output_dir: models/v3/tokenizer

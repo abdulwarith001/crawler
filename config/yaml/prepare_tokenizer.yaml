@@ -1,0 +1,56 @@
+# Configuration for Tokenizer Corpus Preparation (Balanced 5B Foundation Model)
+output_path: "output/tokenizer/train.txt"
+target_mb: 500
+seed: 42
+
+quotas:
+  code: 0.25        # 25% Polyglot Code (125 MB)
+  math: 0.15        # 15% Mathematical LaTeX & Reasoning (75 MB)
+  educational: 0.25 # 25% High-Quality Explanatory Text (125 MB)
+  general: 0.25     # 25% Encyclopedias, Books & Culture (125 MB)
+  african: 0.10     # 10% African & Multilingual Corpora (50 MB)
+
+code_languages:
+  python: 0.30
+  typescript: 0.20
+  javascript: 0.15
+  rust: 0.10
+  cpp: 0.10
+  go: 0.05
+  java: 0.05
+  sql: 0.03
+  bash: 0.02
+
+african_sources:
+  local_paths:
+    - "data/corpus/african_data.jsonl"
+    - "data/corpus/yoruba.jsonl"
+    - "data/corpus/hausa.jsonl"
+    - "data/corpus/igbo.jsonl"
+    - "output/corpus/corpus.jsonl"
+  hf_dataset: "HuggingFaceFW/fineweb-2"
+  hf_subset: "yor_Latn"
+
+remote_datasets:
+  code: "bigcode/the-stack-dedup"
+  math: "open-web-math/open-web-math"
+  educational: "HuggingFaceFW/fineweb-edu"
+  educational_subset: "sample-10BT"
+  general: "HuggingFaceFW/fineweb"
+  general_subset: "sample-100BT"
+
+normalization:
+  form: "NFKC"
+  exact_dedup: true
+
+quality:
+  min_document_chars: 100
+  max_repetition_ratio: 0.20
+
+shuffle:
+  enabled: true
+  seed: 42
+
+statistics:
+  enabled: true
+  output_path: "output/tokenizer/corpus_manifest.json"

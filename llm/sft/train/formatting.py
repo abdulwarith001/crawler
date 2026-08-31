@@ -110,6 +110,65 @@ class SFTFormatter:
         return "".join(formatted_parts)
 
     @classmethod
+    def format_reasoning_message(cls, thought: str, answer: str) -> str:
+        """
+        Format a Long-CoT reasoning response turn with <think>...</think> delimiters.
+        
+        Args:
+            thought: Deliberate reasoning chain / scratchpad text.
+            answer: Final code or answer text.
+            
+        Returns:
+            Formatted reasoning turn string.
+        """
+        clean_thought = thought.strip()
+        clean_answer = answer.strip()
+        content = f"<think>\n{clean_thought}\n</think>\n\n{clean_answer}"
+        return cls.format_message("assistant", content)
+
+    @staticmethod
+    def parse_reasoning_response(response: str) -> Tuple[str, str]:
+        """
+        Parse a model completion into (thought_chain, final_answer).
+        
+        Args:
+            response: Full raw assistant response text.
+            
+        Returns:
+            Tuple of (thought_str, final_answer_str).
+        """
+        import re
+        # Match <think>...</think>
+        think_pattern = re.compile(r"<think>(.*?)</think>", re.DOTALL)
+        match = think_pattern.search(response)
+        if match:
+            thought = match.group(1).strip()
+            answer = think_pattern.sub("", response).strip()
+            return thought, answer
+        return "", response.strip()
+
+    @staticmethod
+    def extract_code_blocks(text: str, language: str = "python") -> List[str]:
+        """
+        Extract code blocks from markdown text.
+        
+        Args:
+            text: Input text containing markdown code fences.
+            language: Target programming language filter.
+            
+        Returns:
+            List of extracted code strings.
+        """
+        import re
+        pattern = re.compile(rf"```{language}\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
+        matches = pattern.findall(text)
+        if not matches:
+            # Fallback to generic ``` code fences
+            generic_pattern = re.compile(r"```\s*(.*?)\s*```", re.DOTALL)
+            matches = generic_pattern.findall(text)
+        return [m.strip() for m in matches if m.strip()]
+
+    @classmethod
     def encode_inference_prompt(cls, messages: List[Dict[str, str]], tokenizer: Any) -> List[int]:
         """
         Encode an inference conversation into token IDs ensuring the prompt token boundary

@@ -44,18 +44,26 @@ class GPTLayerNorm(nn.Module):
         else:
             raise InvalidNormalizationError(f"Unsupported config type: {type(config)}")
 
-        # 1. Instantiate PyTorch nn.LayerNorm over the final embedding dimension d_model
-        self.layer_norm = nn.LayerNorm(
-            normalized_shape=self.config.embedding_dim,
-            eps=self.config.eps,
-            elementwise_affine=self.config.elementwise_affine,
-        )
-
-        # 2. Apply default parameter initialization (gamma = 1.0, beta = 0.0)
-        LayerNormInitializer.initialize(self)
+        # 1. Instantiate Normalization backend (LayerNorm or RMSNorm)
+        self.is_rms = self.config.norm_type.lower() in ["rmsnorm", "rms_norm"]
+        if self.is_rms:
+            from .rms_norm import GPTRMSNorm
+            self.layer_norm = GPTRMSNorm(
+                config=self.config.embedding_dim,
+                eps=self.config.eps,
+                elementwise_affine=self.config.elementwise_affine,
+            )
+        else:
+            self.layer_norm = nn.LayerNorm(
+                normalized_shape=self.config.embedding_dim,
+                eps=self.config.eps,
+                elementwise_affine=self.config.elementwise_affine,
+            )
+            # Apply default parameter initialization (gamma = 1.0, beta = 0.0)
+            LayerNormInitializer.initialize(self)
 
     @property
-    def weight(self) -> nn.Parameter:
+    def weight(self) -> Union[nn.Parameter, None]:
         """
         Expose learnable scale Parameter matrix (gamma).
         
@@ -68,9 +76,9 @@ class GPTLayerNorm(nn.Module):
         """
         Expose learnable shift Parameter matrix (beta).
         
-        Shape: (embedding_dim,) or None if elementwise_affine=False
+        Shape: (embedding_dim,) or None if elementwise_affine=False or RMSNorm
         """
-        return self.layer_norm.bias
+        return getattr(self.layer_norm, "bias", None)
 
     @property
     def embedding_dim(self) -> int:
@@ -90,7 +98,7 @@ class GPTLayerNorm(nn.Module):
         # Validate activation tensor dimensions and data types
         validate_layernorm_input(x, self.config.embedding_dim)
 
-        # Apply Layer Normalization over final dimension: (..., d_model) -> (..., d_model)
+        # Apply Normalization over final dimension: (..., d_model) -> (..., d_model)
         return self.layer_norm(x)
 
     def save_weights(self, file_path: str) -> None:

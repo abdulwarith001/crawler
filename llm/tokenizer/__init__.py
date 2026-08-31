@@ -8,6 +8,7 @@ from .decoder import Decoder
 from .encoder import Encoder
 from .normalizer import TextNormalizer
 from .pretokenizer import BasePretokenizer, RegexPretokenizer
+from .production_pretokenizer import ProductionPretokenizer
 from .serializer import TokenizerSerializer, bytes_to_unicode, unicode_to_bytes
 from .tokenizer import Tokenizer
 from .trainer import CorpusTrainer
@@ -19,6 +20,7 @@ __all__ = [
     "TokenizerConfig",
     "BasePretokenizer",
     "RegexPretokenizer",
+    "ProductionPretokenizer",
     "Vocabulary",
     "BPETrainer",
     "CorpusTrainer",

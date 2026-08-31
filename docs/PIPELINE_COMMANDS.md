@@ -558,34 +558,42 @@ python3 -m cli.rl.experiments.run_ablation --config config/yaml/verifiable_rl.ya
 
 ---
 
+---
+
+## Stage 8 (V3): Multi-Domain Tokenization & Sharded Pre-Training
+
+```bash
+# 1. Prepare quota-enforced multi-domain tokenizer dataset (35% Code, 25% Math, 25% Edu, 15% African)
+PYTHONPATH=. python3 cli/data/prepare_tokenizer_sample.py --config config/yaml/prepare_tokenizer.yaml
+
+# 2. Train production 65,536-vocabulary tokenizer
+PYTHONPATH=. python3 cli/pretraining/train_tokenizer.py --config config/yaml/tokenizer.yaml --verbose --stats
+
+# 3. Curate & Shard full corpus into 50M-token binary chunks (8-Stage AST/MinHash/13-gram)
+PYTHONPATH=. python3 cli/data/curate_and_shard.py --config config/yaml/data_pipeline.yaml
+
+# 4. Inspect binary shard tokens
+PYTHONPATH=. python3 cli/data/inspect_shards.py --manifest data/shards/corpus_manifest.json --tokenizer models/v3/tokenizer
+
+# 5. Run diagnostic pilot pre-training validation
+PYTHONPATH=. python3 cli/pretraining/validate_pilot.py --config config/yaml/train.yaml --preset 500m
+
+# 6. Launch full Stage 1 Pre-Training (500M, 1B, 3B, or 5B preset)
+PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/train.yaml
+```
+
+---
+
 ## Output Directory Structure
 
 ```
 output/
-├── stackoverflow/          # Stage 1: Raw collected data
-├── wikipedia/
-├── documentation/
-├── github/
-├── extracted/              # Stage 2: Structured JSONL records
-│   ├── stackoverflow/      #   └── javascript.jsonl, python.jsonl, ...
-│   ├── wikipedia/          #   └── computer_science.jsonl, docker.jsonl, ...
-│   ├── documentation/      #   └── react_dev.jsonl, python_org.jsonl, ...
-│   └── github/             #   └── facebook_react.jsonl, vercel_next_js.jsonl, ...
-├── transformed/            # Stage 3: LLM-ready instruction documents
-│   ├── stackoverflow/
-│   ├── wikipedia/
-│   ├── documentation/
-│   └── github/
-├── validated/              # Stage 4: Quality-gated records
-│   ├── stackoverflow/
-│   ├── wikipedia/
-│   ├── documentation/
-│   ├── github/
-│   └── validation-report.json
-├── deduped/                # Stage 5: Deduplicated records
-├── corpus/                 # Stage 6-7: Final merged + split datasets
-│   ├── train.jsonl
-│   ├── val.jsonl
-│   └── test.jsonl
-└── rejected/               # Quality-rejected records (for debugging)
+├── tokenizer/               # Stage 1: Tokenizer corpus & manifest
+│   ├── train.txt
+│   └── corpus_manifest.json
+├── corpus/                  # Stage 6-7: Crawled corpus
+└── shards/                  # Stage 8: 50M-token binary pre-training shards
+    ├── shard_00000.bin
+    ├── shard_00001.bin
+    └── corpus_manifest.json
 ```

@@ -15,8 +15,8 @@ class FeedForwardConfig:
     
     Attributes:
         embedding_dim: Input/output hidden dimension d_model (default: 768).
-        mlp_hidden_dim: Expanded MLP hidden dimension d_mlp (default: 4 * embedding_dim = 3072).
-        activation: Non-linear activation function name ('gelu', 'relu', 'silu', 'swish') (default: 'gelu').
+        mlp_hidden_dim: Expanded MLP hidden dimension d_mlp (default: 4 * embedding_dim = 3072, or ~8/3 * embedding_dim for SwiGLU).
+        activation: Non-linear activation function name ('gelu', 'relu', 'silu', 'swish', 'swiglu') (default: 'gelu').
         dropout: Dropout probability float (default: 0.1).
         bias: Whether to include bias terms in linear projections (default: True).
         device: Hardware execution device string (default: 'auto').

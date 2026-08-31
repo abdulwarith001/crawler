@@ -1,74 +1,108 @@
-# 🎯 Tokenizer Corpus Preparation Engine (`prepare:tokenizer`)
+# 🎯 Production Tokenizer Corpus Preparation Engine (`prepare_tokenizer.yaml`)
 
-The **Tokenizer Corpus Preparation Engine** (`src/tokenizer/`) samples a high-quality, token-budgeted, and source-proportional training corpus (~75M–100M tokens) directly from selected sources (`output/selected/`).
+The **Tokenizer Corpus Preparation Engine** (`cli/data/prepare_tokenizer_sample.py`) samples a balanced, representative multi-domain dataset with strict, independent byte quotas from declarative YAML configuration ([`config/yaml/prepare_tokenizer.yaml`](file:///Users/engmare/personal-projects/crawler/config/yaml/prepare_tokenizer.yaml)).
 
 ---
 
-## 🗺️ Position in Pipeline
+## 🗺️ Position in Pipeline Flow
 
 ```text
-                    output/selected/
-                          │
-             ┌────────────┴────────────┐
-             ▼                         ▼
-      [split:dataset]          ⭐ [prepare:tokenizer] ⭐
-             ↓                         ↓
-       output/split/            output/tokenizer/
-             ↓                  ├── train.txt (~100M tokens)
-      [build:corpus]            ├── train.jsonl
-             ↓                  └── tokenizer_manifest.json
-       output/final/                   ↓
-       (3.17B tokens)         [train_tokenizer.py]
-             │                         ↓
-             │                 models/v2/tokenizer/
-             │                 (32,768 vocab)
-             │                         │
-             └──────────┬──────────────┘
-                        ▼
-               [encode_corpus.py]
-                        ↓
-                     data/v2/ (train.bin, validation.bin, test.bin)
+  Local Crawler JSONL Corpora + HuggingFace Remote Streams
+                           │
+                           ▼
+             [prepare_tokenizer_sample.py] ──> config/yaml/prepare_tokenizer.yaml
+                           │
+                           ▼
+                 output/tokenizer/
+                 ├── train.txt (500 MB balanced corpus)
+                 └── corpus_manifest.json (Accounting report)
+                           │
+                           ▼
+                 [train_tokenizer.py] ──> config/yaml/tokenizer.yaml
+                           │
+                           ▼
+                 models/v3/tokenizer/ (65,536 vocabulary)
 ```
 
 ---
 
-## ⚙️ Configuration (`config/tokenizer_preparation.json`)
+## ⚙️ Configuration Reference (`config/yaml/prepare_tokenizer.yaml`)
 
-```json
-{
-  "inputDir": "output/selected",
-  "selectionReportPath": "output/selected/selection_report.json",
-  "outputDir": "output/tokenizer",
-  "targetTokens": 100000000,
-  "seed": 42,
-  "shuffle": true,
-  "sourceOverrides": {}
-}
+```yaml
+output_path: "output/tokenizer/train.txt"
+target_mb: 500
+seed: 42
+
+# Domain Allocation Quotas (Strict independent byte budgets)
+quotas:
+  code: 0.35        # 35% Polyglot Code (175 MB)
+  math: 0.25        # 25% Mathematical LaTeX & Proofs (125 MB)
+  educational: 0.25 # 25% Explanatory Textbooks (125 MB)
+  african: 0.15     # 15% Curated African Languages (75 MB)
+
+# Code Language Breakdown
+code_languages:
+  python: 0.30
+  typescript: 0.20
+  javascript: 0.15
+  rust: 0.10
+  cpp: 0.10
+  go: 0.05
+  java: 0.05
+  sql: 0.03
+  bash: 0.02
+
+# African Sources with Automatic Remote Fallback
+african_sources:
+  local_paths:
+    - "data/corpus/african_data.jsonl"
+    - "data/corpus/yoruba.jsonl"
+    - "data/corpus/hausa.jsonl"
+    - "data/corpus/igbo.jsonl"
+    - "output/corpus/corpus.jsonl"
+  hf_dataset: "masakhane/afriberta-corpus"
+
+# Remote Streaming Datasets
+remote_datasets:
+  code: "bigcode/the-stack-v2"
+  math: "open-web-math/open-web-math"
+  educational: "HuggingFaceFW/fineweb-edu"
+  educational_subset: "sample-10BT"
+
+# Safe Normalization (Preserves African Diacritics & Code Formatting)
+normalization:
+  form: "NFKC"
+  exact_dedup: true
+
+# Quality Filters
+quality:
+  min_document_chars: 100
+  max_repetition_ratio: 0.20
+
+# Shuffling & Accounting
+shuffle:
+  enabled: true
+  seed: 42
+
+statistics:
+  enabled: true
+  output_path: "output/tokenizer/corpus_manifest.json"
 ```
-
-### Key Configuration Parameters:
-* **`inputDir`**: Source directory containing balanced `.jsonl` files (`output/selected`).
-* **`selectionReportPath`**: Reads `selection_report.json` to automatically inherit exact source/language token ratios.
-* **`targetTokens`**: Target sample size (default: `100,000,000` tokens).
-* **`seed`**: Deterministic RNG seed for 100% reproducible sampling.
-* **`sourceOverrides`**: Optional per-source token overrides if specific domain boosting is desired.
 
 ---
 
 ## 💻 CLI Commands
 
 ```bash
-# Standard Tokenizer Corpus Sampling (~100M tokens):
-npm run prepare:tokenizer
+# Execute standard 500 MB sampling from YAML config:
+PYTHONPATH=. .venv/bin/python3 cli/data/prepare_tokenizer_sample.py \
+  --config config/yaml/prepare_tokenizer.yaml
 
-# Custom token target via CLI flags:
-npm run prepare:tokenizer -- --target-tokens 75000000 --seed 42
+# Or via npm shortcut:
+npm run prepare:tokenizer:sample
+
+# Override target size on the fly (e.g. 50 MB for fast test):
+PYTHONPATH=. .venv/bin/python3 cli/data/prepare_tokenizer_sample.py \
+  --config config/yaml/prepare_tokenizer.yaml \
+  --target-mb 50
 ```
-
----
-
-## 📁 Output Artifacts (`output/tokenizer/`)
-
-1. **`train.txt`**: High-performance plain text stream with `<|endofdoc|>` delimiters, consumed directly by `train_tokenizer.py`.
-2. **`train.jsonl`**: Provenance JSONL containing document `id`, `source`, `language`, `title`, and `estimatedTokens` for auditing.
-3. **`tokenizer_manifest.json`**: Complete audit report recording target vs. actual token counts, document totals per source, and input SHA-256 hashes.

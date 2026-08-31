@@ -43,6 +43,7 @@
     "split:dataset": "NODE_OPTIONS='--max-old-space-size=32768' tsx src/cli/runDatasetSplit.ts",
     "build:corpus": "NODE_OPTIONS='--max-old-space-size=32768' tsx src/cli/runCorpusBuild.ts",
     "prepare:tokenizer": "NODE_OPTIONS='--max-old-space-size=32768' tsx src/cli/runTokenizerPreparation.ts",
+    "prepare:tokenizer:sample": "PYTHONPATH=. .venv/bin/python3 cli/data/prepare_tokenizer_sample.py --config config/yaml/prepare_tokenizer.yaml",
     "pipeline": "NODE_OPTIONS='--max-old-space-size=32768' tsx src/cli/runPipeline.ts",
     "build": "tsc",
     "test": "vitest run",

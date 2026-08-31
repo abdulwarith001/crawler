@@ -26,6 +26,7 @@ class SchedulerConfig:
     min_learning_rate: float = 3e-5
     warmup_steps: int = 2000
     total_training_steps: int = 100000
+    decay_ratio: float = 0.15
     power: float = 1.0
     device: str = "auto"
 

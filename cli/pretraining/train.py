@@ -11,6 +11,8 @@ Usage:
 """
 
 import argparse
+import glob
+import json
 import os
 import sys
 
@@ -19,8 +21,9 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from typing import List
+from typing import List, Optional
 
+import numpy as np
 import torch
 from torch.utils.data import DataLoader, TensorDataset
 
@@ -34,6 +37,7 @@ from llm.config.yaml_config import (
 )
 from llm.dataloader.config import TrainingConfig
 from llm.dataloader.datamodule import GPTDataModule
+from llm.dataset.sharded_dataset import ShardedGPTDataset
 from llm.gpt.model import GPTModel
 from llm.trainer.config import TrainerConfig
 from llm.trainer.distributed import (
@@ -137,7 +141,7 @@ def run_training(
         device=device,
     )
 
-    # 3. Resolve exact vocab_size from tokenizer metadata / vocab
+    # 3. Resolve exact vocab_size and model config
     if vocab_size is None and tokenizer_path and os.path.exists(tokenizer_path):
         import json
         vocab_file = os.path.join(tokenizer_path, "vocab.json")
@@ -155,13 +159,26 @@ def run_training(
             except Exception:
                 pass
     if vocab_size is None:
-        vocab_size = 32768
+        vocab_size = int(resolved_config.get("vocab_size", 65536)) if resolved_config else 65536
 
     model_config = get_preset(preset_name, vocab_size=vocab_size, context_length=context_length)
+    if resolved_config:
+        if "norm_type" in resolved_config:
+            model_config.norm_type = resolved_config["norm_type"]
+        if "rotary_embeddings" in resolved_config:
+            model_config.rotary_embeddings = bool(resolved_config["rotary_embeddings"])
+        if "activation" in resolved_config:
+            model_config.activation = resolved_config["activation"]
+        if "num_kv_heads" in resolved_config:
+            model_config.num_kv_heads = int(resolved_config["num_kv_heads"])
     
     cfg_log_interval = int(resolved_config.get("log_interval", 10)) if resolved_config else 10
     cfg_eval_interval = int(resolved_config.get("eval_interval", 500)) if resolved_config else 500
     cfg_ckpt_interval = int(resolved_config.get("checkpoint_interval", 1000)) if resolved_config else 1000
+    z_loss_weight = float(resolved_config.get("z_loss_weight", 1e-4)) if resolved_config else 1e-4
+    use_fsdp = bool(resolved_config.get("use_fsdp", False)) if resolved_config else False
+    act_ckpt = bool(resolved_config.get("activation_checkpointing", False)) if resolved_config else False
+    scheduler_type = str(resolved_config.get("scheduler", "wsd")) if resolved_config else "wsd"
 
     trainer_config = TrainerConfig(
         batch_size=batch_size,
@@ -181,8 +198,53 @@ def run_training(
 
     model = GPTModel(model_config)
 
+    # Apply Activation Checkpointing if enabled
+    if act_ckpt:
+        from llm.trainer.distributed import apply_activation_checkpointing_to_model
+        apply_activation_checkpointing_to_model(model)
+        if is_rank_0():
+            print("[Optimization] Activation Checkpointing enabled for all GPTTransformerBlocks.")
+
+    # 4. Resolve Dataset (Sharded Shards or single train.bin)
+    shards = glob.glob(os.path.join(dataset_dir, "**", "*.bin"), recursive=True)
+
     train_file = os.path.join(dataset_dir, "train.bin")
-    if os.path.exists(train_file):
+    if shards and not os.path.isfile(dataset_dir):
+        shard_dtype = np.uint32
+        if is_rank_0():
+            print(f"[Dataset] Loading high-throughput zero-copy sharded stream from '{dataset_dir}' ({len(shards)} shards)...")
+        manifest_file = os.path.join(dataset_dir, "corpus_manifest.json")
+        if os.path.exists(manifest_file):
+            try:
+                with open(manifest_file, "r", encoding="utf-8") as f:
+                    m_data = json.load(f)
+                avail_tokens = m_data.get("total_tokens", 0)
+                target_tokens = int(resolved_config.get("target_tokens", 1_000_000_000_000)) if resolved_config else 1_000_000_000_000
+                min_tokens = int(resolved_config.get("min_tokens_required", 500_000_000_000)) if resolved_config else 500_000_000_000
+                status = "✅ SUFFICIENT" if avail_tokens >= min_tokens else f"⚠️ INSUFFICIENT (< {min_tokens:,} tokens)"
+                if is_rank_0():
+                    print(f"  • Available Tokens : {avail_tokens:,}")
+                    print(f"  • Target Corpus    : {target_tokens:,}")
+                    print(f"  • Dataset Status   : {status}")
+                
+                tok_info = m_data.get("tokenizer", {})
+                if tok_info.get("dtype") == "uint16":
+                    shard_dtype = np.uint16
+            except Exception:
+                pass
+
+        sharded_ds = ShardedGPTDataset(
+            shard_paths=shards,
+            context_length=context_length,
+            dtype=shard_dtype,
+            rank=rank,
+            world_size=world_size,
+            seed=seed,
+            infinite=True,
+        )
+        train_loader = DataLoader(sharded_ds, batch_size=batch_size)
+        val_loader = None
+    elif os.path.exists(train_file):
         if is_rank_0():
             print(f"[Dataset] Loading memory-mapped pre-tokenized corpus from '{dataset_dir}' (Shared Page Cache)...")
         dl_config = TrainingConfig(
@@ -209,8 +271,8 @@ def run_training(
         val_loader = None
     else:
         raise FileNotFoundError(
-            f"\n❌ [Dataset Error] Production dataset file '{train_file}' was not found!\n"
-            f"Please encode your dataset to '{train_file}' before training, "
+            f"\n❌ [Dataset Error] Production dataset file or shards not found in '{dataset_dir}'!\n"
+            f"Please encode shards into '{dataset_dir}' before training, "
             f"or pass '--demo' or '--synthetic' flag explicitly for synthetic smoke testing."
         )
 
@@ -218,12 +280,37 @@ def run_training(
         run_dir = os.path.join(checkpoint_dir, version)
         save_resolved_config(resolved_config or {}, os.path.join(run_dir, "resolved_config.yaml"))
 
+    # Loss function with Z-Loss regularization
+    from llm.loss import GPTCrossEntropyLoss
+    loss_fn = GPTCrossEntropyLoss(z_loss_weight=z_loss_weight, shift_labels=True)
+
+    # Optimizer and WSD / Cosine Scheduler
+    from llm.optimizer.adamw import GPTAdamW
+    from llm.scheduler import SchedulerFactory
+    optimizer = GPTAdamW(
+        model=model,
+        learning_rate=learning_rate,
+        weight_decay=float(resolved_config.get("weight_decay", 0.1)) if resolved_config else 0.1,
+    )
+    scheduler = SchedulerFactory.create(
+        optimizer=optimizer,
+        strategy=scheduler_type,
+        max_learning_rate=learning_rate,
+        min_learning_rate=float(resolved_config.get("min_learning_rate", learning_rate * 0.1)) if resolved_config else learning_rate * 0.1,
+        warmup_steps=int(resolved_config.get("warmup_steps", 2000)) if resolved_config else 2000,
+        decay_ratio=float(resolved_config.get("decay_ratio", 0.15)) if resolved_config else 0.15,
+        total_training_steps=100000,
+    )
+
     trainer = GPTTrainer(
         model=model,
         train_dataloader=train_loader,
         val_dataloader=val_loader,
         config=trainer_config,
         model_config=model_config,
+        optimizer=optimizer,
+        scheduler=scheduler,
+        loss_fn=loss_fn,
         preset_name=preset_name,
         dataset_dir=dataset_dir,
     )

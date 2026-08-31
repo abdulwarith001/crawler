@@ -76,8 +76,9 @@ def print_gpt_model_report(
         print(f"  ↓ Decoder Block #{i:02d}  : GPTTransformerBlock #{i:02d}")
         print(f"Block #{i:02d} Output      : {trace[f'block_{i}_shape']}")
     if stats['num_layers'] > 3:
+        last_idx = stats['num_layers'] - 1
         print(f"  ... ({stats['num_layers'] - 3} remaining transformer blocks) ...")
-        print(f"Block #{stats['num_layers']-1:02d} Output      : {trace[f'block_{stats['num_layers']-1}_shape']}")
+        print(f"Block #{last_idx:02d} Output      : {trace[f'block_{last_idx}_shape']}")
     print(f"  ↓ Final LayerNorm   : GPTLayerNorm(x)")
     print(f"ln_f Output           : {trace['ln_f_shape']}")
     print(f"  ↓ LanguageModelHead : Linear(d_model -> vocab_size)")

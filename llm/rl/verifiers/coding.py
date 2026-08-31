@@ -108,12 +108,19 @@ class CodingVerifier(Verifier):
         timeout = problem.verifier_config.get("timeout_seconds", self.sandbox.timeout_seconds)
         exec_out = self.sandbox.execute(code=code, language=lang, timeout=timeout, test_harness=test_code)
 
+        # Calculate optional reasoning format bonus
+        format_bonus = 0.0
+        if "<think>" in response and "</think>" in response:
+            think_content = response.split("<think>")[1].split("</think>")[0].strip()
+            if len(think_content) > 10:
+                format_bonus = 0.1
+
         if exec_out.status == "PASSED":
             return VerificationResult(
                 passed=True,
-                reward=1.0,
+                reward=1.0 + format_bonus,
                 feedback="All tests passed successfully.",
-                test_results={"status": "PASSED", "duration_sec": exec_out.duration_sec},
+                test_results={"status": "PASSED", "duration_sec": exec_out.duration_sec, "format_bonus": format_bonus},
             )
         elif exec_out.status == "TIMEOUT":
             return VerificationResult(
@@ -134,7 +141,7 @@ class CodingVerifier(Verifier):
             err_line = exec_out.error_message or "AssertionError"
             return VerificationResult(
                 passed=False,
-                reward=0.0,
+                reward=0.0 + (format_bonus * 0.5),  # small partial credit for clean reasoning structure
                 feedback=f"Execution failed: {err_line}",
                 test_results={"status": exec_out.status, "stderr": exec_out.stderr, "returncode": exec_out.returncode},
             )

@@ -94,3 +94,43 @@ class TrainerBenchmark:
             "tokens_per_second": round(tokens_per_sec, 2),
             "dry_run_success": True,
         }
+
+    @staticmethod
+    def estimate_flops_per_token(model_config) -> int:
+        """
+        Estimate FLOPs per token for forward + backward passes.
+        Standard formula: 6 * N + 12 * L * h_q * d_k * L_ctx
+        """
+        params_info = model_config.estimate_parameters()
+        n_params = params_info["total_parameters"]
+        l_layers = model_config.num_layers
+        h_q = model_config.num_heads
+        d_k = model_config.head_dim
+        l_ctx = model_config.context_length
+        # 6 FLOPs per parameter per token + attention FLOPs
+        flops_per_token = 6 * n_params + 12 * l_layers * h_q * d_k * l_ctx
+        return flops_per_token
+
+    @staticmethod
+    def calculate_mfu(
+        model_config,
+        tokens_per_second: float,
+        peak_flops_per_gpu: float = 989e12,  # H100 SXM5 BF16 peak ~989 TFLOPs
+        world_size: int = 1,
+    ) -> float:
+        """
+        Calculate Model FLOPs Utilization (MFU) percentage (0.0 to 1.0).
+        
+        Args:
+            model_config: ModelConfig instance.
+            tokens_per_second: Measured token throughput per second across the cluster.
+            peak_flops_per_gpu: Theoretical peak FLOPs per second for target GPU hardware.
+            world_size: Number of GPUs in the cluster.
+            
+        Returns:
+            MFU float (e.g. 0.45 for 45% MFU).
+        """
+        flops_per_token = TrainerBenchmark.estimate_flops_per_token(model_config)
+        actual_flops_per_sec = tokens_per_second * flops_per_token
+        total_peak_flops = peak_flops_per_gpu * world_size
+        return round(actual_flops_per_sec / total_peak_flops, 4) if total_peak_flops > 0 else 0.0

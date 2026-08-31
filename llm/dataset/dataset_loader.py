@@ -32,6 +32,10 @@ class DatasetLoader:
         self.path = path
         self.metadata_path = metadata
 
+        if not os.path.exists(self.path):
+            from .exceptions import DatasetFileNotFoundError
+            raise DatasetFileNotFoundError(f"Binary dataset file not found at '{self.path}'")
+
         # 1. Resolve metadata manifest path
         resolved_metadata_path = self.metadata_path
         if not os.path.exists(resolved_metadata_path):

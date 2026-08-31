@@ -50,7 +50,9 @@ class WarmupCosineScheduler(BaseScheduler):
             config: Optional SchedulerConfig instance.
             last_step: Initial step integer (default: 0).
         """
-        if config is None:
+        if isinstance(max_learning_rate, SchedulerConfig):
+            config = max_learning_rate
+        elif config is None:
             config = SchedulerConfig(
                 strategy="warmup_cosine",
                 max_learning_rate=max_learning_rate,

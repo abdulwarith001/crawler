@@ -1,0 +1,139 @@
+# Production 1-Trillion Token Data Pipeline Configuration (5B Foundation Model)
+# Bridges TypeScript Crawler outputs (src/) and Open Foundation Corpora (FineWeb-Edu, The Stack v2, OpenWebMath, Proof-Pile-2, Wikipedia, PG19)
+
+corpus:
+  name: "v3"
+  target_tokens: 1000000000000        # Target 1 Trillion (1T) tokens for 5B foundation model
+  min_tokens_required: 750000000000  # 750B minimum threshold
+
+quality_policy:
+  never_pad_with_low_quality_data: true
+  allow_underfill: true
+  report_actual_tokens: true
+
+tokenizer:
+  path: "models/v3/tokenizer"
+  vocab_size: 65536
+  dtype: "uint32"                    # Safe 32-bit integer token IDs (no uint16 65536 overflow)
+  special_tokens:
+    - "<pad>"
+    - "<unk>"
+    - "<bos>"
+    - "<eos>"
+    - "<think>"
+    - "</think>"
+    - "<solution>"
+    - "</solution>"
+  split_digits: true
+  code_indentation_runs: true
+
+sharding:
+  tokens_per_shard: 50000000  # 50M tokens per shard (~200MB per binary chunk at uint32, 20,000 shards for 1T)
+  output_base_dir: "data/shards"
+  num_workers: 8
+
+deduplication:
+  exact_hash: true
+  minhash_lsh: true
+  minhash_threshold: 0.85
+  shingle_size: 5
+  num_perm: 64
+
+decontamination:
+  check_contamination: true
+  n_gram_size: 13
+  benchmark_sets:
+    - "openai/openai_humaneval"
+    - "google-research-datasets/mbpp"
+    - "openai/gsm8k"
+
+sources:
+  # 1. Polyglot Code, Repositories, Documentation & Tests (250B tokens / 25%)
+  code:
+    type: "hf_stream"
+    dataset_name: "bigcode/the-stack-dedup"
+    languages:
+      - "python"
+      - "typescript"
+      - "javascript"
+      - "rust"
+      - "cpp"
+      - "go"
+      - "java"
+      - "sql"
+      - "bash"
+    domain: "code"
+    mixture_weight: 0.25
+    filters:
+      ast_syntax_check: true
+      min_lines: 5
+      strip_minified: true
+
+  # 2. Mathematical Reasoning, Proofs & Problem Sets (150B tokens / 15%)
+  math:
+    domain: "math"
+    mixture_weight: 0.15
+    sub_sources:
+      - name: "open-web-math"
+        dataset: "open-web-math/open-web-math"
+        weight: 0.70  # 70% Web Math Discussions & Equations
+      - name: "proof-pile-2"
+        dataset: "EleutherAI/proof-pile-2"
+        weight: 0.30  # 30% Formal Proofs, Lean, Isabelle, ArXiv Textbooks
+    filters:
+      preserve_latex: true
+      min_math_density: 0.05
+
+  # 3. High-Quality Educational Textbooks & Science (250B tokens / 25%)
+  educational:
+    type: "hf_stream"
+    dataset_name: "HuggingFaceFW/fineweb-edu"
+    domain: "text"
+    mixture_weight: 0.25
+    filters:
+      min_edu_score: 3.5
+
+  # 4. True General Knowledge: Encyclopedias, Books & Web (250B tokens / 25%)
+  general:
+    domain: "text"
+    mixture_weight: 0.25
+    sub_sources:
+      - name: "wikipedia"
+        dataset: "wikimedia/wikipedia"
+        subset: "20231101.en"
+        weight: 0.30  # ~7.5% of total corpus (Dense Factual Knowledge)
+      - name: "books-pg19"
+        dataset: "emozilla/pg19"
+        weight: 0.30  # ~7.5% of total corpus (Long-form Narrative Coherence)
+      - name: "fineweb-general"
+        dataset: "HuggingFaceFW/fineweb"
+        subset: "sample-100BT"
+        weight: 0.40  # ~10% of total corpus (Broad Modern Reference)
+    filters:
+      min_length: 100
+      max_repetition_ratio: 0.20
+
+  # 5. African Languages & Curated Multilingual Corpora (100B tokens target / 10%)
+  african_data:
+    domain: "text"
+    mixture_weight: 0.10
+    sub_sources:
+      - name: "local-crawler-corpus"
+        type: "local"
+        input_path: "data/corpus/african_data.jsonl"
+        weight: 0.50
+      - name: "fineweb2-african"
+        dataset: "HuggingFaceFW/fineweb-2"
+        subset: "yor_Latn"
+        weight: 0.50
+    languages:
+      - "yoruba"
+      - "hausa"
+      - "igbo"
+      - "swahili"
+      - "amharic"
+      - "zulu"
+      - "xhosa"
+    filters:
+      min_length: 50
+      max_repetition_ratio: 0.20

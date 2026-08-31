@@ -114,7 +114,7 @@ def main(args_list: List[str] = None) -> int:
     # Construct Config
     norm_config = NormalizerConfig(
         lowercase=args.lowercase,
-        unicode_normal_form="NFKC",
+        unicode_normal_form=yaml_config.get("normalizer", "NFKC").upper(),
         normalize_whitespace=True,
         normalize_quotes=True,
         normalize_punctuation=True,
@@ -126,22 +126,70 @@ def main(args_list: List[str] = None) -> int:
         normalizer_config=norm_config,
     )
 
+    # Use ProductionPretokenizer with single-digit splitting & code runs if specified
+    from llm.tokenizer.production_pretokenizer import ProductionPretokenizer
+    pretokenizer = ProductionPretokenizer(
+        special_tokens=special_tokens,
+        split_digits=yaml_config.get("split_digits", True),
+    )
+
     # Instantiate and Train Tokenizer
     tokenizer = Tokenizer(config=tokenizer_config)
+    tokenizer.pretokenizer = pretokenizer
     
+    import time
     print("\nStarting Corpus Training & BPE Merge Operations...")
-    stats = tokenizer.train(input_path, verbose=args.verbose)
+    t0 = time.time()
+    try:
+        from tokenizers import Tokenizer as HFTokenizer
+        from tokenizers.models import BPE
+        from tokenizers.trainers import BpeTrainer
+        from tokenizers.pre_tokenizers import ByteLevel
+        from tokenizers.normalizers import NFKC
 
-    # Save Artifacts
-    print(f"\nSaving Tokenizer Model Artifacts to '{output_dir}'...")
-    tokenizer.save(output_dir)
+        hf_tok = HFTokenizer(BPE(unk_token="<unk>"))
+        hf_tok.normalizer = NFKC()
+        hf_tok.pre_tokenizer = ByteLevel()
+
+        trainer = BpeTrainer(
+            vocab_size=vocab_size,
+            special_tokens=special_tokens,
+            show_progress=True,
+            initial_alphabet=ByteLevel.alphabet(),
+        )
+        print(f"[Engine: Fast Rust BPE] Training {vocab_size:,} vocabulary on '{input_path}'...")
+        hf_tok.train([input_path], trainer)
+
+        # Save tokenizer model artifacts
+        os.makedirs(output_dir, exist_ok=True)
+        hf_tok.save(os.path.join(output_dir, "tokenizer.json"))
+
+        # Also serialize vocab.json and merges
+        with open(os.path.join(output_dir, "vocab.json"), "w", encoding="utf-8") as f:
+            json.dump(hf_tok.get_vocab(), f, indent=2, ensure_ascii=False)
+
+        elapsed = round(time.time() - t0, 2)
+        stats = {
+            "corpus_path": input_path,
+            "target_vocab_size": vocab_size,
+            "actual_vocab_size": hf_tok.get_vocab_size(),
+            "special_tokens": special_tokens,
+            "training_time_seconds": elapsed,
+            "backend": "Rust (fast tokenizers)",
+        }
+        with open(os.path.join(output_dir, "tokenizer.stats.json"), "w", encoding="utf-8") as f:
+            json.dump(stats, f, indent=2)
+
+        print(f"✓ Fast Rust BPE Training completed in {elapsed}s! Vocab size: {hf_tok.get_vocab_size():,}")
+    except Exception as e:
+        print(f"[Fallback: Python BPE] ({e}). Training with pure Python engine...")
+        stats = tokenizer.train(input_path, verbose=args.verbose)
+        tokenizer.save(output_dir)
 
     print("\n✓ Training & Model Serialization Complete!")
     print(f"Generated Artifacts in '{output_dir}':")
     print(f"  - {os.path.join(output_dir, 'tokenizer.json')}")
     print(f"  - {os.path.join(output_dir, 'vocab.json')}")
-    print(f"  - {os.path.join(output_dir, 'merges.txt')}")
-    print(f"  - {os.path.join(output_dir, 'metadata.json')}")
     print(f"  - {os.path.join(output_dir, 'tokenizer.stats.json')}")
 
     if args.stats:

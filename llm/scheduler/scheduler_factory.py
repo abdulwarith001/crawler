@@ -15,6 +15,7 @@ from .cosine_scheduler import WarmupCosineScheduler
 from .exceptions import InvalidSchedulerError
 from .polynomial_scheduler import PolynomialScheduler
 from .warmup_scheduler import WarmupScheduler
+from .wsd_scheduler import WSDScheduler
 
 
 class SchedulerFactory:
@@ -54,6 +55,8 @@ class SchedulerFactory:
 
         if strategy in ["warmup_cosine", "cosine"]:
             return WarmupCosineScheduler(optimizer=optimizer, config=sched_config)
+        elif strategy == "wsd":
+            return WSDScheduler(optimizer=optimizer, config=sched_config)
         elif strategy == "warmup":
             return WarmupScheduler(optimizer=optimizer, config=sched_config)
         elif strategy == "constant":
@@ -63,5 +66,5 @@ class SchedulerFactory:
         else:
             raise InvalidSchedulerError(
                 f"Unsupported scheduler strategy '{sched_config.strategy}'. "
-                f"Valid strategies: 'warmup_cosine', 'warmup', 'constant', 'polynomial'."
+                f"Valid strategies: 'warmup_cosine', 'wsd', 'warmup', 'constant', 'polynomial'."
             )

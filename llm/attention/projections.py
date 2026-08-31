@@ -42,17 +42,22 @@ class QKVProjection(nn.Module):
 
         d_model = self.config.embedding_dim
         bias = self.config.bias
+        head_dim = self.config.head_dim
+        num_heads = self.config.num_heads
+        num_kv_heads = self.config.num_kv_heads
 
-        self.fused = self.config.fused_qkv
+        self.fused = self.config.fused_qkv and (num_kv_heads == num_heads)
+        self.num_kv_heads = num_kv_heads
+        self.head_dim = head_dim
 
         if self.fused:
-            # Single fused projection: d_model -> 3 * d_model
+            # Single fused projection for standard MHA: d_model -> 3 * d_model
             self.c_attn = nn.Linear(d_model, 3 * d_model, bias=bias)
         else:
-            # Separate projections
-            self.q_proj = nn.Linear(d_model, d_model, bias=bias)
-            self.k_proj = nn.Linear(d_model, d_model, bias=bias)
-            self.v_proj = nn.Linear(d_model, d_model, bias=bias)
+            # Separate projections (required for GQA or when fused_qkv=False)
+            self.q_proj = nn.Linear(d_model, num_heads * head_dim, bias=bias)
+            self.k_proj = nn.Linear(d_model, num_kv_heads * head_dim, bias=bias)
+            self.v_proj = nn.Linear(d_model, num_kv_heads * head_dim, bias=bias)
 
         # Default GPT-2 Normal Initialization (mean=0, std=0.02)
         self.reset_parameters()
@@ -83,7 +88,10 @@ class QKVProjection(nn.Module):
             x: Input activation tensor of shape (batch_size, sequence_length, embedding_dim).
             
         Returns:
-            Tuple of (query, key, value), each of shape (batch_size, sequence_length, embedding_dim).
+            Tuple of (query, key, value):
+                query: (batch_size, sequence_length, num_heads * head_dim)
+                key:   (batch_size, sequence_length, num_kv_heads * head_dim)
+                value: (batch_size, sequence_length, num_kv_heads * head_dim)
         """
         if not isinstance(x, torch.Tensor):
             raise InvalidAttentionError("Input x must be a PyTorch torch.Tensor")
@@ -105,7 +113,7 @@ class QKVProjection(nn.Module):
             # 2. Split along final dimension: 3 * d_model -> (Q, K, V) each of shape (B, L, d_model)
             query, key, value = torch.split(qkv, self.config.embedding_dim, dim=-1)
         else:
-            # Separate GEMM computations
+            # Separate GEMM computations (supporting asymmetric GQA key/value dimensions)
             query = self.q_proj(x)
             key = self.k_proj(x)
             value = self.v_proj(x)

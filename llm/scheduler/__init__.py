@@ -13,11 +13,13 @@ from .scheduler_factory import SchedulerFactory
 from .statistics import SchedulerStatistics
 from .validator import validate_scheduler_config
 from .warmup_scheduler import WarmupScheduler
+from .wsd_scheduler import WSDScheduler
 
 __all__ = [
     "BaseScheduler",
     "WarmupScheduler",
     "WarmupCosineScheduler",
+    "WSDScheduler",
     "ConstantScheduler",
     "PolynomialScheduler",
     "SchedulerFactory",

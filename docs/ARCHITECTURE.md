@@ -1,53 +1,79 @@
-# 🏗️ AI Training Data Pipeline Architecture (V2)
+# 🏗️ AI Training & Model Architecture (V3)
 
 ```text
-Collectors
-    │
-    ▼
-Extractors
-    │
-    ▼
-Transformers
-    │
-    ▼
-Validators (output/validated/*.jsonl)
-    │
-    ▼
-Deduplication Engine (Input: output/validated/*.jsonl ➔ Output: output/deduplicated/deduplicated.jsonl)
-    │
-    ▼
-Corpus Builder (Input: output/deduplicated/deduplicated.jsonl ➔ Output: Official Immutable Release Bundle)
-    ├── output/corpus/corpus.jsonl
-    ├── output/corpus/manifest.json
-    ├── output/corpus/statistics.json
-    ├── output/corpus/source_breakdown.json
-    ├── output/corpus/license_report.json
-    └── output/corpus/corpus_hash.txt
-    │
-    ▼
-Dataset Splitter (Input: output/corpus/corpus.jsonl ➔ Output: output/datasets/)
-    ├── output/datasets/train.jsonl
-    ├── output/datasets/validation.jsonl
-    ├── output/datasets/test.jsonl
-    ├── output/datasets/train.txt
-    ├── output/datasets/validation.txt
-    ├── output/datasets/test.txt
-    ├── output/datasets/split_manifest.json
-    └── output/datasets/split_report.json
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         DATA & TOKENIZATION SUBSYSTEM                       │
+└─────────────────────────────────────────────────────────────────────────────┘
+  Multi-Domain Sources (StackOverflow, Wiki, GitHub, Masakhane, Math, CC)
+        │
+        ▼
+  8-Stage Curation Engine (llm/data_pipeline/)
+    ├── 1. NFKC Normalizer (Preserves African diacritics & indentation)
+    ├── 2. Quality Filter (Python AST validation & LaTeX sanity check)
+    ├── 3. Exact SHA-256 Deduplication
+    ├── 4. MinHash LSH Near-Deduplication (Jaccard threshold ≥ 0.85)
+    ├── 5. 13-Gram Benchmark Decontamination (HumanEval, MBPP, GSM8K)
+    ├── 6. Parallel Tokenization (65,536-vocab ProductionPretokenizer)
+    ├── 7. 50M-Token Binary Sharding (shard_00000.bin ... shard_NNNNN.bin)
+    └── 8. Manifest Accounting (corpus_manifest.json)
 
-(Final Stage of JS Data Pipeline)
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      PRE-TRAINING MODEL ARCHITECTURE                        │
+└─────────────────────────────────────────────────────────────────────────────┘
+  Prescaling & Embeddings:
+    ├── Token Embedding (Vocab = 65,536, Native uint16)
+    └── RoPE (Rotary Position Embeddings, Base θ = 1,000,000, No Pos Tables)
+
+  Transformer Backbone (32 to 36 Layers):
+    ├── Pre-Norm: GPTRMSNorm (Zero-mean, bias-free, eps = 1e-5)
+    ├── Self-Attention: Grouped-Query Attention (GQA 4:1 to 7:1) + SDPA FlashAttention
+    ├── FeedForward: SwiGLU 3-Projection Gate (SiLU(xW_gate) * xW_up) W_down
+    └── Activation Checkpointing: Selective transformer block wrapping
+
+  Optimization & Regularization:
+    ├── Loss: Next-Token Cross-Entropy + Z-Loss Logit Drift Regularization (1e-4)
+    ├── Scheduler: Warmup-Stable-Decay (WSD with 1-Cosine decay)
+    └── Distributed: PyTorch FSDP (ZeRO-3 Full Shard) + Torchrun DDP
+
+                                    │
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                     POST-TRAINING REASONING & RLVR                          │
+└─────────────────────────────────────────────────────────────────────────────┘
+  Stage 2: Supervised Fine-Tuning (SFT)
+    └── Long-CoT Reasoning Format: <think> ... </think> <solution> ... </solution>
+
+  Stage 3: Reinforcement Learning with Verifiable Rewards (RLVR)
+    ├── Policy Optimizer: Value-Free Group Relative Policy Optimization (GRPO)
+    └── Verifier Sandbox: Safe isolated subprocess test executor for Coding & Math
 ```
 
 ---
 
-## ⚡ Stage Responsibility Matrix
+## 🏛️ Model Architecture Presets
 
-| Stage | Responsibility | Input | Output |
-| :--- | :--- | :--- | :--- |
-| **Collectors** | Download raw data from source APIs and crawl target domains without transformation. | Target repos / URLs | `output/raw/<plugin>/` |
-| **Extractors** | Extract usable text and code content from raw raw files. | `output/raw/<plugin>/` | `output/extracted/<plugin>/` |
-| **Transformers** | Normalize extracted content into canonical project schemas (`TransformedDocument`). | `output/extracted/<plugin>/` | `output/transformed/<plugin>.jsonl` |
-| **Validators** | Validate schema compliance, required fields, normalize metadata, and log rejection audit trails. | `output/transformed/<plugin>.jsonl` | `output/validated/<plugin>.jsonl` & `validation-report.json` |
-| **Deduplication Engine** | Multi-stage duplicate detection (Exact, Normalized, SimHash, MinHash LSH, CodeSimilarity) and quality retention. | `output/validated/` | `output/deduplicated/deduplicated.jsonl` & `duplicates_removed.json` |
-| **Corpus Builder** | Official release stage creating an immutable release bundle with release manifest, statistics, source breakdown, license report, and SHA-256 hash checksums. | `output/deduplicated/deduplicated.jsonl` | `output/corpus/` (`corpus.jsonl`, `manifest.json`, `statistics.json`, `source_breakdown.json`, `license_report.json`, `corpus_hash.txt`) |
-| **Dataset Splitter** | Final stage of JS data pipeline. Creates deterministic, reproducible JSONL and plain-text TXT datasets (`train`, `validation`, `test`) with `<|endofdoc|>` separators, manifest, and report. | `output/corpus/corpus.jsonl` | `output/datasets/` (`train.jsonl`, `validation.jsonl`, `test.jsonl`, `train.txt`, `validation.txt`, `test.txt`, `split_manifest.json`, `split_report.json`) |
+| Preset | Total Parameters | Layers ($L$) | Embed Dim ($d$) | Heads ($h_q$) | KV Heads ($h_{kv}$) | MLP Dim ($d_{\text{mlp}}$) | Context |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`500m`** | **~474M** | 24 | 1024 | 16 | 4 (4:1 GQA) | 3584 | 4096 |
+| **`1b`** | **~1.05B** | 28 | 1536 | 16 | 4 (4:1 GQA) | 5376 | 4096 |
+| **`3b`** | **~3.05B** | 36 | 2560 | 32 | 8 (4:1 GQA) | 7680 | 4096 |
+| **`5b`** | **~5.03B** | 32 | 3584 | 28 | 4 (7:1 GQA) | 10,240 | 4096 |
+
+---
+
+## ⚡ Core Technical Invariants
+
+1. **65,536 Vocabulary with Single-Digit Splitting**:
+   - Arithmetic tokens (`\d`) are never merged into multi-digit numbers, eliminating arithmetic hallucinations.
+   - Preserves African Unicode diacritics (`ẹ, ọ, ṣ, ɓ, ɗ, ƙ`).
+   - Indentation runs (2, 4, 8 spaces) encoded as atomic tokens for code compression.
+2. **RoPE Frequency ($\theta = 1{,}000{,}000$)**:
+   - Enables long-context generalization out to 32k/64k tokens without positional decay.
+3. **Grouped-Query Attention (GQA)**:
+   - Compresses Key-Value cache memory footprint by 75%–85% during inference.
+4. **WSD Learning Rate Schedule**:
+   - Linear Warmup $\rightarrow$ Constant Stable phase $\rightarrow$ Rapid Cosine Decay in the final 10–15% of compute. Allows checkpoint branch experimentation during the stable plateau without retraining.
+5. **Auxiliary Z-Loss Regularization**:
+   - Penalizes $\log^2(\sum e^z)$ to prevent extreme logit drift in BF16/FP16 training.

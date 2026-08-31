@@ -67,8 +67,12 @@ class EmbeddingStack(nn.Module):
         # 1. Token Embedding module
         self.tok_emb = TokenEmbedding(self.model_config)
 
-        # 2. Learned Positional Embedding module
-        self.pos_emb = LearnedPositionalEmbedding(self.model_config)
+        # 2. Learned Positional Embedding module (only needed if RoPE is not enabled)
+        self.use_rotary = getattr(self.model_config, "rotary_embeddings", False)
+        if not self.use_rotary:
+            self.pos_emb = LearnedPositionalEmbedding(self.model_config)
+        else:
+            self.pos_emb = None
 
         # 3. Embedding Dropout layer
         self.dropout = nn.Dropout(p=self.config.dropout)
@@ -79,7 +83,7 @@ class EmbeddingStack(nn.Module):
         return self.tok_emb
 
     @property
-    def positional_embedding(self) -> LearnedPositionalEmbedding:
+    def positional_embedding(self) -> Union[LearnedPositionalEmbedding, None]:
         """Expose LearnedPositionalEmbedding sub-module."""
         return self.pos_emb
 
@@ -108,6 +112,10 @@ class EmbeddingStack(nn.Module):
 
         # 1. Lookup semantic token embeddings: (B, L) -> (B, L, d_model)
         tok_embeddings = self.tok_emb(input_ids)
+
+        if self.use_rotary or self.pos_emb is None:
+            # RoPE handles relative positional encodings in the attention blocks
+            return self.dropout(tok_embeddings)
 
         # 2. Generate matching 2D position IDs [0, 1, ..., L-1]: (B, L)
         position_ids = PositionGenerator.from_tensor(input_ids)

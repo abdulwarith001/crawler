@@ -36,6 +36,7 @@ class GPTCrossEntropyLoss(nn.Module):
         label_smoothing: float = 0.0,
         reduction: str = "mean",
         shift_labels: bool = False,
+        z_loss_weight: float = 0.0,
     ) -> None:
         """
         Initialize GPTCrossEntropyLoss module.
@@ -46,6 +47,7 @@ class GPTCrossEntropyLoss(nn.Module):
             label_smoothing: Label smoothing factor in [0.0, 1.0) (default: 0.0).
             reduction: Loss reduction mode ('mean', 'sum', 'none') (default: 'mean').
             shift_labels: Whether to perform auto-regressive label shifting (default: False).
+            z_loss_weight: Auxiliary logit regularization factor log^2(sum(exp(logits))) (default: 0.0).
         """
         super().__init__()
 
@@ -55,6 +57,7 @@ class GPTCrossEntropyLoss(nn.Module):
             self.config.label_smoothing = label_smoothing
             self.config.reduction = reduction
             self.config.shift_labels = shift_labels
+            self.config.z_loss_weight = z_loss_weight
         elif isinstance(config, LossConfig):
             self.config = config
         else:
@@ -63,11 +66,12 @@ class GPTCrossEntropyLoss(nn.Module):
                 label_smoothing=label_smoothing,
                 reduction=reduction,
                 shift_labels=shift_labels,
+                z_loss_weight=z_loss_weight,
             )
 
     def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
         """
-        Forward pass computing cross entropy loss.
+        Forward pass computing cross entropy loss (with optional Z-loss regularization).
         
         Args:
             logits: Unnormalized vocabulary logits of shape (batch_size, sequence_length, vocab_size).
@@ -107,10 +111,19 @@ class GPTCrossEntropyLoss(nn.Module):
             return (flat_logits * 0.0).sum()
 
         # 3. PyTorch F.cross_entropy calculation
-        return F.cross_entropy(
+        ce_loss = F.cross_entropy(
             input=flat_logits,
             target=flat_targets,
             ignore_index=self.config.ignore_index,
             label_smoothing=self.config.label_smoothing,
             reduction=self.config.reduction,
         )
+
+        # 4. Optional Z-Loss logit drift regularization: z_loss = weight * mean(log(sum(exp(z)))^2)
+        if self.config.z_loss_weight > 0.0 and unmasked_mask.any():
+            active_logits = flat_logits[unmasked_mask]
+            log_z = torch.logsumexp(active_logits, dim=-1)
+            z_loss = self.config.z_loss_weight * torch.mean(log_z ** 2)
+            return ce_loss + z_loss
+
+        return ce_loss

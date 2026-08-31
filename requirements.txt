@@ -2,8 +2,10 @@
 torch>=2.0.0
 numpy>=1.24.0
 pyyaml>=6.0.0
+python-dotenv>=1.0.0
 
-# HuggingFace Backup, Dataset Sync & Evaluation
+# HuggingFace, Rust Tokenizers & Dataset Streaming
+tokenizers>=0.20.0
 huggingface_hub[cli]>=0.20.0
 datasets>=2.16.0
 pyarrow>=14.0.0

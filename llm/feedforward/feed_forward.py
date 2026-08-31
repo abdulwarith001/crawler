@@ -58,20 +58,24 @@ class GPTFeedForward(nn.Module):
 
         d_model = self.config.embedding_dim
         d_mlp = self.config.mlp_hidden_dim
+        self.is_swiglu = self.config.activation.lower() in ["swiglu", "swi_glu"]
 
-        # 1. Expand linear projection: d_model -> 4 * d_model
-        self.c_fc = nn.Linear(d_model, d_mlp, bias=self.config.bias)
+        if self.is_swiglu:
+            # SwiGLU Gated Architecture: Gate + Up + Down projections
+            self.w_gate = nn.Linear(d_model, d_mlp, bias=self.config.bias)
+            self.w_up = nn.Linear(d_model, d_mlp, bias=self.config.bias)
+            self.w_down = nn.Linear(d_mlp, d_model, bias=self.config.bias)
+            self.act = nn.SiLU()
+        else:
+            # Standard 2-layer MLP (GPT-2 / GPT-3)
+            self._c_fc = nn.Linear(d_model, d_mlp, bias=self.config.bias)
+            self.act = ActivationFactory.create(self.config.activation)
+            self._c_proj = nn.Linear(d_mlp, d_model, bias=self.config.bias)
 
-        # 2. Non-linear activation (created via ActivationFactory)
-        self.act = ActivationFactory.create(self.config.activation)
-
-        # 3. Contract linear projection: 4 * d_model -> d_model
-        self.c_proj = nn.Linear(d_mlp, d_model, bias=self.config.bias)
-
-        # 4. Dropout regularization layer
+        # Dropout regularization layer
         self.dropout = nn.Dropout(p=self.config.dropout)
 
-        # 5. Apply requested weight initialization scheme
+        # Apply requested weight initialization scheme
         FeedForwardInitializer.initialize(
             ffn=self,
             scheme=init_scheme,
@@ -81,13 +85,23 @@ class GPTFeedForward(nn.Module):
 
     @property
     def fc1(self) -> nn.Linear:
-        """Expose expanding linear projection layer (d_model -> 4 * d_model)."""
-        return self.c_fc
+        """Expose expanding linear projection layer (d_model -> d_mlp)."""
+        return self.w_gate if self.is_swiglu else self._c_fc
 
     @property
     def fc2(self) -> nn.Linear:
-        """Expose contracting linear projection layer (4 * d_model -> d_model)."""
-        return self.c_proj
+        """Expose contracting linear projection layer (d_mlp -> d_model)."""
+        return self.w_down if self.is_swiglu else self._c_proj
+
+    @property
+    def c_proj(self) -> nn.Linear:
+        """Expose output projection layer for scaling and inspection."""
+        return self.w_down if self.is_swiglu else self._c_proj
+
+    @property
+    def c_fc(self) -> nn.Linear:
+        """Expose input projection layer for inspection."""
+        return self.w_gate if self.is_swiglu else self._c_fc
 
     @property
     def embedding_dim(self) -> int:
@@ -112,16 +126,17 @@ class GPTFeedForward(nn.Module):
         # Validate activation tensor shape, dtypes, and NaN/Inf bounds
         validate_ffn_input(x, self.config.embedding_dim)
 
-        # 1. Linear expansion: (B, L, d_model) -> (B, L, 4 * d_model)
-        h = self.c_fc(x)
+        if self.is_swiglu:
+            # SwiGLU: (SiLU(x @ W_gate) * (x @ W_up)) @ W_down
+            gate = self.act(self.w_gate(x))
+            up = self.w_up(x)
+            out = self.w_down(gate * up)
+        else:
+            # Standard MLP: act(x @ c_fc) @ c_proj
+            h = self._c_fc(x)
+            h_act = self.act(h)
+            out = self._c_proj(h_act)
 
-        # 2. Non-linear activation: (B, L, 4 * d_model) -> (B, L, 4 * d_model)
-        h_act = self.act(h)
-
-        # 3. Linear contraction: (B, L, 4 * d_model) -> (B, L, d_model)
-        out = self.c_proj(h_act)
-
-        # 4. Dropout regularization: (B, L, d_model) -> (B, L, d_model)
         return self.dropout(out)
 
     def save_weights(self, file_path: str) -> None:
