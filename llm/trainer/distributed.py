@@ -215,9 +215,10 @@ def wrap_distributed_model(
     if activation_checkpointing:
         model = apply_activation_checkpointing_to_model(model)
 
-    # 2. If single-process mode, simply move model to device
+    # 2. If single-process mode, simply move model to device with target mixed precision dtype
     if not is_distributed():
-        return model.to(device)
+        dtype = torch.bfloat16 if (mixed_precision == "bfloat16" and device.type == "cuda" and torch.cuda.is_bf16_supported()) else (torch.float16 if mixed_precision == "float16" and device.type == "cuda" else torch.float32)
+        return model.to(device=device, dtype=dtype)
 
     # 3. FSDP Wrapping (Fully Sharded Data Parallel / ZeRO-3)
     if use_fsdp and torch.cuda.is_available():

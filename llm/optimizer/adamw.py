@@ -76,14 +76,34 @@ class GPTAdamW:
             weight_decay=self.config.weight_decay,
         )
 
-        # 2. Instantiate PyTorch native C++ AdamW optimizer engine
-        self.optimizer = AdamW(
-            params=self.param_groups,
-            lr=self.config.learning_rate,
-            betas=self.config.betas,
-            eps=self.config.eps,
-            amsgrad=self.config.amsgrad,
-        )
+        # 2. Instantiate PyTorch native C++ / CUDA fused AdamW optimizer engine
+        fused = False
+        if torch.cuda.is_available() and hasattr(torch.optim.AdamW, "__init__"):
+            try:
+                # Check if first param is on CUDA
+                first_param = next(self.model.parameters(), None)
+                if first_param is not None and first_param.is_cuda:
+                    fused = True
+            except Exception:
+                fused = False
+
+        try:
+            self.optimizer = AdamW(
+                params=self.param_groups,
+                lr=self.config.learning_rate,
+                betas=self.config.betas,
+                eps=self.config.eps,
+                amsgrad=self.config.amsgrad,
+                fused=fused,
+            )
+        except Exception:
+            self.optimizer = AdamW(
+                params=self.param_groups,
+                lr=self.config.learning_rate,
+                betas=self.config.betas,
+                eps=self.config.eps,
+                amsgrad=self.config.amsgrad,
+            )
 
     @property
     def param_groups_data(self) -> List[Dict[str, Any]]:

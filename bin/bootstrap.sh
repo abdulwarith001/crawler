@@ -115,7 +115,7 @@ echo "  [✔] Python binary  : ${PYTHON_BIN} (v${PY_VERSION})"
 # 4. Virtual Environment Creation & Core Tools
 echo -e "\n[4/6] Setting Up Python Virtual Environment (.venv)..."
 if [ ! -d ".venv" ]; then
-    run_with_spinner "Creating new virtual environment at '.venv'" ${PYTHON_BIN} -m venv .venv
+    run_with_spinner "Creating new virtual environment with system CUDA packages (.venv)" ${PYTHON_BIN} -m venv .venv --system-site-packages
 else
     echo "  [✔] Existing '.venv' directory found."
 fi

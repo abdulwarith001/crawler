@@ -141,8 +141,10 @@ class PilotValidator:
                 batch_x = torch.stack(x_seqs).to(device)
                 batch_y = torch.stack(y_seqs).to(device)
 
-                logits = model(batch_x)
-                loss = loss_fn(logits, batch_y) / gradient_accumulation_steps
+                use_bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
+                with torch.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16):
+                    logits = model(batch_x)
+                    loss = loss_fn(logits.float(), batch_y) / gradient_accumulation_steps
                 loss.backward()
                 accum_loss += loss.item()
 
@@ -156,7 +158,14 @@ class PilotValidator:
             total_tokens_processed += tokens_in_step
 
             loss_history.append(accum_loss)
-            grad_norm_history.append(float(grad_norm.item() if isinstance(grad_norm, torch.Tensor) else grad_norm))
+            g_val = float(grad_norm.item() if isinstance(grad_norm, torch.Tensor) else grad_norm)
+            grad_norm_history.append(g_val)
+
+            # Real-time per-step telemetry
+            tps_step = round(tokens_in_step / max(1e-6, step_time))
+            print(f"  Step [{step:>2}/{steps}] | Loss: {accum_loss:.4f} | Grad Norm: {g_val:.4f} | Speed: {tps_step:,} tok/s | Step Time: {step_time*1000:.1f}ms")
+            import sys
+            sys.stdout.flush()
 
         total_elapsed = time.perf_counter() - start_wall_time
         tokens_per_sec = total_tokens_processed / max(1e-6, total_elapsed)
