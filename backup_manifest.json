@@ -1,0 +1,174 @@
+{
+  "manifest_version": "1.0",
+  "timestamp": "2026-09-01T00:39:55.095586+00:00",
+  "git_commit": "61be2469091a4fcdeaff9496b288bbc59139aaac",
+  "total_files": 33,
+  "total_bytes": 525501238,
+  "files": [
+    {
+      "path": "config/book_discovery.json",
+      "size": 694,
+      "sha256": "45a3d28b1b3c215717ac622661a59e24e1794b4dbf42eeda90113b07a4c32752"
+    },
+    {
+      "path": "config/books.json",
+      "size": 109104,
+      "sha256": "2175a71ad3ab0c4636336609574f723585eaeefdca183e2a2158611344b7f382"
+    },
+    {
+      "path": "config/commoncrawl.json",
+      "size": 518,
+      "sha256": "4b6191efba189c26c748bd366f4f583c61f2cd5ea220dd7a8ee13f1409bd9d1f"
+    },
+    {
+      "path": "config/corpus.json",
+      "size": 1016,
+      "sha256": "52f7a68f9e6c58d69d9e634aa015408d9aa0017531d6cab6369a7ecf97b13e25"
+    },
+    {
+      "path": "config/cp.json",
+      "size": 6455,
+      "sha256": "c7588fda902a43e1c43d24174529ab32322448f3ff041b23fc53b45f2ca05463"
+    },
+    {
+      "path": "config/dedup.json",
+      "size": 291,
+      "sha256": "51bb5cb65849a05e301593ef6de9bd6529553f174acb3305f814207385f61b74"
+    },
+    {
+      "path": "config/devdocs.json",
+      "size": 3969,
+      "sha256": "a477f055887ad59c76aa29791fdabc3f7ebf228fff3d85edfc64fb934fa9357d"
+    },
+    {
+      "path": "config/documentation.json",
+      "size": 6375,
+      "sha256": "89d547fd1fd07520889a2e62f1ae6c01a68bb6577046268eafd3531917e4d3c4"
+    },
+    {
+      "path": "config/github.json",
+      "size": 109150,
+      "sha256": "dc9815b9b58e2d6236b7394b03fe49613751d89757d5bdb1dc8a276a79a77271"
+    },
+    {
+      "path": "config/github_discovery.json",
+      "size": 765,
+      "sha256": "d9cd62b1d1efc9b3167d940ff2ff5f732c00ef50c355aeba84c9a7c817c6437c"
+    },
+    {
+      "path": "config/reddit.json",
+      "size": 4569,
+      "sha256": "aaf762c4706d7ad81f52ebd25c2e17e0641f28e6db87e8bf386d1206d6e9aa60"
+    },
+    {
+      "path": "config/selection.json",
+      "size": 687,
+      "sha256": "edb38398004bf53d2c9861f7de3dd46888f81cc967edfa5e8e7212089a6f589c"
+    },
+    {
+      "path": "config/splitter.json",
+      "size": 230,
+      "sha256": "d0a638625aa652682fc843ba27db1c7ee3c87ba8b8dbf429e833065d4d5354ce"
+    },
+    {
+      "path": "config/stackoverflow.json",
+      "size": 1683,
+      "sha256": "86e004b616f2021543488b5a717dc33ea0844289bb730302e055f41ee7987fce"
+    },
+    {
+      "path": "config/tokenizer_preparation.json",
+      "size": 224,
+      "sha256": "7894fa27a02b41c748978159cb466e150d4b5ed16322b9f5b425a9ab729e9e73"
+    },
+    {
+      "path": "config/wikipedia.json",
+      "size": 1471,
+      "sha256": "dbc7a37091df6e6b41252072b3d18106c36aa68b1c1e6a34276ffa4a1c0c9250"
+    },
+    {
+      "path": "config/wikipedia_dump.json",
+      "size": 780,
+      "sha256": "2724899ab0d79077e948531e333c8ca2af91249959eb3994389acaf9d9520ed6"
+    },
+    {
+      "path": "config/yaml/benchmarks.yaml",
+      "size": 2411,
+      "sha256": "c80ef365c7268c4a678bbdb5731a297e55e6673dee047acd71177f06b8587abb"
+    },
+    {
+      "path": "config/yaml/data_pipeline.yaml",
+      "size": 3828,
+      "sha256": "aa1f70975997e3b3e6fb729f1041beb2bd385f2534e671fd938f32430712987a"
+    },
+    {
+      "path": "config/yaml/dpo.yaml",
+      "size": 1774,
+      "sha256": "196fcdf14d65eb6159f04b77e4b7b968e7940aa623a74e1ee6903ebdc5c1c114"
+    },
+    {
+      "path": "config/yaml/dpo_data.yaml",
+      "size": 6152,
+      "sha256": "50e3973b5baa1c8182663a5fa4c10901d24664149de7bcea60eae401dffc4d53"
+    },
+    {
+      "path": "config/yaml/dpo_eval.yaml",
+      "size": 1462,
+      "sha256": "8c7380b5131a935aa9926c70efce70a75b3382a390c3411e5627e057b05197c5"
+    },
+    {
+      "path": "config/yaml/eval.yaml",
+      "size": 3341,
+      "sha256": "06c64b101fb9f2d7de1f24cb83ca44720036708c91e7b9f61044234997ebfdbe"
+    },
+    {
+      "path": "config/yaml/generation.yaml",
+      "size": 1907,
+      "sha256": "26ad053b4341a065692d11fbb23ce43af44757f68acda3fb0139fe70831635d7"
+    },
+    {
+      "path": "config/yaml/prepare_tokenizer.yaml",
+      "size": 1350,
+      "sha256": "aadaea09ff383428a8ff19b0f366dcf00a31950c97dcff11f4e3f445d68c75f0"
+    },
+    {
+      "path": "config/yaml/sft.yaml",
+      "size": 4053,
+      "sha256": "b44745d4df0afd11e686066af09ac9d5d7d0d59a3941e4e56879890f40b5e805"
+    },
+    {
+      "path": "config/yaml/sft_data.yaml",
+      "size": 7602,
+      "sha256": "4c93577cfd878088bc51992ec4fdaba298bacb9067b126a18404b169686a5b19"
+    },
+    {
+      "path": "config/yaml/sft_eval.yaml",
+      "size": 2632,
+      "sha256": "f2a7b656132aa1d72ff365ac19fe8e9a54139e7e95462006b4365adbb8a41906"
+    },
+    {
+      "path": "config/yaml/tokenizer.yaml",
+      "size": 347,
+      "sha256": "5e1c041032852d8f82d84af10323a058e35157a311474f24c5c795fcfaf7ab85"
+    },
+    {
+      "path": "config/yaml/train.yaml",
+      "size": 1926,
+      "sha256": "ddb828f03ef17f80bbe5323e0e9b6b848f879508f0f7871892f8b101b5cdfdd8"
+    },
+    {
+      "path": "config/yaml/verifiable_rl.yaml",
+      "size": 1661,
+      "sha256": "f2a2eb91a9bf68341269dd24d7337fa1bb463c456d5a5cb9faea81d180ac28ec"
+    },
+    {
+      "path": "output/tokenizer/corpus_manifest.json",
+      "size": 587,
+      "sha256": "caa30ae3f060a4e9058d894330b13622ccba212209e31148684793d627df9d63"
+    },
+    {
+      "path": "output/tokenizer/train.txt",
+      "size": 525212224,
+      "sha256": "655e28ac221e4082398c0e14362fc0f93e006582ccf61db997c67ac7b40340c6"
+    }
+  ]
+}

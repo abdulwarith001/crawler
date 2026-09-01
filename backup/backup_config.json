@@ -58,7 +58,7 @@
       "paths": ["checkpoints", "models/v3/checkpoints"]
     },
     "models": {
-      "enabled": true,
+      "enabled": false,
       "description": "Trained model weights and tokenizer files",
       "paths": ["models/v3/tokenizer", "models"]
     },
