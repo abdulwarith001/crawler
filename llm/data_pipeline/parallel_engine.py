@@ -276,11 +276,40 @@ class ParallelShardingEngine:
 
         print(f"🚀 Spawned {len(workers)} persistent generic sharding workers (Zero GIL contention).")
 
-        # Telemetry state
-        total_tokens_written = 0
+        # Telemetry state - restore existing tokens from on-disk state / shards
+        domain_tokens: Dict[str, int] = {d: 0 for d in set(v[0] for v in sources.values())}
+        initial_tokens = 0
+        state_file = os.path.join(self.output_base_dir, "sharding_state.json")
+        if os.path.exists(state_file):
+            try:
+                with open(state_file, "r", encoding="utf-8") as f:
+                    saved_st = json.load(f)
+                    for dom_k, st_v in saved_st.items():
+                        if isinstance(st_v, dict) and "tokens_written" in st_v:
+                            d_tok = int(st_v.get("tokens_written", 0))
+                            if dom_k in domain_tokens:
+                                domain_tokens[dom_k] += d_tok
+                            initial_tokens += d_tok
+            except Exception:
+                pass
+
+        if initial_tokens == 0:
+            existing_bins = glob.glob(os.path.join(self.output_base_dir, "**", "*.bin"), recursive=True)
+            for b_path in existing_bins:
+                try:
+                    b_sz = os.path.getsize(b_path)
+                    b_dtype_size = 2 if self.dtype == "uint16" else 4
+                    b_toks = b_sz // b_dtype_size
+                    initial_tokens += b_toks
+                    for dom_k in domain_tokens:
+                        if f"/{dom_k}/" in b_path:
+                            domain_tokens[dom_k] += b_toks
+                except Exception:
+                    pass
+
+        total_tokens_written = initial_tokens
         total_docs_seen = 0
         total_docs_kept = 0
-        domain_tokens: Dict[str, int] = {d: 0 for d in set(v[0] for v in sources.values())}
         start_t = time.time()
         last_print_t = start_t
         last_print_tokens = 0
