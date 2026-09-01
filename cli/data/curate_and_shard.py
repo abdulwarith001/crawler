@@ -161,22 +161,22 @@ def main():
             doc_stream = ingestor.stream_documents()
         elif s_cfg.type in ("hf_stream", "hf_dataset") and s_cfg.dataset_name:
             if s_cfg.languages:
-                STACK_V2_LANG_MAP = {
-                    "python": "Python",
-                    "typescript": "TypeScript",
-                    "javascript": "JavaScript",
-                    "rust": "Rust",
-                    "cpp": "C++",
-                    "c++": "C++",
-                    "go": "Go",
-                    "java": "Java",
-                    "sql": "SQL",
-                    "bash": "Shell",
-                    "shell": "Shell",
+                STACK_DIR_MAP = {
+                    "python": "python",
+                    "typescript": "typescript",
+                    "javascript": "javascript",
+                    "rust": "rust",
+                    "cpp": "cpp",
+                    "c++": "cpp",
+                    "go": "go",
+                    "java": "java",
+                    "sql": "sql",
+                    "bash": "shell",
+                    "shell": "shell",
                 }
                 streams = []
                 for lang in s_cfg.languages:
-                    mapped_lang = STACK_V2_LANG_MAP.get(lang.lower(), lang.capitalize())
+                    mapped_lang = STACK_DIR_MAP.get(lang.lower(), lang.lower())
                     ingestor = HuggingFaceStreamIngestor(
                         dataset_name=s_cfg.dataset_name,
                         subset=mapped_lang,
