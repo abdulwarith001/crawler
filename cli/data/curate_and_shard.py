@@ -128,7 +128,7 @@ def main():
         source_target_tokens = None
         if hasattr(config, "corpus") and hasattr(config.corpus, "target_tokens") and config.corpus.target_tokens:
             source_target_tokens = int(config.corpus.target_tokens * s_cfg.mixture_weight)
-            domain_targets[s_cfg.domain] = source_target_tokens
+            domain_targets[s_cfg.domain] = domain_targets.get(s_cfg.domain, 0) + source_target_tokens
 
         # 1. Ingest Stream
         if s_cfg.sub_sources:
