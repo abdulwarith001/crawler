@@ -95,8 +95,9 @@ class HuggingFaceStreamIngestor:
             kwargs = {"split": self.split, "streaming": True, "token": token}
             if self.subset:
                 kwargs["name"] = self.subset
-            if "the-stack-dedup" in self.dataset_name and self.subset:
+            if "the-stack" in self.dataset_name and self.subset:
                 kwargs["data_dir"] = f"data/{self.subset.lower()}"
+                kwargs.pop("name", None)
 
             ds = load_dataset(self.dataset_name, **kwargs)
             for item in ds:
