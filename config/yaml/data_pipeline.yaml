@@ -33,15 +33,15 @@ tokenizer:
   code_indentation_runs: true
 
 prefetch:
-  max_memory_mb: 32768               # 32GB RAM buffer for prefetch queue (out of 375GB RAM)
-  max_docs: 100000                   # Max queued documents to keep 48 workers fully saturated
-  num_workers: 48                    # 48 background parallel download streams
+  max_memory_mb: 32768               # 32GB RAM buffer for prefetch queue (out of 502GB RAM)
+  max_docs: 100000                   # Max queued documents to keep 32 workers fully saturated
+  num_workers: 32                    # 32 background parallel download streams
 
 sharding:
   tokens_per_shard: 50000000         # 50M tokens per shard (~100MB per binary chunk at uint16, 20,000 shards for 1T)
   max_shards: null                   # Optional maximum number of binary shards to generate per source
   output_base_dir: "data/shards"
-  num_workers: 48                    # 48 parallel persistent worker processes (1 per vCPU core)
+  num_workers: 32                    # 32 parallel persistent worker processes (1 per vCPU core)
 
 deduplication:
   exact_hash: true
