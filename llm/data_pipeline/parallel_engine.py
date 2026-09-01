@@ -7,6 +7,7 @@ Implements a decoupled Producer-Consumer Architecture:
   Rust-tokenize, and write isolated binary shards with zero lock contention.
 """
 
+import glob
 import hashlib
 import json
 import multiprocessing as mp
