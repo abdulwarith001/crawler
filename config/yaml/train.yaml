@@ -54,6 +54,6 @@ activation_checkpointing: true  # Saves ~70% peak activation memory
 
 # Checkpointing & Intervals
 max_checkpoints: 3
-log_interval: 5            # Print metrics every 5 optimizer steps (~45 seconds on 2x H100)
+log_interval: 1            # Print metrics every single optimizer step for real-time telemetry
 eval_interval: 500         # Evaluate every N steps
 checkpoint_interval: 1000  # Save periodic checkpoint every N steps
