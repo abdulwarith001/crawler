@@ -281,9 +281,14 @@ class GPTTrainer:
         """
         Print epoch-by-step roadmap table showing step ranges per epoch.
         """
-        steps_per_epoch = len(self.train_dataloader) // self.config.gradient_accumulation_steps
         total_epochs = self.config.epochs
-        total_steps = steps_per_epoch * total_epochs
+        if self.config.max_steps:
+            total_steps = self.config.max_steps
+            steps_per_epoch = max(1, total_steps // max(1, total_epochs))
+        else:
+            steps_per_epoch = len(self.train_dataloader) // self.config.gradient_accumulation_steps
+            total_steps = steps_per_epoch * total_epochs
+
         world_size = get_world_size()
         global_batch = getattr(self.config, "global_batch_size", None) or (self.config.batch_size * world_size * self.config.gradient_accumulation_steps)
         seq_len = self.model_config.context_length
