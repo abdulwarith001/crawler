@@ -11,6 +11,11 @@ import argparse
 import glob
 import os
 import sys
+import warnings
+
+# Suppress harmless Python 3.12 regex syntax warnings triggered by ingested raw code files
+warnings.filterwarnings("ignore", category=SyntaxWarning)
+warnings.filterwarnings("ignore", category=UserWarning, module="datasets")
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 if REPO_ROOT not in sys.path:
