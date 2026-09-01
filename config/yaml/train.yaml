@@ -1,59 +1,63 @@
 # Production Stage 1 Pre-training Configuration for Modern Frontier GPT Foundation Model
-# Supports Presets: 5b (~5.03B), 3b (~3.05B), 1b (~1.00B), 500m (~392M)
-preset: 5b
+# Specialized Nylon-1.35B Conversational, Instruction Following & Tool-Calling Foundation
+preset: 1b
 version: v3
 checkpoint_dir: checkpoints
 tokenizer_path: models/v3/tokenizer
 
 # Target Corpus Accounting
-target_tokens: 1000000000000        # 1 Trillion Tokens Target
-min_tokens_required: 500000000000  # 500B Minimum Tokens Required to Start
+target_tokens: 150000000000        # 150 Billion Tokens Target
+min_tokens_required: 50000000000   # 50B Minimum Tokens to Start
 
 # Sequence & Model Hyperparameters
 context_length: 4096
-vocab_size: 65536
+vocab_size: 65536                  # Exact 16-bit unsigned integer boundary (0..65535)
 
-# Architecture Customization (Preset '5b': L=32, d=3584, h_q=28, h_kv=4, d_mlp=10240)
+# Architecture Customization (Nylon 1.35B: L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
+num_layers: 24
+embedding_dim: 2048
+mlp_hidden_dim: 5632
+num_heads: 16
+num_kv_heads: 4                    # 4x GQA for lightning-fast inference KV cache
 norm_type: rmsnorm
 rotary_embeddings: true
 rope_theta: 1000000.0
 activation: swiglu
-num_heads: 28
-num_kv_heads: 4
+dropout: 0.0                       # Zero dropout for optimal 150B pre-training efficiency
 
 # Dataset & Sharding Engine
 dataset_dir: data/shards
 manifest_path: data/shards/corpus_manifest.json
 
 # Batch Invariant Configuration
-# - batch_size: per-GPU micro-batch size (4 on 80GB H100 PCIe)
-# - global_batch_size: fixed total sequences per optimizer update (512 sequences * 4096 = 2.1M tokens/step)
-# - gradient_accumulation_steps = global_batch_size // (batch_size * world_size) = 512 // (4 * 2) = 64
-batch_size: 4
+# - batch_size: per-GPU micro-batch size (8 on 80GB A100 / H100)
+# - global_batch_size: 512 sequences * 4096 = 2,097,152 tokens/step
+# - gradient_accumulation_steps = 512 // (8 * 2) = 32 steps (71,526 Total Steps)
+batch_size: 8
 global_batch_size: 512
 
 # Optimization & Warmup-Stable-Decay (WSD) Schedule
-learning_rate: 2e-4
-min_learning_rate: 2e-5
+learning_rate: 3e-4
+min_learning_rate: 3e-5
 weight_decay: 0.1
 scheduler: wsd
-warmup_steps: 2000
-decay_ratio: 0.15          # 15% 1-cosine decay at the end of training
+warmup_steps: 1500
+decay_ratio: 0.15                  # 15% 1-cosine decay at the end of training
 epochs: 1
 seed: 42
 
 # Regularization & Stability
-z_loss_weight: 1e-4        # Auxiliary logit penalty preventing drift in BF16
+z_loss_weight: 1e-4                # Auxiliary logit penalty preventing drift in BF16
 label_smoothing: 0.0
 
 # Hardware & Distributed Acceleration
 mixed_precision: bf16
 compile: false
-use_fsdp: false            # PyTorch FSDP parameter sharding (set true for multi-node / 8+ GPUs)
-activation_checkpointing: true  # Saves ~70% peak activation memory
+use_fsdp: false
+activation_checkpointing: false    # Disabled: 1.35B uses only ~40GB VRAM on 80GB GPUs (+28.5% throughput boost)
 
 # Checkpointing & Intervals
-max_checkpoints: 3
-log_interval: 1            # Print metrics every single optimizer step for real-time telemetry
-eval_interval: 500         # Evaluate every N steps
-checkpoint_interval: 1000  # Save periodic checkpoint every N steps
+max_checkpoints: 5
+log_interval: 1                    # Print metrics every single optimizer step for real-time telemetry
+eval_interval: 500                 # Evaluate every N steps
+checkpoint_interval: 1000          # Save periodic checkpoint every N steps

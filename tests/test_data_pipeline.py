@@ -66,26 +66,26 @@ class TestDataPipelineConfig:
 
     def test_load_yaml_config(self):
         config = DataPipelineConfig.from_yaml("config/yaml/data_pipeline.yaml")
-        assert config.corpus.target_tokens == 1_000_000_000_000
-        assert config.corpus.min_tokens_required == 750_000_000_000
+        assert config.corpus.target_tokens == 150_000_000_000
+        assert config.corpus.min_tokens_required == 50_000_000_000
         assert config.corpus.name == "v3"
         assert config.quality_policy.never_pad_with_low_quality_data is True
         assert config.quality_policy.allow_underfill is True
         assert config.tokenizer.vocab_size == 65536
         assert config.tokenizer.dtype in ("uint16", "uint32")
         assert config.sharding.tokens_per_shard == 50000000
-        assert "code" in config.sources
-        assert "math" in config.sources
-        assert "educational" in config.sources
-        assert "general" in config.sources
-        assert "african_data" in config.sources
+        assert "knowledge_pool" in config.sources
+        assert "conversation_pool" in config.sources
+        assert "code_pool" in config.sources
+        assert "math_pool" in config.sources
+        assert "tool_pool" in config.sources
         
         # Sub-sources composition assertions
-        assert config.sources["math"].dataset_name == "open-web-math/open-web-math" or len(config.sources["math"].sub_sources) >= 1
-        assert len(config.sources["general"].sub_sources) == 3
-        assert config.sources["general"].sub_sources[0].name == "wikipedia"
-        assert config.sources["general"].sub_sources[1].name == "books-pg19"
-        assert len(config.sources["african_data"].sub_sources) == 2
+        assert len(config.sources["knowledge_pool"].sub_sources) == 4
+        assert len(config.sources["conversation_pool"].sub_sources) == 3
+        assert len(config.sources["code_pool"].sub_sources) == 3
+        assert len(config.sources["math_pool"].sub_sources) == 2
+        assert len(config.sources["tool_pool"].sub_sources) == 2
 
 
 class TestNormalizerAndFilters:

@@ -1,30 +1,36 @@
-# Production 1-Trillion Token Data Pipeline Configuration (5B Foundation Model)
-# Bridges TypeScript Crawler outputs (src/) and Open Foundation Corpora (FineWeb-Edu, The Stack v2, OpenWebMath, Proof-Pile-2, Wikipedia, PG19)
+# Production 150-Billion Token Data Pipeline Configuration (Nylon 1.35B Specialized Foundation)
+# Balanced 150B Corpus: 40% Knowledge, 25% Dialogue, 15% Reasoning/Math, 15% Code, 5% Tool Seed
 
 corpus:
   name: "v3"
-  target_tokens: 1000000000000        # Target 1 Trillion (1T) tokens for 5B foundation model
-  min_tokens_required: 750000000000  # 750B minimum threshold
+  target_tokens: 150000000000        # Target 150 Billion (150B) tokens for specialized assistant foundation
+  min_tokens_required: 50000000000   # 50B minimum threshold
 
 quality_policy:
   never_pad_with_low_quality_data: true
-  allow_underfill: true
+  allow_underfill: true              # Never loops or pads with synthetic duplicates to hit quotas
   report_actual_tokens: true
 
 split:
-  train: 0.98  # 98% for pre-training updates
-  val: 0.01    # 1% for in-training validation (PPL / Loss)
-  test: 0.01   # 1% for final unbiased benchmark evaluation
+  train: 0.995 # 99.5% for pre-training updates (149.25B tokens)
+  val: 0.0025  # 0.25% for validation (375M tokens)
+  test: 0.0025 # 0.25% for benchmark evaluation (375M tokens)
 
 tokenizer:
   path: "models/v3/tokenizer"
-  vocab_size: 65536
-  dtype: "uint16"                    # Compact 16-bit integer tokens (Cuts 1T storage in half from 4TB to 2TB)
+  vocab_size: 65536                  # Exact 16-bit unsigned integer boundary (0..65535)
+  dtype: "uint16"                    # Compact 16-bit integer tokens (3,000 shards of 50M tokens = 150B)
   special_tokens:
     - "<pad>"
     - "<unk>"
     - "<bos>"
     - "<eos>"
+    - "<|im_start|>"
+    - "<|im_end|>"
+    - "<|tool_call|>"
+    - "<|/tool_call|>"
+    - "<|tool_response|>"
+    - "<|/tool_response|>"
     - "<think>"
     - "</think>"
     - "<solution>"
@@ -33,12 +39,13 @@ tokenizer:
   code_indentation_runs: true
 
 prefetch:
-  max_memory_mb: 32768               # 32GB RAM buffer for prefetch queue (out of 502GB RAM)
+  max_memory_mb: 24576               # 24GB RAM buffer for prefetch queue
+  max_queued_bytes: 17179869184      # 16GB strict backpressure limit
   max_docs: 100000                   # Max queued documents to keep 32 workers fully saturated
   num_workers: 32                    # 32 background parallel download streams
 
 sharding:
-  tokens_per_shard: 50000000         # 50M tokens per shard (~100MB per binary chunk at uint16, 20,000 shards for 1T)
+  tokens_per_shard: 50000000         # 50M tokens per shard (~100MB per binary chunk, 3,000 shards for 150B)
   max_shards: null                   # Optional maximum number of binary shards to generate per source
   output_base_dir: "data/shards"
   num_workers: 32                    # 32 parallel persistent worker processes (1 per vCPU core)
@@ -48,7 +55,7 @@ deduplication:
   minhash_lsh: true
   minhash_threshold: 0.85
   shingle_size: 5
-  num_perm: 64
+  num_perm: 128                      # 128 permutations for high-precision deduplication
 
 decontamination:
   check_contamination: true
@@ -59,87 +66,89 @@ decontamination:
     - "openai/gsm8k"
 
 sources:
-  # 1. Polyglot Code, Repositories, Documentation & Tests (250B tokens / 25%)
-  code:
-    type: "hf_stream"
-    dataset_name: "bigcode/the-stack-dedup"
-    languages:
-      - "python"
-      - "typescript"
-      - "javascript"
-      - "rust"
-      - "cpp"
-      - "go"
-      - "java"
-      - "sql"
-      - "bash"
-    domain: "code"
-    mixture_weight: 0.25
-    filters:
-      ast_syntax_check: true
-      min_lines: 5
-      strip_minified: true
-
-  # 2. Mathematical Reasoning, Proofs & Problem Sets (150B tokens / 15%)
-  math:
-    type: "hf_stream"
-    dataset_name: "open-web-math/open-web-math"
-    domain: "math"
-    mixture_weight: 0.15
-    filters:
-      preserve_latex: true
-      min_math_density: 0.05
-
-  # 3. High-Quality Educational Textbooks & Science (250B tokens / 25%)
-  educational:
-    type: "hf_stream"
-    dataset_name: "HuggingFaceFW/fineweb-edu"
+  # ----------------------------------------------------------------------------
+  # POOL 1: High-Grade Knowledge & Educational Language (60.0B tokens / 40%)
+  # ----------------------------------------------------------------------------
+  knowledge_pool:
     domain: "text"
-    mixture_weight: 0.25
-    filters:
-      min_edu_score: 3.5
-
-  # 4. True General Knowledge: Encyclopedias, Books & Web (250B tokens / 25%)
-  general:
-    domain: "text"
-    mixture_weight: 0.25
+    mixture_weight: 0.40
     sub_sources:
+      - name: "fineweb-edu"
+        dataset: "HuggingFaceFW/fineweb-edu"
+        weight: 0.60
+        filters: {min_edu_score: 4.0}
+      - name: "cosmopedia-v2"
+        dataset: "HuggingFaceTB/cosmopedia-v2"
+        weight: 0.15
       - name: "wikipedia"
         dataset: "wikimedia/wikipedia"
         subset: "20231101.en"
-        weight: 0.30  # ~7.5% of total corpus (Dense Factual Knowledge)
-      - name: "books-pg19"
+        weight: 0.15
+      - name: "pg19-books"
         dataset: "emozilla/pg19"
-        weight: 0.30  # ~7.5% of total corpus (Long-form Narrative Coherence)
-      - name: "fineweb-general"
-        dataset: "HuggingFaceFW/fineweb"
-        subset: "sample-100BT"
-        weight: 0.40  # ~10% of total corpus (Broad Modern Reference)
-    filters:
-      min_length: 100
-      max_repetition_ratio: 0.20
+        weight: 0.10
 
-  # 5. African Languages & Curated Multilingual Corpora (100B tokens target / 10%)
-  african_data:
+  # ----------------------------------------------------------------------------
+  # POOL 2: Multi-Turn Dialogue & Conversational Interaction (37.5B tokens / 25%)
+  # ----------------------------------------------------------------------------
+  conversation_pool:
     domain: "text"
-    mixture_weight: 0.10
+    mixture_weight: 0.25
     sub_sources:
-      - name: "local-crawler-corpus"
-        type: "local"
-        input_path: "data/corpus/african_data.jsonl"
+      - name: "lmsys-chat"
+        dataset: "lmsys/lmsys-chat-1m"
         weight: 0.50
-      - name: "fineweb2-african"
-        dataset: "HuggingFaceFW/fineweb-2"
-        subset: "yor_Latn"
+      - name: "ultrachat"
+        dataset: "HuggingFaceH4/ultrachat_200k"
+        weight: 0.30
+      - name: "open-orca"
+        dataset: "Open-Orca/OpenOrca"
+        weight: 0.20
+
+  # ----------------------------------------------------------------------------
+  # POOL 3: Code & Technical Documentation (22.5B tokens / 15%)
+  # ----------------------------------------------------------------------------
+  code_pool:
+    domain: "code"
+    mixture_weight: 0.15
+    sub_sources:
+      - name: "stack-v2-python"
+        dataset: "bigcode/the-stack-v2-dedup"
+        subset: "Python"
         weight: 0.50
-    languages:
-      - "yoruba"
-      - "hausa"
-      - "igbo"
-      - "swahili"
-      - "amharic"
-      - "zulu"
-      - "xhosa"
-    filters:
-      min_length: 50
-      max_repetition_ratio: 0.20
+      - name: "stack-v2-polyglot"
+        dataset: "bigcode/the-stack-v2-dedup"
+        subset: "TypeScript"
+        weight: 0.30
+      - name: "stack-v2-structured"
+        dataset: "bigcode/the-stack-v2-dedup"
+        subset: "SQL"
+        weight: 0.20
+
+  # ----------------------------------------------------------------------------
+  # POOL 4: Mathematical Reasoning, Proofs & Procedural Logic (22.5B tokens / 15%)
+  # ----------------------------------------------------------------------------
+  math_pool:
+    domain: "math"
+    mixture_weight: 0.15
+    sub_sources:
+      - name: "open-web-math"
+        dataset: "open-web-math/open-web-math"
+        weight: 0.60
+      - name: "proof-pile-2"
+        dataset: "EleutherAI/proof-pile-2"
+        weight: 0.40
+
+  # ----------------------------------------------------------------------------
+  # POOL 5: Tool & API Schemas (7.5B tokens max / 5% — Scarce Unique Seed)
+  # ----------------------------------------------------------------------------
+  tool_pool:
+    domain: "code"
+    mixture_weight: 0.05
+    sub_sources:
+      - name: "glaive-fc-v2"
+        dataset: "glaiveai/glaive-function-calling-v2"
+        weight: 0.50
+      - name: "xlam-fc-60k"
+        dataset: "Salesforce/xlam-function-calling-60k"
+        weight: 0.50

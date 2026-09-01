@@ -1,43 +1,29 @@
-# Configuration for Tokenizer Corpus Preparation (Balanced 5B Foundation Model)
+# Configuration for Tokenizer Corpus Preparation (Specialized Nylon 1.35B Assistant)
 output_path: "output/tokenizer/train.txt"
 target_mb: 500
 seed: 42
 
 quotas:
-  code: 0.25        # 25% Polyglot Code (125 MB)
-  math: 0.15        # 15% Mathematical LaTeX & Reasoning (75 MB)
-  educational: 0.25 # 25% High-Quality Explanatory Text (125 MB)
-  general: 0.25     # 25% Encyclopedias, Books & Culture (125 MB)
-  african: 0.10     # 10% African & Multilingual Corpora (50 MB)
+  knowledge: 0.40      # 40% High-Grade Knowledge & Text (200 MB)
+  conversation: 0.25   # 25% Multi-Turn Dialogue & Instructions (125 MB)
+  math: 0.15           # 15% Mathematical LaTeX & Reasoning (75 MB)
+  code: 0.15           # 15% Code, Technical Docs & Schemas (75 MB)
+  tool_seed: 0.05      # 5% Tool Calling & API Trajectories (25 MB)
 
 code_languages:
-  python: 0.30
-  typescript: 0.20
+  python: 0.40
+  typescript: 0.25
   javascript: 0.15
-  rust: 0.10
-  cpp: 0.10
-  go: 0.05
-  java: 0.05
-  sql: 0.03
-  bash: 0.02
-
-african_sources:
-  local_paths:
-    - "data/corpus/african_data.jsonl"
-    - "data/corpus/yoruba.jsonl"
-    - "data/corpus/hausa.jsonl"
-    - "data/corpus/igbo.jsonl"
-    - "output/corpus/corpus.jsonl"
-  hf_dataset: "HuggingFaceFW/fineweb-2"
-  hf_subset: "yor_Latn"
+  sql: 0.10
+  bash: 0.10
 
 remote_datasets:
-  code: "bigcode/the-stack-dedup"
+  knowledge: "HuggingFaceFW/fineweb-edu"
+  knowledge_subset: "sample-10BT"
+  conversation: "HuggingFaceH4/ultrachat_200k"
   math: "open-web-math/open-web-math"
-  educational: "HuggingFaceFW/fineweb-edu"
-  educational_subset: "sample-10BT"
-  general: "HuggingFaceFW/fineweb"
-  general_subset: "sample-100BT"
+  code: "bigcode/the-stack-v2-dedup"
+  tool_seed: "glaiveai/glaive-function-calling-v2"
 
 normalization:
   form: "NFKC"
