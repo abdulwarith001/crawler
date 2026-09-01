@@ -49,7 +49,7 @@ label_smoothing: 0.0
 # Hardware & Distributed Acceleration
 mixed_precision: bf16
 compile: false
-use_fsdp: true            # PyTorch FSDP ZeRO-3 parameter sharding
+use_fsdp: false            # PyTorch FSDP parameter sharding (set true for multi-GPU)
 activation_checkpointing: true  # Saves ~70% peak activation memory
 
 # Checkpointing & Intervals

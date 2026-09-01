@@ -204,7 +204,22 @@ def run_training(
         checkpoint_interval=cfg_ckpt_interval,
     )
 
-    model = GPTModel(model_config)
+    target_device = (
+        device
+        if isinstance(device, torch.device)
+        else torch.device(
+            "cuda"
+            if torch.cuda.is_available()
+            else ("mps" if hasattr(torch.backends, "mps") and torch.backends.mps.is_available() else "cpu")
+        )
+    )
+
+    # Direct CUDA + BF16 instantiation to avoid 60GB host RAM overhead
+    if target_device.type == "cuda":
+        with torch.device("cuda"):
+            model = GPTModel(model_config).to(dtype=torch.bfloat16)
+    else:
+        model = GPTModel(model_config)
 
     # Apply Activation Checkpointing if enabled
     if act_ckpt:
