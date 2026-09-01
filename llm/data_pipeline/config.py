@@ -28,6 +28,13 @@ class TokenizerSettings:
 
 
 @dataclass
+class PrefetchSettings:
+    max_memory_mb: int = 8192
+    max_docs: int = 25000
+    num_workers: int = 32
+
+
+@dataclass
 class ShardingSettings:
     tokens_per_shard: int = 50000000
     max_shards: Optional[int] = None
@@ -106,6 +113,7 @@ class DataPipelineConfig:
     quality_policy: QualityPolicySettings = field(default_factory=QualityPolicySettings)
     split: SplitSettings = field(default_factory=SplitSettings)
     tokenizer: TokenizerSettings = field(default_factory=TokenizerSettings)
+    prefetch: PrefetchSettings = field(default_factory=PrefetchSettings)
     sharding: ShardingSettings = field(default_factory=ShardingSettings)
     deduplication: DeduplicationSettings = field(default_factory=DeduplicationSettings)
     decontamination: DecontaminationSettings = field(default_factory=DecontaminationSettings)
@@ -163,6 +171,14 @@ class DataPipelineConfig:
             ),
             split_digits=tok_dict.get("split_digits", True),
             code_indentation_runs=tok_dict.get("code_indentation_runs", True),
+        )
+
+        # 1b. Parse Prefetch Settings
+        prefetch_dict = raw_cfg.get("prefetch", {})
+        prefetch_settings = PrefetchSettings(
+            max_memory_mb=prefetch_dict.get("max_memory_mb", 8192),
+            max_docs=prefetch_dict.get("max_docs", 25000),
+            num_workers=prefetch_dict.get("num_workers", 32),
         )
 
         # 2. Parse Sharding Settings
@@ -233,6 +249,7 @@ class DataPipelineConfig:
             quality_policy=quality_policy_settings,
             split=split_settings,
             tokenizer=tokenizer_settings,
+            prefetch=prefetch_settings,
             sharding=sharding_settings,
             deduplication=dedup_settings,
             decontamination=decontam_settings,
