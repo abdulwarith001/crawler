@@ -94,6 +94,19 @@ class ShardedGPTDataset(IterableDataset):
         """Return total number of binary shard files."""
         return len(self.shard_files)
 
+    def __len__(self) -> int:
+        """Return estimated sequence count across available shards."""
+        total_bytes = 0
+        for s in self.shard_files:
+            if os.path.exists(s):
+                try:
+                    total_bytes += os.path.getsize(s)
+                except OSError:
+                    pass
+        total_tokens = total_bytes // max(1, self.bytes_per_token)
+        seq_len = self.context_length + 1
+        return max(1, total_tokens // max(1, seq_len))
+
     def _get_epoch_shards(self, epoch: int) -> List[str]:
         """Generate deterministically shuffled shard list for the specified epoch."""
         shards = list(self.shard_files)

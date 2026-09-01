@@ -122,7 +122,13 @@ class GPTTrainer:
             max_grad_norm=self.config.gradient_clipping,
         )
 
-        total_steps = self.config.max_steps or (self.config.epochs * len(self.train_dataloader) // self.config.gradient_accumulation_steps)
+        if self.config.max_steps:
+            total_steps = self.config.max_steps
+        else:
+            try:
+                total_steps = self.config.epochs * len(self.train_dataloader) // self.config.gradient_accumulation_steps
+            except (TypeError, Exception):
+                total_steps = 100000
         effective_warmup_steps = min(self.config.warmup_steps, max(1, total_steps))
 
         self.scheduler = scheduler or SchedulerFactory.create(
