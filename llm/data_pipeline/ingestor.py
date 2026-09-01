@@ -87,34 +87,22 @@ class HuggingFaceStreamIngestor:
     def stream_documents(self) -> Iterator[Dict[str, Any]]:
         """
         Stream documents from HuggingFace dataset in iterable streaming mode.
+        Strictly raises exceptions on authentication or network failures (no silent fallback).
         """
         try:
             from datasets import load_dataset
-            token = os.getenv("HF_TOKEN")
-            kwargs = {"split": self.split, "streaming": True}
+            token = os.getenv("HF_TOKEN") or os.getenv("HUGGING_FACE_HUB_TOKEN") or True
+            kwargs = {"split": self.split, "streaming": True, "token": token}
             if self.subset:
                 kwargs["name"] = self.subset
-            if token:
-                kwargs["token"] = token
             if "the-stack-dedup" in self.dataset_name and self.subset:
                 kwargs["data_dir"] = f"data/{self.subset.lower()}"
 
-            try:
-                ds = load_dataset(self.dataset_name, **kwargs)
-                for item in ds:
-                    text = item.get(self.text_column) or item.get("content") or item.get("code") or ""
-                    if text:
-                        yield {"text": text, "metadata": item, "dataset": self.dataset_name}
-            except Exception as stream_err:
-                print(f"⚠️ [Dataset Warning] '{self.dataset_name}' ({self.subset}) unavailable: {stream_err}. Falling back to open code corpus...", file=sys.stderr)
-                try:
-                    fallback_ds = load_dataset("HuggingFaceTB/smollm-corpus", name="python-edu", split="train", streaming=True)
-                    for item in fallback_ds:
-                        text = item.get("text") or item.get("content") or ""
-                        if text:
-                            yield {"text": text, "metadata": item, "dataset": "HuggingFaceTB/smollm-corpus/python-edu"}
-                except Exception as fb_err:
-                    print(f"⚠️ [Fallback Warning] Open fallback also failed: {fb_err}", file=sys.stderr)
+            ds = load_dataset(self.dataset_name, **kwargs)
+            for item in ds:
+                text = item.get(self.text_column) or item.get("content") or item.get("code") or ""
+                if text:
+                    yield {"text": text, "metadata": item, "dataset": self.dataset_name}
         except ImportError:
             raise ImportError(
                 "HuggingFace datasets package not installed. Run: pip install datasets"
@@ -125,6 +113,7 @@ class ConcurrentPrefetchStream:
     """
     High-throughput concurrent prefetcher running multiple download streams in parallel.
     Buffers documents into a thread-safe Queue bounded by both document count and byte memory.
+    Enforces strict hard-fail if any stream encounters an authentication or network error.
     """
 
     def __init__(
@@ -147,15 +136,18 @@ class ConcurrentPrefetchStream:
         doc_queue: queue.Queue = queue.Queue(maxsize=self.max_docs)
         sentinel = object()
         active_workers = len(self.streams)
+        worker_error: Optional[Exception] = None
 
         def worker(stream_iter):
+            nonlocal worker_error
             try:
                 for item in stream_iter:
                     text = item.get("text", "")
                     item_bytes = sys.getsizeof(text) + 200
                     doc_queue.put((item, item_bytes), block=True)
             except Exception as e:
-                print(f"⚠️ [Prefetch Worker Error] {e}", file=sys.stderr)
+                worker_error = e
+                print(f"\n❌ [FATAL PREFETCH ERROR] Stream worker failed: {e}\n", file=sys.stderr)
             finally:
                 doc_queue.put((sentinel, 0), block=True)
 
@@ -172,5 +164,8 @@ class ConcurrentPrefetchStream:
                 completed_workers += 1
             else:
                 yield item
+
+        if worker_error is not None:
+            raise RuntimeError(f"Prefetch stream worker failed with error: {worker_error}")
 
 
