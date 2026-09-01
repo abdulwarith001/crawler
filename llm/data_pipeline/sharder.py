@@ -38,55 +38,83 @@ class ShardWriter:
         os.makedirs(output_dir, exist_ok=True)
 
         self.shard_index: int = 0
-        self.buffer: List[int] = []
         self.total_tokens_written: int = 0
         self.written_shards: List[Dict[str, Any]] = []
+        
+        # Zero-Memory Streaming Shard State
+        self.current_file = None
+        self.current_file_path: Optional[str] = None
+        self.current_shard_tokens: int = 0
+        self.hasher = hashlib.sha256()
 
-    def add_tokens(self, tokens: List[int]) -> None:
-        """Add a sequence of token IDs to the shard buffer."""
-        self.buffer.extend(tokens)
-        while len(self.buffer) >= self.tokens_per_shard:
-            shard_chunk = self.buffer[: self.tokens_per_shard]
-            self.buffer = self.buffer[self.tokens_per_shard :]
-            self._flush_shard(shard_chunk)
-
-    def _flush_shard(self, token_chunk: List[int]) -> str:
-        """Serialize chunk to a .bin file."""
+    def _open_new_shard(self) -> None:
+        """Open a new binary shard file on disk."""
         if self.worker_id is not None:
             shard_filename = f"shard_w{self.worker_id:02d}_{self.shard_index:05d}.bin"
         else:
             shard_filename = f"shard_{self.shard_index:05d}.bin"
-        shard_path = os.path.join(self.output_dir, shard_filename)
+        self.current_file_path = os.path.join(self.output_dir, shard_filename)
+        self.current_file = open(self.current_file_path, "wb")
+        self.current_shard_tokens = 0
+        self.hasher = hashlib.sha256()
 
-        arr = np.array(token_chunk, dtype=self.dtype)
-        if self.dtype == np.uint16 and len(arr) > 0:
-            max_id = int(arr.max())
-            if max_id > 65535:
-                raise ValueError(f"Token ID {max_id} exceeds uint16 maximum limit (65535)!")
-        arr.tofile(shard_path)
+    def add_tokens(self, tokens: List[int]) -> None:
+        """Write token sequence directly to active disk shard with zero RAM overhead."""
+        if not tokens:
+            return
 
-        # Compute SHA256 checksum
-        sha256 = hashlib.sha256(arr.tobytes()).hexdigest()
-        file_size = os.path.getsize(shard_path)
+        idx = 0
+        total_toks = len(tokens)
+        while idx < total_toks:
+            if self.current_file is None:
+                self._open_new_shard()
 
-        self.written_shards.append({
-            "shard_file": shard_filename,
-            "shard_path": shard_path,
-            "tokens": len(token_chunk),
-            "size_bytes": file_size,
-            "sha256": sha256,
-            "shard_index": self.shard_index,
-        })
+            space_in_shard = self.tokens_per_shard - self.current_shard_tokens
+            chunk_len = min(space_in_shard, total_toks - idx)
+            chunk = tokens[idx : idx + chunk_len]
 
-        self.total_tokens_written += len(token_chunk)
-        self.shard_index += 1
-        return shard_path
+            arr = np.array(chunk, dtype=self.dtype)
+            raw_bytes = arr.tobytes()
+            self.current_file.write(raw_bytes)
+            self.hasher.update(raw_bytes)
+
+            self.current_shard_tokens += chunk_len
+            self.total_tokens_written += chunk_len
+            idx += chunk_len
+
+            if self.current_shard_tokens >= self.tokens_per_shard:
+                self._close_current_shard()
+
+    def _close_current_shard(self) -> None:
+        """Close and finalize active disk shard."""
+        if self.current_file is not None:
+            self.current_file.flush()
+            self.current_file.close()
+            self.current_file = None
+
+            file_size = os.path.getsize(self.current_file_path)
+            sha256 = self.hasher.hexdigest()
+            shard_filename = os.path.basename(self.current_file_path)
+
+            self.written_shards.append({
+                "shard_file": shard_filename,
+                "shard_path": self.current_file_path,
+                "tokens": self.current_shard_tokens,
+                "size_bytes": file_size,
+                "sha256": sha256,
+                "shard_index": self.shard_index,
+            })
+            self.shard_index += 1
 
     def close(self) -> List[Dict[str, Any]]:
-        """Flush any remaining buffered tokens into a final shard."""
-        if self.buffer:
-            self._flush_shard(self.buffer)
-            self.buffer = []
+        """Flush and finalize active disk shard."""
+        if self.current_file is not None and self.current_shard_tokens > 0:
+            self._close_current_shard()
+        elif self.current_file is not None:
+            self.current_file.close()
+            self.current_file = None
+            if self.current_file_path and os.path.exists(self.current_file_path) and os.path.getsize(self.current_file_path) == 0:
+                os.remove(self.current_file_path)
         return self.written_shards
 
 
@@ -223,7 +251,7 @@ class DataPipelineOrchestrator:
             # Live Progress Display every 2 seconds or 1,000 docs
             now = time.time()
             if now - last_print_t >= 2.0 or self.documents_seen % 1000 == 0:
-                cur_tokens = self.train_writer.total_tokens_written + len(self.train_writer.buffer)
+                cur_tokens = self.train_writer.total_tokens_written
                 tok_diff = cur_tokens - last_print_tokens
                 dt = max(now - last_print_t, 1e-5)
                 tok_per_sec = tok_diff / dt
@@ -247,14 +275,6 @@ class DataPipelineOrchestrator:
         # Clear carriage return line
         sys.stdout.write("\n")
         sys.stdout.flush()
-
-        # Guarantee that val and test splits have at least some tokens if dataset is small
-        if not self.val_writer.written_shards and not self.val_writer.buffer and self.train_writer.buffer:
-            sample_len = max(len(self.train_writer.buffer) // 20, min(16, len(self.train_writer.buffer)))
-            self.val_writer.add_tokens(self.train_writer.buffer[:sample_len])
-        if not self.test_writer.written_shards and not self.test_writer.buffer and self.train_writer.buffer:
-            sample_len = max(len(self.train_writer.buffer) // 20, min(16, len(self.train_writer.buffer)))
-            self.test_writer.add_tokens(self.train_writer.buffer[:sample_len])
 
         # Close all shard writers
         train_shards = self.train_writer.close()
