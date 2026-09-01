@@ -63,14 +63,14 @@
       "paths": ["models/v3/tokenizer", "models"]
     },
     "tokenizer_sample": {
-      "enabled": true,
+      "enabled": false,
       "description": "Production tokenizer multi-domain training sample and manifest",
       "paths": ["output/tokenizer"]
     },
     "binary_data": {
-      "enabled": false,
-      "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin)",
-      "paths": ["data", "data/shards"]
+      "enabled": true,
+      "description": "Pre-tokenized binary dataset streams and shards (data/shards/**, corpus_manifest.json)",
+      "paths": ["data/shards", "data"]
     },
     "evaluations": {
       "enabled": false,
