@@ -149,7 +149,10 @@ fi
 
 # 5. Install Locked Python Dependencies
 echo -e "\n[5/6] Installing Locked Python Requirements..."
-if [ -f "requirements.txt" ]; then
+if [ "$LEAN_MODE" = true ]; then
+    run_with_spinner "Fast-installing lightweight dependencies (pyyaml, tokenizers, datasets, etc.)" \
+        ${VENV_PIP} install pyyaml tokenizers datasets "huggingface_hub[cli]" python-dotenv click tqdm pytest -q
+elif [ -f "requirements.txt" ]; then
     run_with_spinner "Installing packages from 'requirements.txt'" ${VENV_PIP} install -r requirements.txt -q
 else
     run_with_spinner "Installing core PyTorch ML packages" ${VENV_PIP} install torch numpy pyyaml pytest huggingface_hub -q
