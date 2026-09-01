@@ -70,15 +70,11 @@ class ShardedGPTDataset(IterableDataset):
         self.seed = seed
         self.infinite = infinite
 
+        self.raw_shard_paths = shard_paths
+
         # 1. Discover and validate shard file paths
-        if isinstance(shard_paths, str):
-            if os.path.isdir(shard_paths):
-                discovered = sorted(glob.glob(os.path.join(shard_paths, "**", "*.bin"), recursive=True))
-            else:
-                discovered = sorted(glob.glob(shard_paths))
-            self.shard_files = discovered
-        else:
-            self.shard_files = list(shard_paths)
+        self.shard_files: List[str] = []
+        self._rescan_shards()
 
         if not self.shard_files:
             raise DatasetFileNotFoundError(f"No binary shard files found matching '{shard_paths}'")
@@ -89,13 +85,37 @@ class ShardedGPTDataset(IterableDataset):
         self.token_offset: int = 0
         self.samples_yielded: int = 0
 
+    def _rescan_shards(self) -> None:
+        """Dynamically discover newly written shards in real-time as the sharding engine produces them."""
+        if isinstance(self.raw_shard_paths, str):
+            if os.path.isdir(self.raw_shard_paths):
+                discovered = sorted(glob.glob(os.path.join(self.raw_shard_paths, "**", "*.bin"), recursive=True))
+            else:
+                discovered = sorted(glob.glob(self.raw_shard_paths))
+            if discovered:
+                self.shard_files = discovered
+        elif isinstance(self.raw_shard_paths, list):
+            expanded = []
+            for p in self.raw_shard_paths:
+                if "*" in p:
+                    expanded.extend(glob.glob(p))
+                elif os.path.exists(p):
+                    expanded.append(p)
+                elif os.path.isdir(os.path.dirname(p)):
+                    # Check parent dir for active shards
+                    expanded.extend(glob.glob(os.path.join(os.path.dirname(p), "*.bin")))
+            if expanded:
+                self.shard_files = sorted(list(set(expanded)))
+
     @property
     def total_shards(self) -> int:
         """Return total number of binary shard files."""
+        self._rescan_shards()
         return len(self.shard_files)
 
     def __len__(self) -> int:
         """Return estimated sequence count across available shards."""
+        self._rescan_shards()
         total_bytes = 0
         for s in self.shard_files:
             if os.path.exists(s):
@@ -108,7 +128,8 @@ class ShardedGPTDataset(IterableDataset):
         return max(1, total_tokens // max(1, seq_len))
 
     def _get_epoch_shards(self, epoch: int) -> List[str]:
-        """Generate deterministically shuffled shard list for the specified epoch."""
+        """Generate deterministically shuffled shard list for the specified epoch with live discovery."""
+        self._rescan_shards()
         shards = list(self.shard_files)
         if self.shuffle_shards:
             rng = np.random.RandomState(self.seed + epoch)
