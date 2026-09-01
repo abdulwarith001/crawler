@@ -233,15 +233,56 @@ def run_training(
             except Exception:
                 pass
 
-        sharded_ds = ShardedGPTDataset(
-            shard_paths=shards,
-            context_length=context_length,
-            dtype=shard_dtype,
-            rank=rank,
-            world_size=world_size,
-            seed=seed,
-            infinite=True,
-        )
+        # Check if dataset_dir contains multi-domain subdirectories
+        domain_subdirs = [d for d in sorted(os.listdir(dataset_dir)) if os.path.isdir(os.path.join(dataset_dir, d))]
+        domain_shards_map = {}
+        for d in domain_subdirs:
+            d_bins = sorted(glob.glob(os.path.join(dataset_dir, d, "*.bin")))
+            if d_bins:
+                domain_shards_map[d] = d_bins
+
+        # Default mixture weights for 5 domains
+        DEFAULT_DOMAIN_WEIGHTS = {
+            "code": 0.25,
+            "math": 0.15,
+            "educational": 0.25,
+            "general": 0.25,
+            "african_data": 0.10,
+            "african": 0.10,
+        }
+        custom_weights = resolved_config.get("domain_weights", {}) if resolved_config else {}
+
+        if len(domain_shards_map) > 1:
+            from llm.dataset.data_mixer import WeightedDataMixer
+            sources_dict = {}
+            for d_name, d_bin_list in domain_shards_map.items():
+                d_weight = custom_weights.get(d_name, DEFAULT_DOMAIN_WEIGHTS.get(d_name, 1.0 / len(domain_shards_map)))
+                sub_ds = ShardedGPTDataset(
+                    shard_paths=d_bin_list,
+                    context_length=context_length,
+                    dtype=shard_dtype,
+                    rank=rank,
+                    world_size=world_size,
+                    seed=seed + hash(d_name) % 1000,
+                    infinite=True,
+                )
+                sources_dict[d_name] = (sub_ds, float(d_weight))
+
+            sharded_ds = WeightedDataMixer(sources=sources_dict, seed=seed)
+            if is_rank_0():
+                print(f"[Dataset] Dynamic Multi-Domain WeightedDataMixer initialized across {len(domain_shards_map)} domains:")
+                for d_name, dist_pct in sharded_ds.mixture_distribution.items():
+                    print(f"  • {d_name.upper():<14}: {dist_pct*100:>5.1f}% ({len(domain_shards_map[d_name])} shards)")
+        else:
+            sharded_ds = ShardedGPTDataset(
+                shard_paths=shards,
+                context_length=context_length,
+                dtype=shard_dtype,
+                rank=rank,
+                world_size=world_size,
+                seed=seed,
+                infinite=True,
+            )
         train_loader = DataLoader(sharded_ds, batch_size=batch_size)
         val_loader = None
     elif os.path.exists(train_file):
