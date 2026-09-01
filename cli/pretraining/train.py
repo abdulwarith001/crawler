@@ -212,9 +212,15 @@ def run_training(
 
     train_file = os.path.join(dataset_dir, "train.bin")
     if shards and not os.path.isfile(dataset_dir):
-        shard_dtype = np.uint32
+        # Default dtype to uint16 if vocab <= 65536
+        cfg_dtype = resolved_config.get("dtype") if resolved_config else None
+        if cfg_dtype == "uint16" or (cfg_dtype is None and vocab_size <= 65536):
+            shard_dtype = np.uint16
+        else:
+            shard_dtype = np.uint32
+
         if is_rank_0():
-            print(f"[Dataset] Loading high-throughput zero-copy sharded stream from '{dataset_dir}' ({len(shards)} shards)...")
+            print(f"[Dataset] Loading high-throughput zero-copy sharded stream ({shard_dtype.__name__}) from '{dataset_dir}' ({len(shards)} shards)...")
         manifest_file = os.path.join(dataset_dir, "corpus_manifest.json")
         if os.path.exists(manifest_file):
             try:
@@ -232,6 +238,8 @@ def run_training(
                 tok_info = m_data.get("tokenizer", {})
                 if tok_info.get("dtype") == "uint16":
                     shard_dtype = np.uint16
+                elif tok_info.get("dtype") == "uint32":
+                    shard_dtype = np.uint32
             except Exception:
                 pass
 
