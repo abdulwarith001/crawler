@@ -91,12 +91,14 @@ class DataPipelineOrchestrator:
         dtype: str = "uint16",
         enable_dedup: bool = True,
         enable_decontam: bool = True,
+        max_shards: Optional[int] = None,
     ) -> None:
         self.tokenizer = tokenizer
         self.output_dir = output_dir
         self.domain = domain
         self.tokens_per_shard = tokens_per_shard
         self.dtype = np.uint16 if dtype == "uint16" else np.uint32
+        self.max_shards = max_shards
 
         # Pipeline stages
         self.normalizer = DocumentNormalizer()
@@ -121,6 +123,9 @@ class DataPipelineOrchestrator:
         Stream documents through all 8 stages and write into binary shards.
         """
         for doc in document_stream:
+            if self.max_shards and len(self.shard_writer.written_shards) >= self.max_shards:
+                break
+
             self.documents_seen += 1
             raw_text = doc.get("text", "")
             meta = doc.get("metadata", {})

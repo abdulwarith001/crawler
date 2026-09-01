@@ -30,6 +30,7 @@ class TokenizerSettings:
 @dataclass
 class ShardingSettings:
     tokens_per_shard: int = 50000000
+    max_shards: Optional[int] = None
     output_base_dir: str = "data/shards"
     num_workers: int = 8
 
@@ -152,6 +153,7 @@ class DataPipelineConfig:
         shard_dict = raw_cfg.get("sharding", {})
         sharding_settings = ShardingSettings(
             tokens_per_shard=shard_dict.get("tokens_per_shard", 50000000),
+            max_shards=shard_dict.get("max_shards"),
             output_base_dir=shard_dict.get("output_base_dir", "data/shards"),
             num_workers=shard_dict.get("num_workers", 8),
         )

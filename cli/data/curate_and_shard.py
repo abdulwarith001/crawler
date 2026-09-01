@@ -46,6 +46,7 @@ def main():
     parser.add_argument("--config", type=str, default="config/yaml/data_pipeline.yaml", help="Path to data_pipeline.yaml")
     parser.add_argument("--source", type=str, default=None, help="Execute specific source only")
     parser.add_argument("--tokens-per-shard", type=int, default=None, help="Override tokens per shard")
+    parser.add_argument("--max-shards", type=int, default=None, help="Max number of binary shards to generate per source")
     parser.add_argument("--output-dir", type=str, default=None, help="Override output base dir")
 
     args = parser.parse_args()
@@ -58,9 +59,12 @@ def main():
     config = DataPipelineConfig.from_yaml(args.config)
     output_base_dir = args.output_dir or config.sharding.output_base_dir
     tokens_per_shard = args.tokens_per_shard or config.sharding.tokens_per_shard
+    max_shards = args.max_shards if args.max_shards is not None else config.sharding.max_shards
 
     print(f"  Output Base Dir    : {output_base_dir}")
     print(f"  Tokens / Shard     : {tokens_per_shard:,}")
+    if max_shards is not None:
+        print(f"  Max Shards / Source: {max_shards}")
     print(f"  Tokenizer Model    : {config.tokenizer.path} (Vocab: {config.tokenizer.vocab_size:,})")
     print("=" * 80)
     print()
@@ -196,6 +200,7 @@ def main():
             dtype=config.tokenizer.dtype,
             enable_dedup=config.deduplication.exact_hash,
             enable_decontam=config.decontamination.check_contamination,
+            max_shards=max_shards,
         )
 
         report = orchestrator.process_document_stream(doc_stream)

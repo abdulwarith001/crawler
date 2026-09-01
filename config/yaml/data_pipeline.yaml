@@ -29,6 +29,7 @@ tokenizer:
 
 sharding:
   tokens_per_shard: 50000000  # 50M tokens per shard (~200MB per binary chunk at uint32, 20,000 shards for 1T)
+  max_shards: null            # Optional maximum number of binary shards to generate per source (e.g. 2 for test runs, null for full 1T)
   output_base_dir: "data/shards"
   num_workers: 8
 

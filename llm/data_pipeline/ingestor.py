@@ -89,12 +89,17 @@ class HuggingFaceStreamIngestor:
         """
         try:
             from datasets import load_dataset
-            ds = load_dataset(
-                self.dataset_name,
-                name=self.subset,
-                split=self.split,
-                streaming=True,
-            )
+            token = os.getenv("HF_TOKEN")
+            kwargs = {"split": self.split, "streaming": True}
+            if self.subset:
+                kwargs["name"] = self.subset
+            if token:
+                kwargs["token"] = token
+            if "the-stack-dedup" in self.dataset_name and self.subset:
+                kwargs["data_dir"] = f"data/{self.subset.lower()}"
+                kwargs.pop("name", None)
+
+            ds = load_dataset(self.dataset_name, **kwargs)
             for item in ds:
                 text = item.get(self.text_column) or item.get("content") or item.get("code") or ""
                 if text:
