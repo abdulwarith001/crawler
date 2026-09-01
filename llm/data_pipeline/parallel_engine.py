@@ -63,9 +63,11 @@ def _worker_process_loop(
                 writers[domain] = {}
             if split_name not in writers[domain]:
                 split_dir = os.path.join(output_base_dir, domain, split_name)
+                # Use smaller 5M token shards for validation and test so they finalize quickly
+                split_shard_tokens = min(5_000_000, max(500_000, tokens_per_shard // 10)) if split_name in ("val", "test") else tokens_per_shard
                 writers[domain][split_name] = BinaryShardWriter(
                     output_dir=split_dir,
-                    tokens_per_shard=tokens_per_shard,
+                    tokens_per_shard=split_shard_tokens,
                     dtype=dtype,
                     domain=domain,
                     worker_id=worker_id,
