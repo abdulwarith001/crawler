@@ -1,0 +1,12 @@
+.git
+.venv
+__pycache__
+*.pyc
+*.tmp
+*.bin
+*.pt
+data/shards
+output
+.gemini
+.agents
+.env
