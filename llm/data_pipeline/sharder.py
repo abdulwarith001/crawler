@@ -26,11 +26,15 @@ class ShardWriter:
         tokens_per_shard: int = 50000000,
         dtype: np.dtype = np.uint16,
         domain: str = "general",
+        worker_id: Optional[int] = None,
+        split_name: str = "train",
     ) -> None:
         self.output_dir = output_dir
         self.tokens_per_shard = tokens_per_shard
         self.dtype = np.dtype(dtype)
         self.domain = domain
+        self.worker_id = worker_id
+        self.split_name = split_name
         os.makedirs(output_dir, exist_ok=True)
 
         self.shard_index: int = 0
@@ -48,7 +52,10 @@ class ShardWriter:
 
     def _flush_shard(self, token_chunk: List[int]) -> str:
         """Serialize chunk to a .bin file."""
-        shard_filename = f"shard_{self.shard_index:05d}.bin"
+        if self.worker_id is not None:
+            shard_filename = f"shard_w{self.worker_id:02d}_{self.shard_index:05d}.bin"
+        else:
+            shard_filename = f"shard_{self.shard_index:05d}.bin"
         shard_path = os.path.join(self.output_dir, shard_filename)
 
         arr = np.array(token_chunk, dtype=self.dtype)
@@ -81,6 +88,10 @@ class ShardWriter:
             self._flush_shard(self.buffer)
             self.buffer = []
         return self.written_shards
+
+
+# Alias for backward compatibility
+BinaryShardWriter = ShardWriter
 
 
 class DataPipelineOrchestrator:

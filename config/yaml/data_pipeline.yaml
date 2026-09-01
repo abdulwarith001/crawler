@@ -41,7 +41,7 @@ sharding:
   tokens_per_shard: 50000000         # 50M tokens per shard (~100MB per binary chunk at uint16, 20,000 shards for 1T)
   max_shards: null                   # Optional maximum number of binary shards to generate per source
   output_base_dir: "data/shards"
-  num_workers: 8
+  num_workers: 12                    # 12 parallel persistent worker processes (1 per vCPU core)
 
 deduplication:
   exact_hash: true

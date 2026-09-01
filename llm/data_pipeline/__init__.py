@@ -21,7 +21,8 @@ from .filters import (
 from .ingestor import ConcurrentPrefetchStream, HuggingFaceStreamIngestor, LocalCorpusIngestor
 from .manifest import CorpusManifestGenerator
 from .normalizer import DocumentNormalizer
-from .sharder import DataPipelineOrchestrator, ShardWriter
+from .parallel_engine import ParallelShardingEngine
+from .sharder import BinaryShardWriter, DataPipelineOrchestrator, ShardWriter
 
 __all__ = [
     "DataPipelineConfig",
@@ -40,7 +41,10 @@ __all__ = [
     "BenchmarkDecontaminator",
     "LocalCorpusIngestor",
     "HuggingFaceStreamIngestor",
+    "ConcurrentPrefetchStream",
+    "BinaryShardWriter",
     "ShardWriter",
     "DataPipelineOrchestrator",
+    "ParallelShardingEngine",
     "CorpusManifestGenerator",
 ]

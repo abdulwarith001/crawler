@@ -157,3 +157,8 @@ class CompositeQualityFilter:
             return self.math_filter.filter(text)
         else:
             return self.text_filter.filter(text)
+
+
+# Backward compatibility alias
+QualityFilterEngine = CompositeQualityFilter
+

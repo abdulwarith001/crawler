@@ -11,6 +11,7 @@ import argparse
 import glob
 import os
 import sys
+from typing import Any, Dict, List, Optional, Tuple
 import warnings
 
 # Suppress harmless Python 3.12 regex syntax warnings triggered by ingested raw code files
@@ -43,6 +44,7 @@ from llm.data_pipeline import (
     DataPipelineOrchestrator,
     HuggingFaceStreamIngestor,
     LocalCorpusIngestor,
+    ParallelShardingEngine,
 )
 from llm.tokenizer import Tokenizer
 
@@ -53,6 +55,7 @@ def main():
     parser.add_argument("--source", type=str, default=None, help="Execute specific source only")
     parser.add_argument("--tokens-per-shard", type=int, default=None, help="Override tokens per shard")
     parser.add_argument("--max-shards", type=int, default=None, help="Max number of binary shards to generate per source")
+    parser.add_argument("--workers", type=int, default=None, help="Number of parallel worker processes (overrides YAML)")
     parser.add_argument("--output-dir", type=str, default=None, help="Override output base dir")
 
     args = parser.parse_args()
@@ -66,6 +69,7 @@ def main():
     output_base_dir = args.output_dir or config.sharding.output_base_dir
     tokens_per_shard = args.tokens_per_shard or config.sharding.tokens_per_shard
     max_shards = args.max_shards if args.max_shards is not None else config.sharding.max_shards
+    num_workers = args.workers or config.sharding.num_workers or min(12, os.cpu_count() or 4)
 
     print(f"  Output Base Dir    : {output_base_dir}")
     print(f"  Tokens / Shard     : {tokens_per_shard:,}")
@@ -73,6 +77,7 @@ def main():
         print(f"  Target Corpus      : {config.corpus.target_tokens:,} tokens ({config.corpus.target_tokens / 1e12:.2f}T tokens)")
     if hasattr(config, "split") and config.split:
         print(f"  Split Partition    : {config.split.train * 100:.1f}% Train | {config.split.val * 100:.1f}% Val | {config.split.test * 100:.1f}% Test")
+    print(f"  Parallel Workers   : {num_workers} Processes (Configured via YAML / CLI)")
     if max_shards is not None:
         print(f"  Max Shards / Source: {max_shards}")
     else:
@@ -93,35 +98,9 @@ def main():
         print("   👉 To restore from cloud:   ./bin/restore.sh --stage models\n", file=sys.stderr)
         sys.exit(1)
 
-    try:
-        from tokenizers import Tokenizer as HFTokenizer
-        if os.path.exists(tok_json):
-            hf_tok = HFTokenizer.from_file(tok_json)
-            class FastTokenizerWrapper:
-                def __init__(self, raw_tok):
-                    self.raw = raw_tok
-                def encode(self, text, allowed_special=True):
-                    return self.raw.encode(text).ids
-                def encode_batch(self, texts, allowed_special=True):
-                    encodings = self.raw.encode_batch(texts)
-                    return [e.ids for e in encodings]
-                def decode(self, ids, skip_special_tokens=False):
-                    return self.raw.decode(ids, skip_special_tokens=skip_special_tokens)
-            tokenizer = FastTokenizerWrapper(hf_tok)
-            print(f"  [Tokenizer Engine] Loaded Fast Rust Tokenizer from '{tok_json}' (Vocab: {hf_tok.get_vocab_size():,}) [✔]")
-        else:
-            tokenizer = Tokenizer.load(tokenizer_path)
-            print(f"  [Tokenizer Engine] Loaded Custom Tokenizer from '{tokenizer_path}' [✔]")
-    except Exception as e:
-        try:
-            tokenizer = Tokenizer.load(tokenizer_path)
-            print(f"  [Tokenizer Engine] Loaded Custom Tokenizer from '{tokenizer_path}' [✔]")
-        except Exception as err:
-            print(f"\n❌ FATAL ERROR: Failed to load tokenizer from '{tokenizer_path}': {err}", file=sys.stderr)
-            sys.exit(1)
-
     sources_to_run = [args.source] if args.source else list(config.sources.keys())
-    domain_reports = {}
+    prepared_sources: Dict[str, Tuple[str, Any]] = {}
+    domain_targets: Dict[str, int] = {}
 
     for s_name in sources_to_run:
         if s_name not in config.sources:
@@ -129,19 +108,21 @@ def main():
             continue
 
         s_cfg = config.sources[s_name]
-        print(f"📦 Processing Source: '{s_name}' [Domain: {s_cfg.domain.upper()}] ...")
+
+        # Calculate target tokens
+        source_target_tokens = None
+        if hasattr(config, "corpus") and hasattr(config.corpus, "target_tokens") and config.corpus.target_tokens:
+            source_target_tokens = int(config.corpus.target_tokens * s_cfg.mixture_weight)
+            domain_targets[s_cfg.domain] = source_target_tokens
 
         # 1. Ingest Stream
         if s_cfg.sub_sources:
-            print(f"  ℹ️ Streaming composite multi-source pool ({len(s_cfg.sub_sources)} sub-sources) with concurrent prefetch...")
             streams = []
             for sub in s_cfg.sub_sources:
                 if sub.type == "local" and sub.input_path and (os.path.exists(sub.input_path) or glob.glob(sub.input_path)):
-                    print(f"    • Sub-source '{sub.name}' [Local]: {sub.input_path}")
                     sub_ingestor = LocalCorpusIngestor(sub.input_path)
                     streams.append(sub_ingestor.stream_documents())
                 elif sub.dataset_name:
-                    print(f"    • Sub-source '{sub.name}' [HF]: {sub.dataset_name} (weight: {sub.weight:.2f})")
                     sub_ingestor = HuggingFaceStreamIngestor(
                         dataset_name=sub.dataset_name,
                         subset=sub.subset,
@@ -153,7 +134,6 @@ def main():
             ingestor = LocalCorpusIngestor(s_cfg.input_path)
             doc_stream = ingestor.stream_documents()
         elif s_cfg.fallback_dataset_name:
-            print(f"  ℹ️ Local path '{s_cfg.input_path}' not found; falling back to remote stream '{s_cfg.fallback_dataset_name}'...")
             ingestor = HuggingFaceStreamIngestor(
                 dataset_name=s_cfg.fallback_dataset_name,
                 subset=s_cfg.subset,
@@ -194,34 +174,27 @@ def main():
             print(f"  Skipping '{s_name}' (no valid local path or dataset name configured)")
             continue
 
-        # 2. Run 8-Stage Pipeline Orchestrator
-        domain_output_dir = os.path.join(output_base_dir, s_name)
-        source_target_tokens = None
-        if hasattr(config, "corpus") and hasattr(config.corpus, "target_tokens") and config.corpus.target_tokens:
-            source_target_tokens = int(config.corpus.target_tokens * s_cfg.mixture_weight)
+        prepared_sources[s_name] = (s_cfg.domain, doc_stream)
 
-        orchestrator = DataPipelineOrchestrator(
-            tokenizer=tokenizer,
-            output_dir=domain_output_dir,
-            domain=s_cfg.domain,
-            tokens_per_shard=tokens_per_shard,
-            dtype=config.tokenizer.dtype,
-            enable_dedup=config.deduplication.exact_hash,
-            enable_decontam=config.decontamination.check_contamination,
-            max_shards=max_shards,
-            split=config.split,
-            target_tokens=source_target_tokens,
-        )
+    # Execute Multi-Process Parallel Sharding Engine
+    engine = ParallelShardingEngine(
+        tokenizer_path=tokenizer_path,
+        output_base_dir=output_base_dir,
+        tokens_per_shard=tokens_per_shard,
+        dtype=config.tokenizer.dtype,
+        split_config={"train": config.split.train, "val": config.split.val, "test": config.split.test},
+        enable_dedup=config.deduplication.exact_hash,
+        enable_decontam=config.decontamination.check_contamination,
+        num_workers=num_workers,
+        queue_size=500,
+        batch_size=512,
+    )
 
-        report = orchestrator.process_document_stream(doc_stream)
-        domain_reports[s_name] = report
-
-        print(f"  • Documents Ingested : {report['documents_seen']:,}")
-        print(f"  • Documents Kept     : {report['documents_kept']:,}")
-        print(f"  • Duplicates Removed : {report['dedup_stats']['exact_duplicates_removed'] + report['dedup_stats']['near_duplicates_removed']:,}")
-        print(f"  • Tokens Sharded     : {report['total_tokens']:,}")
-        print(f"  • Shards Generated   : {report['total_shards']}")
-        print()
+    result = engine.run_pipeline(
+        sources=prepared_sources,
+        domain_targets=domain_targets,
+        max_shards=max_shards,
+    )
 
     # 3. Generate Corpus Manifest
     manifest_path = os.path.join(output_base_dir, "corpus_manifest.json")
@@ -230,6 +203,22 @@ def main():
         "vocab_size": config.tokenizer.vocab_size,
         "dtype": config.tokenizer.dtype,
     }
+    
+    # Map domain reports
+    domain_reports = {}
+    for dom in result["domain_tokens"]:
+        dom_shards = [s for s in result["shards"] if s.get("domain") == dom]
+        domain_reports[dom] = {
+            "domain": dom,
+            "total_tokens": result["domain_tokens"][dom],
+            "total_shards": len(dom_shards),
+            "documents_seen": result["total_docs_seen"],
+            "documents_kept": result["total_docs_kept"],
+            "documents_filtered": 0,
+            "dedup_stats": {"exact_duplicates_removed": 0, "near_duplicates_removed": 0},
+            "shards": dom_shards,
+        }
+
     manifest = CorpusManifestGenerator.generate_manifest(
         output_path=manifest_path,
         tokenizer_info=tokenizer_info,
