@@ -1,4 +1,6 @@
 {
+  "default_repo_id": "enigmare/v3-crawler",
+  "private": false,
   "stages": {
     "final": {
       "enabled": false,
@@ -31,7 +33,7 @@
       "paths": ["output/transformed"]
     },
     "deploy": {
-      "enabled": true,
+      "enabled": false,
       "description": "Exported Hugging Face, GGUF, and Ollama deployment artifacts",
       "paths": ["output/deploy"]
     },
@@ -46,42 +48,47 @@
       "paths": ["output"]
     },
     "alignment_data": {
-      "enabled": true,
+      "enabled": false,
       "description": "Standardized Stage 2 SFT and Stage 3 DPO dataset files",
       "paths": ["output/sft", "output/dpo"]
     },
     "checkpoints": {
-      "enabled": true,
+      "enabled": false,
       "description": "PyTorch training checkpoints and optimizer states",
-      "paths": ["checkpoints"]
+      "paths": ["checkpoints", "models/v3/checkpoints"]
     },
     "models": {
       "enabled": true,
       "description": "Trained model weights and tokenizer files",
-      "paths": ["models"]
+      "paths": ["models/v3/tokenizer", "models"]
+    },
+    "tokenizer_sample": {
+      "enabled": true,
+      "description": "Production tokenizer multi-domain training sample and manifest",
+      "paths": ["output/tokenizer"]
     },
     "binary_data": {
       "enabled": false,
       "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin)",
-      "paths": ["data"]
+      "paths": ["data", "data/shards"]
     },
     "evaluations": {
-      "enabled": true,
+      "enabled": false,
       "description": "Automated evaluation benchmarks and logs",
       "paths": ["evaluations", "reports"]
     },
     "training_history": {
-      "enabled": true,
+      "enabled": false,
       "description": "Training logs, run metadata, and historical metrics",
       "paths": ["training"]
     },
     "runs": {
-      "enabled": true,
+      "enabled": false,
       "description": "Training runs, TensorBoard logs, and run session outputs",
       "paths": ["runs"]
     },
     "rl_data": {
-      "enabled": true,
+      "enabled": false,
       "description": "Verifiable RL datasets, problem banks, and test benches",
       "paths": ["data/rl"]
     }

@@ -31,9 +31,10 @@ BACKUP_CONFIG_PATH = os.path.join(os.path.dirname(__file__), "backup_config.json
 # Secret pattern regex list for secret filtering
 SECRET_PATTERNS = [
     re.compile(r"^\.env(\..*)?$", re.IGNORECASE),
-    re.compile(r".*key.*", re.IGNORECASE),
-    re.compile(r".*token.*", re.IGNORECASE),
-    re.compile(r".*secret.*", re.IGNORECASE),
+    re.compile(r".*_key(\..*)?$", re.IGNORECASE),
+    re.compile(r".*api[_-]?token.*", re.IGNORECASE),
+    re.compile(r".*auth[_-]?token.*", re.IGNORECASE),
+    re.compile(r".*secret[_-]?key.*", re.IGNORECASE),
     re.compile(r".*\.pem$", re.IGNORECASE),
     re.compile(r".*rsa.*", re.IGNORECASE),
     re.compile(r".*credential.*", re.IGNORECASE),
@@ -44,8 +45,11 @@ SECRET_PATTERNS = [
 def is_secret_file(filepath: str) -> bool:
     """
     Check if a filename or path matches forbidden secret patterns.
+    Never filters ML tokenizer files (e.g. tokenizer.json, tokenizer_config.json).
     """
-    filename = os.path.basename(filepath)
+    filename = os.path.basename(filepath).lower()
+    if filename.startswith("tokenizer.") or filename.startswith("tokenizer_"):
+        return False
     for pattern in SECRET_PATTERNS:
         if pattern.match(filename):
             return True
@@ -368,14 +372,12 @@ def main(args_list: Optional[List[str]] = None) -> int:
         return 0
 
     if not args.repo:
-        repo_env = os.getenv("HF_BACKUP_REPO")
-        if repo_env:
-            args.repo = repo_env
-        else:
-            print("\n❌ Error: --repo arguments or HF_BACKUP_REPO environment variable is required to upload.")
+        args.repo = os.getenv("HF_BACKUP_REPO") or config.get("default_repo_id")
+        if not args.repo:
+            print("\n❌ Error: --repo argument, default_repo_id in backup_config.json, or HF_BACKUP_REPO is required to upload.")
             return 1
 
-    is_private = True if args.private else False
+    is_private = config.get("private", True) if not args.public and not args.private else (True if args.private else False)
     if args.public:
         is_private = False
 

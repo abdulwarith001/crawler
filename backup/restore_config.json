@@ -1,14 +1,20 @@
 {
+  "default_repo_id": "enigmare/v3-crawler",
   "stages": {
     "models": {
-      "enabled": false,
+      "enabled": true,
       "description": "Trained tokenizer artifacts and vocabulary files",
-      "paths": ["models", "models/*", "models/**"]
+      "paths": ["models/v3/tokenizer", "models", "models/*", "models/**"]
+    },
+    "tokenizer_sample": {
+      "enabled": false,
+      "description": "Production tokenizer multi-domain training sample and manifest",
+      "paths": ["output/tokenizer", "output/tokenizer/*"]
     },
     "binary_data": {
       "enabled": false,
       "description": "Pre-tokenized binary dataset streams (train.bin, validation.bin, test.bin, metadata.json)",
-      "paths": ["data", "data/*", "data/**"]
+      "paths": ["data", "data/*", "data/**", "data/shards/*"]
     },
     "config": {
       "enabled": false,
@@ -18,7 +24,7 @@
     "checkpoints": {
       "enabled": false,
       "description": "PyTorch training checkpoints and optimizer states",
-      "paths": ["checkpoints", "checkpoints/*", "checkpoints/**"]
+      "paths": ["checkpoints", "checkpoints/*", "checkpoints/**", "models/v3/checkpoints/**"]
     },
     "transformed": {
       "enabled": false,
@@ -26,7 +32,7 @@
       "paths": ["output/transformed", "output/transformed/*", "output/transformed/**"]
     },
     "alignment_data": {
-      "enabled": true,
+      "enabled": false,
       "description": "Standardized Stage 2 SFT and Stage 3 DPO dataset files",
       "paths": ["output/sft", "output/sft/*", "output/sft/**", "output/dpo", "output/dpo/*", "output/dpo/**"]
     },
@@ -44,6 +50,11 @@
       "enabled": false,
       "description": "Training logs, TensorBoard events, and historical metrics",
       "paths": ["training", "training/*", "training/**"]
+    },
+    "rl_data": {
+      "enabled": false,
+      "description": "Verifiable RL datasets, problem banks, and test benches",
+      "paths": ["data/rl", "data/rl/*"]
     }
   }
 }

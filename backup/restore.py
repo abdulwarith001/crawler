@@ -288,9 +288,9 @@ def main(args_list: Optional[List[str]] = None) -> int:
             print(f"❌ Checksum errors: {errs}")
             return 1
 
-    repo = args.repo or os.getenv("HF_BACKUP_REPO")
+    repo = args.repo or os.getenv("HF_BACKUP_REPO") or config.get("default_repo_id")
     if not repo:
-        print("❌ Error: --repo arguments or HF_BACKUP_REPO environment variable is required.")
+        print("❌ Error: --repo arguments, default_repo_id in restore_config.json, or HF_BACKUP_REPO environment variable is required.")
         return 1
 
     success = download_and_restore(
