@@ -26,10 +26,10 @@ dataset_dir: data/shards
 manifest_path: data/shards/corpus_manifest.json
 
 # Batch Invariant Configuration
-# - batch_size: per-GPU micro-batch size (e.g. 4 on 80GB H100)
+# - batch_size: per-GPU micro-batch size (2 on 32GB RTX 5090)
 # - global_batch_size: fixed total sequences per optimizer update (512 sequences * 4096 = 2.1M tokens/step)
-# - gradient_accumulation_steps = global_batch_size // (batch_size * world_size) = 512 // (4 * 2) = 64
-batch_size: 4
+# - gradient_accumulation_steps = global_batch_size // (batch_size * world_size) = 512 // (2 * 3) = 85
+batch_size: 2
 global_batch_size: 512
 
 # Optimization & Warmup-Stable-Decay (WSD) Schedule
