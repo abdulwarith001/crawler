@@ -89,7 +89,11 @@ class DocumentNormalizer:
         if self.strip_control_chars:
             text = "".join(ch for ch in text if ch in ("\n", "\t") or (ord(ch) >= 32 and ord(ch) != 127))
 
-        # 7. Collapse excessive consecutive blank lines (max 2 consecutive newlines)
+        # 7. Strip Wikipedia wiki-markup boilerplate (e.g. [edit], [àtúnṣe | edit source], [12])
+        text = re.sub(r"\[(?:àtúnṣe\s*\|\s*)?edit(?:\s*source)?\]", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\[\d+\]", "", text)
+
+        # 8. Collapse excessive consecutive blank lines (max 2 consecutive newlines)
         text = re.sub(r"\n{3,}", "\n\n", text)
 
         return text.strip()

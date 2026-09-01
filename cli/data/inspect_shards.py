@@ -20,7 +20,7 @@ if REPO_ROOT not in sys.path:
 from llm.tokenizer import Tokenizer
 
 
-def inspect_manifest(manifest_path: str):
+def inspect_manifest(manifest_path: str, tokenizer_path: str = "models/v3/tokenizer", num_samples: int = 150):
     if not os.path.exists(manifest_path):
         print(f"❌ Manifest not found at '{manifest_path}'")
         return
@@ -28,9 +28,9 @@ def inspect_manifest(manifest_path: str):
     with open(manifest_path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    print("=" * 75)
+    print("=" * 80)
     print("                📊 CORPUS MANIFEST REPORT")
-    print("=" * 75)
+    print("=" * 80)
     print(f"  Corpus Version    : {data.get('corpus_version')}")
     print(f"  Created At        : {data.get('created_at')}")
     print(f"  Tokenizer         : {data.get('tokenizer', {}).get('path')} (Vocab: {data.get('tokenizer', {}).get('vocab_size')})")
@@ -41,61 +41,95 @@ def inspect_manifest(manifest_path: str):
     print(f"  Exact Dups Removed: {data.get('summary', {}).get('exact_duplicates_removed', 0):,}")
     print(f"  Near Dups Removed : {data.get('summary', {}).get('near_duplicates_removed', 0):,}")
     print(f"  Contaminated Docs : {data.get('summary', {}).get('contaminated_documents_removed', 0):,}")
-    print("=" * 75)
+    print("=" * 80)
     print("  DOMAIN BREAKDOWN:")
     for d_name, d_info in data.get("domains", {}).items():
         print(f"  • {d_name.upper():<16}: {d_info.get('total_tokens', 0):>12,} tokens ({d_info.get('percentage', 0):>5.1f}%) | {d_info.get('num_shards', 0):>4} shards")
-    print("=" * 75)
+    print("=" * 80)
+
+    # Load Tokenizer to decode live sample text from shards
+    tok = None
+    if os.path.exists(os.path.join(tokenizer_path, "tokenizer.json")):
+        try:
+            from tokenizers import Tokenizer as HFTokenizer
+            tok = HFTokenizer.from_file(os.path.join(tokenizer_path, "tokenizer.json"))
+        except Exception:
+            pass
+
+    if tok:
+        print("\n" + "=" * 80)
+        print("  🔍 LIVE DECODED TEXT PREVIEW ACROSS ACTIVE DOMAIN SHARDS")
+        print("=" * 80)
+        manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
+        
+        for d_name in data.get("domains", {}).keys():
+            # Check train shard first
+            shard_candidate = os.path.join(manifest_dir, d_name, "train", "shard_00000.bin")
+            if not os.path.exists(shard_candidate):
+                shard_candidate = os.path.join(manifest_dir, d_name, "shard_00000.bin")
+            
+            if os.path.exists(shard_candidate):
+                arr = np.fromfile(shard_candidate, dtype=np.uint32, count=num_samples)
+                decoded_text = tok.decode(arr.tolist()).strip()
+                # Clean up display text
+                clean_text = decoded_text.replace("Ġ", " ").replace("Ċ", "\n")
+                print(f"\n🏷️  DOMAIN: [{d_name.upper()}] (From {os.path.relpath(shard_candidate, manifest_dir)})")
+                print("-" * 80)
+                preview = clean_text[:400] + ("..." if len(clean_text) > 400 else "")
+                print(preview)
+                print("-" * 80)
+        print("=" * 80)
 
 
-def inspect_shard_file(shard_path: str, num_tokens: int = 100, tokenizer_path: str = "models/v2/tokenizer"):
+def inspect_shard_file(shard_path: str, num_tokens: int = 150, tokenizer_path: str = "models/v3/tokenizer"):
     if not os.path.exists(shard_path):
         print(f"❌ Shard file not found at '{shard_path}'")
         return
 
-    # Check file size & load uint16 memmap
+    # Check file size & load uint32 memmap
     file_size = os.path.getsize(shard_path)
-    total_tokens = file_size // 2
-    tokens = np.fromfile(shard_path, dtype=np.uint16, count=num_tokens)
+    total_tokens = file_size // 4  # uint32 = 4 bytes
+    tokens = np.fromfile(shard_path, dtype=np.uint32, count=num_tokens)
 
-    print("=" * 75)
+    print("=" * 80)
     print(f"  📦 SHARD FILE: {os.path.basename(shard_path)}")
-    print("=" * 75)
+    print("=" * 80)
     print(f"  Path              : {shard_path}")
     print(f"  Size              : {file_size:,} bytes ({file_size / (1024*1024):.2f} MB)")
     print(f"  Total Tokens      : {total_tokens:,}")
-    print(f"  Sample Tokens     : {tokens[:20].tolist()} ...")
-    print("=" * 75)
+    print(f"  Sample Tokens     : {tokens[:15].tolist()} ...")
+    print("=" * 80)
 
     # Attempt decode
     try:
-        tokenizer = Tokenizer.from_directory(tokenizer_path)
-        decoded = tokenizer.decode(tokens.tolist())
+        from tokenizers import Tokenizer as HFTokenizer
+        tok_file = os.path.join(tokenizer_path, "tokenizer.json") if os.path.isdir(tokenizer_path) else tokenizer_path
+        tok = HFTokenizer.from_file(tok_file)
+        decoded = tok.decode(tokens.tolist()).strip().replace("Ġ", " ").replace("Ċ", "\n")
         print("  📝 DECODED TEXT PREVIEW:")
-        print("-" * 75)
-        print(decoded[:500])
-        print("-" * 75)
-    except Exception:
-        pass
+        print("-" * 80)
+        print(decoded)
+        print("-" * 80)
+    except Exception as e:
+        print(f"  ⚠️ Tokenizer decode failed: {e}")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Corpus Manifest and Shard Inspector")
     parser.add_argument("--manifest", type=str, default=None, help="Path to corpus_manifest.json")
     parser.add_argument("--shard-file", type=str, default=None, help="Path to a single .bin shard file")
-    parser.add_argument("--num-tokens", type=int, default=100, help="Number of sample tokens to inspect")
-    parser.add_argument("--tokenizer", type=str, default="models/v2/tokenizer", help="Tokenizer path")
+    parser.add_argument("--num-tokens", type=int, default=150, help="Number of sample tokens to inspect")
+    parser.add_argument("--tokenizer", type=str, default="models/v3/tokenizer", help="Tokenizer path")
 
     args = parser.parse_args()
 
     if args.manifest:
-        inspect_manifest(args.manifest)
+        inspect_manifest(args.manifest, tokenizer_path=args.tokenizer, num_samples=args.num_tokens)
     elif args.shard_file:
         inspect_shard_file(args.shard_file, num_tokens=args.num_tokens, tokenizer_path=args.tokenizer)
     else:
-        # Default look for corpus_manifest.json
         if os.path.exists("data/shards/corpus_manifest.json"):
-            inspect_manifest("data/shards/corpus_manifest.json")
+            inspect_manifest("data/shards/corpus_manifest.json", tokenizer_path=args.tokenizer, num_samples=args.num_tokens)
         else:
             parser.print_help()
 
