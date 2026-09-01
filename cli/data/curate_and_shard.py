@@ -205,6 +205,10 @@ def main():
 
         # 2. Run 8-Stage Pipeline Orchestrator
         domain_output_dir = os.path.join(output_base_dir, s_name)
+        source_target_tokens = None
+        if hasattr(config, "corpus") and hasattr(config.corpus, "target_tokens") and config.corpus.target_tokens:
+            source_target_tokens = int(config.corpus.target_tokens * s_cfg.mixture_weight)
+
         orchestrator = DataPipelineOrchestrator(
             tokenizer=tokenizer,
             output_dir=domain_output_dir,
@@ -215,6 +219,7 @@ def main():
             enable_decontam=config.decontamination.check_contamination,
             max_shards=max_shards,
             split=config.split,
+            target_tokens=source_target_tokens,
         )
 
         report = orchestrator.process_document_stream(doc_stream)

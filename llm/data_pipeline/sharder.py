@@ -88,21 +88,23 @@ class DataPipelineOrchestrator:
         self,
         tokenizer: Any,
         output_dir: str,
-        domain: str = "text",
-        tokens_per_shard: int = 50000000,
-        dtype: str = "uint16",
+        domain: str = "general",
+        tokens_per_shard: int = 50_000_000,
+        dtype: str = "uint32",
         enable_dedup: bool = True,
         enable_decontam: bool = True,
         max_shards: Optional[int] = None,
         split: Optional[Any] = None,
+        target_tokens: Optional[int] = None,
     ) -> None:
         self.tokenizer = tokenizer
         self.output_dir = output_dir
         self.domain = domain
         self.tokens_per_shard = tokens_per_shard
-        self.dtype = np.uint16 if dtype == "uint16" else np.uint32
+        self.dtype = np.uint32 if dtype == "uint32" else np.uint16
         self.max_shards = max_shards
         self.split = split
+        self.target_tokens = target_tokens
 
         # Pipeline stages
         self.normalizer = DocumentNormalizer()
@@ -144,7 +146,12 @@ class DataPipelineOrchestrator:
         last_print_t = start_t
         last_print_tokens = 0
 
-        target_total_tokens = self.tokens_per_shard * (self.max_shards or 1)
+        if self.target_tokens:
+            target_total_tokens = self.target_tokens
+        elif self.max_shards:
+            target_total_tokens = self.tokens_per_shard * self.max_shards
+        else:
+            target_total_tokens = self.tokens_per_shard
 
         # Precompute split thresholds (e.g. 98% train, 1% val, 1% test)
         train_ratio = getattr(self.split, "train", 0.98) if self.split else 0.98
