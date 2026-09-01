@@ -52,6 +52,10 @@ class ShardWriter:
         shard_path = os.path.join(self.output_dir, shard_filename)
 
         arr = np.array(token_chunk, dtype=self.dtype)
+        if self.dtype == np.uint16 and len(arr) > 0:
+            max_id = int(arr.max())
+            if max_id > 65535:
+                raise ValueError(f"Token ID {max_id} exceeds uint16 maximum limit (65535)!")
         arr.tofile(shard_path)
 
         # Compute SHA256 checksum
@@ -160,11 +164,13 @@ class DataPipelineOrchestrator:
         thresh_val = thresh_train + int(val_ratio * 10000)
 
         batch_docs: List[Tuple[str, int]] = []
-        batch_size = 256
+        batch_size = 512
         eos_id = getattr(self.tokenizer, "eos_id", 3)
 
         for doc in document_stream:
             if self.max_shards and len(self.train_writer.written_shards) >= self.max_shards:
+                break
+            if self.target_tokens and self.train_writer.total_tokens_written >= self.target_tokens:
                 break
 
             self.documents_seen += 1

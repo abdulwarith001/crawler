@@ -18,7 +18,7 @@ from .filters import (
     MathQualityFilter,
     TextQualityFilter,
 )
-from .ingestor import HuggingFaceStreamIngestor, LocalCorpusIngestor
+from .ingestor import ConcurrentPrefetchStream, HuggingFaceStreamIngestor, LocalCorpusIngestor
 from .manifest import CorpusManifestGenerator
 from .normalizer import DocumentNormalizer
 from .sharder import DataPipelineOrchestrator, ShardWriter

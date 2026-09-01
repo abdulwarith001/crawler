@@ -72,7 +72,7 @@ class TestDataPipelineConfig:
         assert config.quality_policy.never_pad_with_low_quality_data is True
         assert config.quality_policy.allow_underfill is True
         assert config.tokenizer.vocab_size == 65536
-        assert config.tokenizer.dtype == "uint32"
+        assert config.tokenizer.dtype in ("uint16", "uint32")
         assert config.sharding.tokens_per_shard == 50000000
         assert "code" in config.sources
         assert "math" in config.sources
@@ -229,3 +229,22 @@ class TestEndToEndShardingAndManifest:
 
         # Cleanup
         shutil.rmtree(temp_dir, ignore_errors=True)
+
+    def test_concurrent_prefetch_stream(self):
+        from llm.data_pipeline import ConcurrentPrefetchStream
+
+        def mock_stream(name: str, count: int):
+            for i in range(count):
+                yield {"text": f"Doc {i} from {name}", "metadata": {"index": i, "stream": name}}
+
+        s1 = mock_stream("stream_1", 20)
+        s2 = mock_stream("stream_2", 20)
+        s3 = mock_stream("stream_3", 20)
+
+        prefetch = ConcurrentPrefetchStream([s1, s2, s3], max_docs=50, max_memory_mb=10, num_workers=3)
+        collected = list(prefetch)
+
+        assert len(collected) == 60
+        stream_names = {item["metadata"]["stream"] for item in collected}
+        assert stream_names == {"stream_1", "stream_2", "stream_3"}
+

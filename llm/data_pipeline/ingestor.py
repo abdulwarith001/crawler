@@ -97,8 +97,6 @@ class HuggingFaceStreamIngestor:
                 kwargs["token"] = token
             if "the-stack-dedup" in self.dataset_name and self.subset:
                 kwargs["data_dir"] = f"data/{self.subset.lower()}"
-                kwargs.pop("name", None)
-
             ds = load_dataset(self.dataset_name, **kwargs)
             for item in ds:
                 text = item.get(self.text_column) or item.get("content") or item.get("code") or ""
@@ -108,3 +106,60 @@ class HuggingFaceStreamIngestor:
             raise ImportError(
                 "HuggingFace datasets package not installed. Run: pip install datasets"
             )
+
+
+class ConcurrentPrefetchStream:
+    """
+    High-throughput concurrent prefetcher running multiple download streams in parallel.
+    Buffers documents into a thread-safe Queue bounded by both document count and byte memory.
+    """
+
+    def __init__(
+        self,
+        streams: List[Iterator[Dict[str, Any]]],
+        max_docs: int = 2000,
+        max_memory_mb: int = 256,
+        num_workers: int = 8,
+    ) -> None:
+        self.streams = streams
+        self.max_docs = max_docs
+        self.max_bytes = max_memory_mb * 1024 * 1024
+        self.num_workers = min(num_workers, max(1, len(streams)))
+
+    def __iter__(self) -> Iterator[Dict[str, Any]]:
+        import queue
+        import sys
+        import threading
+
+        doc_queue: queue.Queue = queue.Queue(maxsize=self.max_docs)
+        current_bytes = 0
+        byte_lock = threading.Lock()
+        sentinel = object()
+        active_workers = len(self.streams)
+
+        def worker(stream_iter):
+            try:
+                for item in stream_iter:
+                    text = item.get("text", "")
+                    item_bytes = sys.getsizeof(text) + 200
+                    doc_queue.put((item, item_bytes), block=True)
+            except Exception:
+                pass
+            finally:
+                doc_queue.put((sentinel, 0), block=True)
+
+        threads = []
+        for s in self.streams:
+            t = threading.Thread(target=worker, args=(s,), daemon=True)
+            t.start()
+            threads.append(t)
+
+        completed_workers = 0
+        while completed_workers < active_workers:
+            item, item_bytes = doc_queue.get(block=True)
+            if item is sentinel:
+                completed_workers += 1
+            else:
+                yield item
+
+

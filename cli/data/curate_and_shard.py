@@ -37,6 +37,7 @@ def _load_env():
 _load_env()
 
 from llm.data_pipeline import (
+    ConcurrentPrefetchStream,
     CorpusManifestGenerator,
     DataPipelineConfig,
     DataPipelineOrchestrator,
@@ -132,7 +133,7 @@ def main():
 
         # 1. Ingest Stream
         if s_cfg.sub_sources:
-            print(f"  ℹ️ Streaming composite multi-source pool ({len(s_cfg.sub_sources)} sub-sources)...")
+            print(f"  ℹ️ Streaming composite multi-source pool ({len(s_cfg.sub_sources)} sub-sources) with concurrent prefetch...")
             streams = []
             for sub in s_cfg.sub_sources:
                 if sub.type == "local" and sub.input_path and (os.path.exists(sub.input_path) or glob.glob(sub.input_path)):
@@ -147,12 +148,7 @@ def main():
                     )
                     streams.append(sub_ingestor.stream_documents())
 
-            def composite_stream():
-                for st in streams:
-                    for doc in st:
-                        yield doc
-
-            doc_stream = composite_stream()
+            doc_stream = ConcurrentPrefetchStream(streams=streams, max_docs=2000, max_memory_mb=256)
         elif s_cfg.type == "local" and s_cfg.input_path and (os.path.exists(s_cfg.input_path) or glob.glob(s_cfg.input_path)):
             ingestor = LocalCorpusIngestor(s_cfg.input_path)
             doc_stream = ingestor.stream_documents()
@@ -187,12 +183,7 @@ def main():
                     )
                     streams.append(ingestor.stream_documents())
 
-                def multi_lang_stream():
-                    for st in streams:
-                        for doc in st:
-                            yield doc
-
-                doc_stream = multi_lang_stream()
+                doc_stream = ConcurrentPrefetchStream(streams=streams, max_docs=2000, max_memory_mb=256)
             else:
                 ingestor = HuggingFaceStreamIngestor(
                     dataset_name=s_cfg.dataset_name,

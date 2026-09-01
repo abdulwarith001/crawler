@@ -19,7 +19,7 @@ split:
 tokenizer:
   path: "models/v3/tokenizer"
   vocab_size: 65536
-  dtype: "uint32"                    # Safe 32-bit integer token IDs (no uint16 65536 overflow)
+  dtype: "uint16"                    # Compact 16-bit integer tokens (Cuts 1T storage in half from 4TB to 2TB)
   special_tokens:
     - "<pad>"
     - "<unk>"
@@ -32,9 +32,14 @@ tokenizer:
   split_digits: true
   code_indentation_runs: true
 
+prefetch:
+  max_memory_mb: 256                 # Bounded RAM buffer for prefetch queue
+  max_docs: 2000                     # Max queued documents before backpressure
+  num_workers: 8                     # Background parallel download threads
+
 sharding:
-  tokens_per_shard: 50000000  # 50M tokens per shard (~200MB per binary chunk at uint32, 20,000 shards for 1T)
-  max_shards: null            # Optional maximum number of binary shards to generate per source (e.g. 2 for test runs, null for full 1T)
+  tokens_per_shard: 50000000         # 50M tokens per shard (~100MB per binary chunk at uint16, 20,000 shards for 1T)
+  max_shards: null                   # Optional maximum number of binary shards to generate per source
   output_base_dir: "data/shards"
   num_workers: 8
 
