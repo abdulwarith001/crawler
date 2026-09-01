@@ -209,12 +209,19 @@ class GPTTrainer:
             self.current_epoch = meta["epoch"]
             self.best_eval_loss = meta["best_loss"]
 
-            # Fast-forward sampler cursor if step-level resume data exists
+            # Fast-forward sampler cursor or restore streaming dataset pointer
             samples_consumed = meta.get("samples_consumed", 0)
             if samples_consumed > 0 and hasattr(self.train_dataloader, "sampler"):
                 local_cursor = samples_consumed // get_world_size()
                 if hasattr(self.train_dataloader.sampler, "set_cursor"):
                     self.train_dataloader.sampler.set_cursor(local_cursor)
+
+            if "dataset_state" in meta and meta["dataset_state"]:
+                ds = getattr(self.train_dataloader, "dataset", None)
+                if ds is not None and hasattr(ds, "load_state_dict"):
+                    ds.load_state_dict(meta["dataset_state"])
+                    if is_rank_0():
+                        print(f"[Dataset] Resumed streaming dataset pointer at Shard {meta['dataset_state'].get('shard_idx', 0)}, Token Offset {meta['dataset_state'].get('token_offset', 0):,}.")
 
             additional_epochs = self.config.epochs if self.config.epochs <= self.current_epoch else (self.config.epochs - self.current_epoch)
             additional_epochs = max(1, additional_epochs)
@@ -425,6 +432,7 @@ class GPTTrainer:
                         if is_best:
                             self.best_eval_loss = eval_loss
                             tag = self._get_preset_tag()
+                            ds_state = self.train_dataloader.dataset.state_dict() if hasattr(getattr(self.train_dataloader, "dataset", None), "state_dict") else None
                             self.checkpoint_manager.save_checkpoint(
                                 file_name=f"best_checkpoint_{tag}.pt",
                                 model=self.model,
@@ -446,6 +454,7 @@ class GPTTrainer:
                                 tokens_per_step=global_batch * seq_len,
                                 context_length=seq_len,
                                 device=self.device,
+                                dataset_state=ds_state,
                             )
                         if should_stop:
                             if is_rank_0():
@@ -455,6 +464,7 @@ class GPTTrainer:
                     # 3. Save Periodic Checkpoint
                     if self.global_step % self.config.checkpoint_interval == 0:
                         tag = self._get_preset_tag()
+                        ds_state = self.train_dataloader.dataset.state_dict() if hasattr(getattr(self.train_dataloader, "dataset", None), "state_dict") else None
                         barrier()
                         self.checkpoint_manager.save_checkpoint(
                             file_name=f"checkpoint_{tag}_step_{self.global_step}.pt",
@@ -478,6 +488,7 @@ class GPTTrainer:
                             tokens_per_step=global_batch * seq_len,
                             context_length=seq_len,
                             device=self.device,
+                            dataset_state=ds_state,
                         )
                         barrier()
 
@@ -506,6 +517,7 @@ class GPTTrainer:
                         self.state = "SAVING_CHECKPOINT"
                         tag = self._get_preset_tag()
                         ckpt_name = f"checkpoint_{tag}_emergency_step_{self.global_step}.pt"
+                        ds_state = self.train_dataloader.dataset.state_dict() if hasattr(getattr(self.train_dataloader, "dataset", None), "state_dict") else None
                         if is_rank_0():
                             print(f"\n[Trainer] Reached safe optimizer step {self.global_step}. Saving emergency checkpoint...")
                         barrier()
@@ -530,6 +542,7 @@ class GPTTrainer:
                             tokens_per_step=global_batch * seq_len,
                             context_length=seq_len,
                             device=self.device,
+                            dataset_state=ds_state,
                         )
                         barrier()
                         self.state = "SYNCHRONIZING"

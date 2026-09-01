@@ -70,6 +70,7 @@ class CheckpointManager:
         dataset_sha256: Optional[str] = None,
         tokenizer_sha256: Optional[str] = None,
         device: Optional[torch.device] = None,
+        dataset_state: Optional[Dict[str, Any]] = None,
     ) -> Optional[str]:
         """
         Save complete training checkpoint to disk atomically.
@@ -111,6 +112,7 @@ class CheckpointManager:
             "context_length": context_length,
             "dataset_sha256": dataset_sha256,
             "tokenizer_sha256": tokenizer_sha256,
+            "dataset_state": dataset_state,
         }
 
         # 1. Atomic Save: Save to temporary file then replace target file
@@ -222,4 +224,5 @@ class CheckpointManager:
             "context_length": checkpoint.get("context_length"),
             "dataset_sha256": checkpoint.get("dataset_sha256"),
             "tokenizer_sha256": checkpoint.get("tokenizer_sha256"),
+            "dataset_state": checkpoint.get("dataset_state"),
         }

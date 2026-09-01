@@ -121,9 +121,9 @@ class GPTCrossEntropyLoss(nn.Module):
 
         # 4. Optional Z-Loss logit drift regularization: z_loss = weight * mean(log(sum(exp(z)))^2)
         if self.config.z_loss_weight > 0.0 and unmasked_mask.any():
-            active_logits = flat_logits[unmasked_mask]
-            log_z = torch.logsumexp(active_logits, dim=-1)
-            z_loss = self.config.z_loss_weight * torch.mean(log_z ** 2)
+            log_z = torch.logsumexp(flat_logits, dim=-1)
+            active_log_z = log_z[unmasked_mask]
+            z_loss = self.config.z_loss_weight * torch.mean(active_log_z ** 2)
             return ce_loss + z_loss
 
         return ce_loss

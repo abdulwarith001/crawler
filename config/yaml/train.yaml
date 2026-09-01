@@ -26,10 +26,10 @@ dataset_dir: data/shards
 manifest_path: data/shards/corpus_manifest.json
 
 # Batch Invariant Configuration
-# - batch_size: per-GPU micro-batch size (e.g. 2 or 4)
+# - batch_size: per-GPU micro-batch size (e.g. 1, 2, or 4)
 # - global_batch_size: fixed total sequences per optimizer update (512 sequences * 4096 = 2.1M tokens/step)
 # - gradient_accumulation_steps = global_batch_size // (batch_size * world_size)
-batch_size: 2
+batch_size: 1
 global_batch_size: 512
 
 # Optimization & Warmup-Stable-Decay (WSD) Schedule
@@ -54,6 +54,6 @@ activation_checkpointing: true  # Saves ~70% peak activation memory
 
 # Checkpointing & Intervals
 max_checkpoints: 3
-log_interval: 10           # Print metrics every N optimizer steps
+log_interval: 1            # Print metrics every N optimizer steps
 eval_interval: 500         # Evaluate every N steps
 checkpoint_interval: 1000  # Save periodic checkpoint every N steps
