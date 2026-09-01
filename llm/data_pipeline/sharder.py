@@ -48,13 +48,15 @@ class ShardWriter:
         self.hasher = hashlib.sha256()
 
     def _open_new_shard(self) -> None:
-        """Open a new binary shard file on disk."""
+        """Open a new temporary binary shard file on disk."""
         if self.worker_id is not None:
             shard_filename = f"shard_w{self.worker_id:02d}_{self.shard_index:05d}.bin"
         else:
             shard_filename = f"shard_{self.shard_index:05d}.bin"
-        self.current_file_path = os.path.join(self.output_dir, shard_filename)
-        self.current_file = open(self.current_file_path, "wb")
+        self.final_file_path = os.path.join(self.output_dir, shard_filename)
+        self.tmp_file_path = self.final_file_path + ".tmp"
+        self.current_file_path = self.final_file_path
+        self.current_file = open(self.tmp_file_path, "wb")
         self.current_shard_tokens = 0
         self.hasher = hashlib.sha256()
 
@@ -86,19 +88,23 @@ class ShardWriter:
                 self._close_current_shard()
 
     def _close_current_shard(self) -> None:
-        """Close and finalize active disk shard."""
+        """Close active disk shard and atomically rename from .tmp to .bin."""
         if self.current_file is not None:
             self.current_file.flush()
             self.current_file.close()
             self.current_file = None
 
-            file_size = os.path.getsize(self.current_file_path)
+            # Atomically rename .tmp -> .bin only when 100% complete
+            if os.path.exists(self.tmp_file_path):
+                os.replace(self.tmp_file_path, self.final_file_path)
+
+            file_size = os.path.getsize(self.final_file_path) if os.path.exists(self.final_file_path) else 0
             sha256 = self.hasher.hexdigest()
-            shard_filename = os.path.basename(self.current_file_path)
+            shard_filename = os.path.basename(self.final_file_path)
 
             self.written_shards.append({
                 "shard_file": shard_filename,
-                "shard_path": self.current_file_path,
+                "shard_path": self.final_file_path,
                 "tokens": self.current_shard_tokens,
                 "size_bytes": file_size,
                 "sha256": sha256,

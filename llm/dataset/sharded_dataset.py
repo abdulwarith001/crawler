@@ -92,6 +92,7 @@ class ShardedGPTDataset(IterableDataset):
                 discovered = sorted(glob.glob(os.path.join(self.raw_shard_paths, "**", "*.bin"), recursive=True))
             else:
                 discovered = sorted(glob.glob(self.raw_shard_paths))
+            discovered = [f for f in discovered if not f.endswith(".tmp")]
             if discovered:
                 self.shard_files = discovered
         elif isinstance(self.raw_shard_paths, list):
@@ -99,11 +100,12 @@ class ShardedGPTDataset(IterableDataset):
             for p in self.raw_shard_paths:
                 if "*" in p:
                     expanded.extend(glob.glob(p))
-                elif os.path.exists(p):
+                elif os.path.exists(p) and not p.endswith(".tmp"):
                     expanded.append(p)
                 elif os.path.isdir(os.path.dirname(p)):
                     # Check parent dir for active shards
                     expanded.extend(glob.glob(os.path.join(os.path.dirname(p), "*.bin")))
+            expanded = [f for f in expanded if not f.endswith(".tmp")]
             if expanded:
                 self.shard_files = sorted(list(set(expanded)))
 
@@ -118,7 +120,7 @@ class ShardedGPTDataset(IterableDataset):
         self._rescan_shards()
         total_bytes = 0
         for s in self.shard_files:
-            if os.path.exists(s):
+            if os.path.exists(s) and not s.endswith(".tmp"):
                 try:
                     total_bytes += os.path.getsize(s)
                 except OSError:
@@ -130,7 +132,7 @@ class ShardedGPTDataset(IterableDataset):
     def _get_epoch_shards(self, epoch: int) -> List[str]:
         """Generate deterministically shuffled shard list for the specified epoch with live discovery."""
         self._rescan_shards()
-        shards = list(self.shard_files)
+        shards = [s for s in self.shard_files if not s.endswith(".tmp")]
         if self.shuffle_shards:
             rng = np.random.RandomState(self.seed + epoch)
             rng.shuffle(shards)
@@ -169,16 +171,32 @@ class ShardedGPTDataset(IterableDataset):
 
             while self.current_shard_idx < len(epoch_shards):
                 shard_path = epoch_shards[self.current_shard_idx]
-                file_size = os.path.getsize(shard_path)
-                total_tokens = file_size // self.bytes_per_token
+                if not os.path.exists(shard_path) or shard_path.endswith(".tmp"):
+                    self.current_shard_idx += 1
+                    continue
 
-                # Memory-map the active shard in read-only mode
-                mmap_array = np.memmap(
-                    shard_path,
-                    dtype=self.dtype,
-                    mode="r",
-                    shape=(total_tokens,),
-                )
+                try:
+                    file_size = os.path.getsize(shard_path)
+                except OSError:
+                    self.current_shard_idx += 1
+                    continue
+
+                total_tokens = file_size // self.bytes_per_token
+                if total_tokens < self.context_length + 1:
+                    self.current_shard_idx += 1
+                    continue
+
+                try:
+                    # Memory-map the active shard in read-only mode
+                    mmap_array = np.memmap(
+                        shard_path,
+                        dtype=self.dtype,
+                        mode="r",
+                        shape=(total_tokens,),
+                    )
+                except Exception:
+                    self.current_shard_idx += 1
+                    continue
 
                 # Iterate through tokens in the current shard
                 while self.token_offset + self.context_length + 1 <= total_tokens:
