@@ -33,9 +33,9 @@ tokenizer:
   code_indentation_runs: true
 
 prefetch:
-  max_memory_mb: 2048                # 2GB RAM buffer for prefetch queue (plenty of room with 250GB RAM)
-  max_docs: 10000                    # Max queued documents before backpressure
-  num_workers: 16                    # 16 background parallel download streams
+  max_memory_mb: 8192                # 8GB RAM buffer for prefetch queue
+  max_docs: 25000                    # Max queued documents before backpressure
+  num_workers: 32                    # 32 background parallel download streams
 
 sharding:
   tokens_per_shard: 50000000         # 50M tokens per shard (~100MB per binary chunk at uint16, 20,000 shards for 1T)

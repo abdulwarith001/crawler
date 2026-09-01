@@ -129,7 +129,11 @@ def main():
                     )
                     streams.append(sub_ingestor.stream_documents())
 
-            doc_stream = ConcurrentPrefetchStream(streams=streams, max_docs=2000, max_memory_mb=256)
+            doc_stream = ConcurrentPrefetchStream(
+                streams=streams,
+                max_docs=getattr(config.prefetch, "max_docs", 25000),
+                max_memory_mb=getattr(config.prefetch, "max_memory_mb", 8192),
+            )
         elif s_cfg.type == "local" and s_cfg.input_path and (os.path.exists(s_cfg.input_path) or glob.glob(s_cfg.input_path)):
             ingestor = LocalCorpusIngestor(s_cfg.input_path)
             doc_stream = ingestor.stream_documents()
@@ -163,7 +167,11 @@ def main():
                     )
                     streams.append(ingestor.stream_documents())
 
-                doc_stream = ConcurrentPrefetchStream(streams=streams, max_docs=2000, max_memory_mb=256)
+                doc_stream = ConcurrentPrefetchStream(
+                    streams=streams,
+                    max_docs=getattr(config.prefetch, "max_docs", 25000),
+                    max_memory_mb=getattr(config.prefetch, "max_memory_mb", 8192),
+                )
             else:
                 ingestor = HuggingFaceStreamIngestor(
                     dataset_name=s_cfg.dataset_name,
@@ -186,8 +194,8 @@ def main():
         enable_dedup=config.deduplication.exact_hash,
         enable_decontam=config.decontamination.check_contamination,
         num_workers=num_workers,
-        queue_size=500,
-        batch_size=512,
+        queue_size=2000,
+        batch_size=1024,
     )
 
     result = engine.run_pipeline(
