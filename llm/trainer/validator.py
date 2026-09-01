@@ -40,8 +40,11 @@ def validate_trainer_setup(
     if val_dataloader is not None and not hasattr(val_dataloader, "__iter__"):
         raise InvalidTrainerConfigError("val_dataloader must be an iterable PyTorch DataLoader instance")
 
-    if hasattr(train_dataloader, "__len__") and len(train_dataloader) == 0:
-        raise InvalidTrainerConfigError("train_dataloader contains 0 batches")
+    try:
+        if hasattr(train_dataloader, "__len__") and len(train_dataloader) == 0:
+            raise InvalidTrainerConfigError("train_dataloader contains 0 batches")
+    except (TypeError, NotImplementedError):
+        pass
 
     if config is not None:
         os.makedirs(config.output_directory, exist_ok=True)

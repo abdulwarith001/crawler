@@ -109,6 +109,8 @@ def run_training(
     tokenizer_path: str = None,
     vocab_size: int = None,
     num_workers: int = 0,
+    log_interval: int = None,
+    eval_interval: int = None,
 ) -> None:
     # 1. Initialize Distributed Environment (torchrun or single-GPU)
     is_dist, rank, world_size, device = init_distributed()
@@ -172,8 +174,8 @@ def run_training(
         if "num_kv_heads" in resolved_config:
             model_config.num_kv_heads = int(resolved_config["num_kv_heads"])
     
-    cfg_log_interval = int(resolved_config.get("log_interval", 10)) if resolved_config else 10
-    cfg_eval_interval = int(resolved_config.get("eval_interval", 500)) if resolved_config else 500
+    cfg_log_interval = int(log_interval if log_interval is not None else (resolved_config.get("log_interval", 10) if resolved_config else 10))
+    cfg_eval_interval = int(eval_interval if eval_interval is not None else (resolved_config.get("eval_interval", 500) if resolved_config else 500))
     cfg_ckpt_interval = int(resolved_config.get("checkpoint_interval", 1000)) if resolved_config else 1000
     z_loss_weight = float(resolved_config.get("z_loss_weight", 1e-4)) if resolved_config else 1e-4
     use_fsdp = bool(resolved_config.get("use_fsdp", False)) if resolved_config else False
@@ -235,11 +237,21 @@ def run_training(
 
         # Check if dataset_dir contains multi-domain subdirectories
         domain_subdirs = [d for d in sorted(os.listdir(dataset_dir)) if os.path.isdir(os.path.join(dataset_dir, d))]
-        domain_shards_map = {}
+        domain_train_map = {}
+        domain_val_map = {}
+
         for d in domain_subdirs:
-            d_bins = sorted(glob.glob(os.path.join(dataset_dir, d, "*.bin")))
-            if d_bins:
-                domain_shards_map[d] = d_bins
+            # Check for structured train/ and val/ subdirectories
+            train_bins = sorted(glob.glob(os.path.join(dataset_dir, d, "train", "*.bin")))
+            if not train_bins:
+                # Fallback to direct folder shards
+                train_bins = sorted(glob.glob(os.path.join(dataset_dir, d, "*.bin")))
+            if train_bins:
+                domain_train_map[d] = train_bins
+
+            val_bins = sorted(glob.glob(os.path.join(dataset_dir, d, "val", "*.bin")))
+            if val_bins:
+                domain_val_map[d] = val_bins
 
         # Default mixture weights for 5 domains
         DEFAULT_DOMAIN_WEIGHTS = {
@@ -252,11 +264,11 @@ def run_training(
         }
         custom_weights = resolved_config.get("domain_weights", {}) if resolved_config else {}
 
-        if len(domain_shards_map) > 1:
+        if len(domain_train_map) > 1:
             from llm.dataset.data_mixer import WeightedDataMixer
-            sources_dict = {}
-            for d_name, d_bin_list in domain_shards_map.items():
-                d_weight = custom_weights.get(d_name, DEFAULT_DOMAIN_WEIGHTS.get(d_name, 1.0 / len(domain_shards_map)))
+            train_sources = {}
+            for d_name, d_bin_list in domain_train_map.items():
+                d_weight = custom_weights.get(d_name, DEFAULT_DOMAIN_WEIGHTS.get(d_name, 1.0 / len(domain_train_map)))
                 sub_ds = ShardedGPTDataset(
                     shard_paths=d_bin_list,
                     context_length=context_length,
@@ -266,13 +278,13 @@ def run_training(
                     seed=seed + hash(d_name) % 1000,
                     infinite=True,
                 )
-                sources_dict[d_name] = (sub_ds, float(d_weight))
+                train_sources[d_name] = (sub_ds, float(d_weight))
 
-            sharded_ds = WeightedDataMixer(sources=sources_dict, seed=seed)
+            sharded_ds = WeightedDataMixer(sources=train_sources, seed=seed)
             if is_rank_0():
-                print(f"[Dataset] Dynamic Multi-Domain WeightedDataMixer initialized across {len(domain_shards_map)} domains:")
+                print(f"[Dataset] Dynamic Multi-Domain WeightedDataMixer initialized across {len(domain_train_map)} domains (TRAIN):")
                 for d_name, dist_pct in sharded_ds.mixture_distribution.items():
-                    print(f"  • {d_name.upper():<14}: {dist_pct*100:>5.1f}% ({len(domain_shards_map[d_name])} shards)")
+                    print(f"  • {d_name.upper():<14}: {dist_pct*100:>5.1f}% ({len(domain_train_map[d_name])} shards)")
         else:
             sharded_ds = ShardedGPTDataset(
                 shard_paths=shards,
@@ -284,7 +296,35 @@ def run_training(
                 infinite=True,
             )
         train_loader = DataLoader(sharded_ds, batch_size=batch_size)
+
+        # Build Validation DataLoader if validation shards are detected
         val_loader = None
+        if domain_val_map:
+            from llm.dataset.data_mixer import WeightedDataMixer
+            val_sources = {}
+            for d_name, d_bin_list in domain_val_map.items():
+                d_weight = custom_weights.get(d_name, DEFAULT_DOMAIN_WEIGHTS.get(d_name, 1.0 / len(domain_val_map)))
+                sub_val_ds = ShardedGPTDataset(
+                    shard_paths=d_bin_list,
+                    context_length=context_length,
+                    dtype=shard_dtype,
+                    rank=rank,
+                    world_size=world_size,
+                    seed=seed + 999,
+                    infinite=False,
+                )
+                val_sources[d_name] = (sub_val_ds, float(d_weight))
+            val_mixer = WeightedDataMixer(sources=val_sources, seed=seed + 999)
+            val_loader = DataLoader(val_mixer, batch_size=batch_size)
+            if is_rank_0():
+                total_val_shards = sum(len(v) for v in domain_val_map.values())
+                print(f"[Dataset] Held-Out Validation Loader active across {len(domain_val_map)} domains ({total_val_shards} shards) [✔]")
+        elif not demo:
+            raise FileNotFoundError(
+                f"\n❌ [Validation Error] Production training strictly requires held-out validation shards!\n"
+                f"No validation shards found matching '{dataset_dir}/*/val/*.bin'.\n"
+                f"Please ensure the data curation pipeline was run with validation splits enabled.\n"
+            )
     elif os.path.exists(train_file):
         if is_rank_0():
             print(f"[Dataset] Loading memory-mapped pre-tokenized corpus from '{dataset_dir}' (Shared Page Cache)...")
@@ -419,6 +459,8 @@ def main(args_list=None) -> int:
     parser.add_argument("--resume", "--resume-checkpoint", type=str, dest="resume_checkpoint", default=None, help="Path to checkpoint file to resume training from")
     parser.add_argument("--compile", action="store_true", default=None, help="Enable torch.compile()")
     parser.add_argument("--seed", type=int, default=None, help="Random seed for reproducibility")
+    parser.add_argument("--log-interval", type=int, default=None, help="Logging step frequency")
+    parser.add_argument("--eval-interval", type=int, default=None, help="Evaluation step frequency")
     parser.add_argument("--demo", "--synthetic", action="store_true", default=False, help="Enable synthetic dataset mode for smoke testing")
 
     args = parser.parse_args(args_list)
@@ -459,6 +501,8 @@ def main(args_list=None) -> int:
             tokenizer_path=merged_config.get("tokenizer_path"),
             vocab_size=int(merged_config["vocab_size"]) if "vocab_size" in merged_config and merged_config["vocab_size"] is not None else None,
             num_workers=int(merged_config.get("num_workers", 0)),
+            log_interval=int(merged_config["log_interval"]) if "log_interval" in merged_config and merged_config["log_interval"] is not None else None,
+            eval_interval=int(merged_config["eval_interval"]) if "eval_interval" in merged_config and merged_config["eval_interval"] is not None else None,
         )
     except Exception as err:
         print(f"\n❌ [Training Execution Error] {err}")

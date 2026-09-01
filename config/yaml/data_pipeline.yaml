@@ -11,6 +11,11 @@ quality_policy:
   allow_underfill: true
   report_actual_tokens: true
 
+split:
+  train: 0.98  # 98% for pre-training updates
+  val: 0.01    # 1% for in-training validation (PPL / Loss)
+  test: 0.01   # 1% for final unbiased benchmark evaluation
+
 tokenizer:
   path: "models/v3/tokenizer"
   vocab_size: 65536

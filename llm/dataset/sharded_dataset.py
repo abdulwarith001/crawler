@@ -73,7 +73,7 @@ class ShardedGPTDataset(IterableDataset):
         # 1. Discover and validate shard file paths
         if isinstance(shard_paths, str):
             if os.path.isdir(shard_paths):
-                discovered = sorted(glob.glob(os.path.join(shard_paths, "*.bin")))
+                discovered = sorted(glob.glob(os.path.join(shard_paths, "**", "*.bin"), recursive=True))
             else:
                 discovered = sorted(glob.glob(shard_paths))
             self.shard_files = discovered

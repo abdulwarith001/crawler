@@ -58,6 +58,13 @@ class DecontaminationSettings:
 
 
 @dataclass
+class SplitSettings:
+    train: float = 0.98
+    val: float = 0.01
+    test: float = 0.01
+
+
+@dataclass
 class QualityPolicySettings:
     never_pad_with_low_quality_data: bool = True
     allow_underfill: bool = True
@@ -97,6 +104,7 @@ class DataPipelineConfig:
     """
     corpus: CorpusSettings = field(default_factory=CorpusSettings)
     quality_policy: QualityPolicySettings = field(default_factory=QualityPolicySettings)
+    split: SplitSettings = field(default_factory=SplitSettings)
     tokenizer: TokenizerSettings = field(default_factory=TokenizerSettings)
     sharding: ShardingSettings = field(default_factory=ShardingSettings)
     deduplication: DeduplicationSettings = field(default_factory=DeduplicationSettings)
@@ -134,6 +142,14 @@ class DataPipelineConfig:
             never_pad_with_low_quality_data=qp_dict.get("never_pad_with_low_quality_data", True),
             allow_underfill=qp_dict.get("allow_underfill", True),
             report_actual_tokens=qp_dict.get("report_actual_tokens", True),
+        )
+
+        # 0c. Parse Split Settings (Train / Val / Test)
+        split_dict = raw_cfg.get("split", {})
+        split_settings = SplitSettings(
+            train=float(split_dict.get("train", 0.98)),
+            val=float(split_dict.get("val", 0.01)),
+            test=float(split_dict.get("test", 0.01)),
         )
 
         # 1. Parse Tokenizer Settings
@@ -215,6 +231,7 @@ class DataPipelineConfig:
         return cls(
             corpus=corpus_settings,
             quality_policy=quality_policy_settings,
+            split=split_settings,
             tokenizer=tokenizer_settings,
             sharding=sharding_settings,
             deduplication=dedup_settings,

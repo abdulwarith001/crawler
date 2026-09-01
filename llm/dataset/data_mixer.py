@@ -62,6 +62,17 @@ class WeightedDataMixer(IterableDataset):
         self.total_samples_yielded: int = 0
         self.source_counts: Dict[str, int] = {name: 0 for name in self.source_names}
 
+    def __len__(self) -> int:
+        """Return total estimated sequence samples across all source datasets."""
+        total = 0
+        for ds in self.datasets:
+            if hasattr(ds, "__len__"):
+                try:
+                    total += len(ds)
+                except Exception:
+                    pass
+        return total if total > 0 else 1000000
+
     @property
     def mixture_distribution(self) -> Dict[str, float]:
         """Return normalized percentage weight for each source."""

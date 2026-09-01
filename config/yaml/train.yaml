@@ -1,7 +1,7 @@
 # Production Stage 1 Pre-training Configuration for Modern Frontier GPT Foundation Model
 # Supports Presets: 5b (~5.03B), 3b (~3.05B), 1b (~1.00B), 500m (~392M)
 preset: 5b
-version: v3_5b_1t
+version: v3
 checkpoint_dir: checkpoints
 tokenizer_path: models/v3/tokenizer
 

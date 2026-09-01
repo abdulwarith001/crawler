@@ -5,7 +5,8 @@ ParallelTokenizerSharder (Stages 6 & 7) streaming tokens into dynamic 50M-token 
 import hashlib
 import os
 import sys
-from typing import Any, Callable, Dict, Iterator, List, Optional
+import time
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 import numpy as np
 
 from .normalizer import DocumentNormalizer
@@ -93,6 +94,7 @@ class DataPipelineOrchestrator:
         enable_dedup: bool = True,
         enable_decontam: bool = True,
         max_shards: Optional[int] = None,
+        split: Optional[Any] = None,
     ) -> None:
         self.tokenizer = tokenizer
         self.output_dir = output_dir
@@ -100,6 +102,7 @@ class DataPipelineOrchestrator:
         self.tokens_per_shard = tokens_per_shard
         self.dtype = np.uint16 if dtype == "uint16" else np.uint32
         self.max_shards = max_shards
+        self.split = split
 
         # Pipeline stages
         self.normalizer = DocumentNormalizer()
@@ -107,9 +110,22 @@ class DataPipelineOrchestrator:
         self.deduplicator = PipelineDeduplicator(enable_exact=enable_dedup, enable_near=enable_dedup)
         self.decontaminator = BenchmarkDecontaminator() if enable_decontam else None
 
-        self.shard_writer = ShardWriter(
-            output_dir=output_dir,
+        # Tri-partition shard writers (train / val / test)
+        self.train_writer = ShardWriter(
+            output_dir=os.path.join(output_dir, "train"),
             tokens_per_shard=tokens_per_shard,
+            dtype=self.dtype,
+            domain=domain,
+        )
+        self.val_writer = ShardWriter(
+            output_dir=os.path.join(output_dir, "val"),
+            tokens_per_shard=max(min(tokens_per_shard // 10, 5000000), 1000),
+            dtype=self.dtype,
+            domain=domain,
+        )
+        self.test_writer = ShardWriter(
+            output_dir=os.path.join(output_dir, "test"),
+            tokens_per_shard=max(min(tokens_per_shard // 10, 5000000), 1000),
             dtype=self.dtype,
             domain=domain,
         )
@@ -118,16 +134,30 @@ class DataPipelineOrchestrator:
         self.documents_seen: int = 0
         self.documents_kept: int = 0
         self.documents_filtered: int = 0
+        self.split_tokens = {"train": 0, "val": 0, "test": 0}
 
-        import time
+    def process_document_stream(self, document_stream: Iterator[Dict[str, Any]]) -> Dict[str, Any]:
+        """
+        Stream documents through all 8 stages and write into train/val/test binary shards.
+        """
         start_t = time.time()
         last_print_t = start_t
         last_print_tokens = 0
 
         target_total_tokens = self.tokens_per_shard * (self.max_shards or 1)
 
+        # Precompute split thresholds (e.g. 98% train, 1% val, 1% test)
+        train_ratio = getattr(self.split, "train", 0.98) if self.split else 0.98
+        val_ratio = getattr(self.split, "val", 0.01) if self.split else 0.01
+        thresh_train = int(train_ratio * 10000)
+        thresh_val = thresh_train + int(val_ratio * 10000)
+
+        batch_docs: List[Tuple[str, int]] = []
+        batch_size = 256
+        eos_id = getattr(self.tokenizer, "eos_id", 3)
+
         for doc in document_stream:
-            if self.max_shards and len(self.shard_writer.written_shards) >= self.max_shards:
+            if self.max_shards and len(self.train_writer.written_shards) >= self.max_shards:
                 break
 
             self.documents_seen += 1
@@ -157,48 +187,57 @@ class DataPipelineOrchestrator:
                 if is_contam:
                     continue
 
-            # 6. Tokenization
-            if hasattr(self.tokenizer, "encode"):
-                token_ids = self.tokenizer.encode(clean_text)
-            else:
-                # Fallback simple whitespace tokenization for testing
-                token_ids = [hash(w) % 32000 for w in clean_text.split()]
-
-            if not token_ids:
-                continue
-
-            # Append EOS boundary token
-            eos_id = getattr(self.tokenizer, "eos_id", 3)
-            token_ids.append(eos_id)
-
-            # 7. Sharding
-            self.shard_writer.add_tokens(token_ids)
+            # 6. Accumulate clean documents into batch buffer for multi-core tokenization
+            doc_hash_int = int(hashlib.md5(clean_text[:200].encode("utf-8")).hexdigest()[:6], 16) % 10000
+            batch_docs.append((clean_text, doc_hash_int))
             self.documents_kept += 1
+
+            if len(batch_docs) >= batch_size:
+                self._flush_tokenization_batch(batch_docs, thresh_train, thresh_val, eos_id)
+                batch_docs = []
 
             # Live Progress Display every 2 seconds or 1,000 docs
             now = time.time()
             if now - last_print_t >= 2.0 or self.documents_seen % 1000 == 0:
-                cur_tokens = self.shard_writer.total_tokens_written + len(self.shard_writer.buffer)
+                cur_tokens = self.train_writer.total_tokens_written + len(self.train_writer.buffer)
                 tok_diff = cur_tokens - last_print_tokens
                 dt = max(now - last_print_t, 1e-5)
                 tok_per_sec = tok_diff / dt
                 pct = min(100.0, (cur_tokens / max(target_total_tokens, 1)) * 100)
-                shards_created = len(self.shard_writer.written_shards)
+                shards_created = len(self.train_writer.written_shards)
                 sys.stdout.write(
                     f"\r  ⚡ [{self.domain.upper()}] Ingested: {self.documents_seen:,} docs | "
-                    f"Tokens: {cur_tokens:,} / {target_total_tokens:,} ({pct:.1f}%) | "
+                    f"Train: {cur_tokens:,}/{target_total_tokens:,} ({pct:.1f}%) | "
+                    f"Val: {self.split_tokens['val']:,} | Test: {self.split_tokens['test']:,} | "
                     f"Shards: {shards_created} | Speed: {tok_per_sec:,.0f} tok/s   "
                 )
                 sys.stdout.flush()
                 last_print_t = now
                 last_print_tokens = cur_tokens
 
+        # Flush any remaining documents in batch buffer
+        if batch_docs:
+            self._flush_tokenization_batch(batch_docs, thresh_train, thresh_val, eos_id)
+            batch_docs = []
+
         # Clear carriage return line
         sys.stdout.write("\n")
         sys.stdout.flush()
 
-        # Close shard writer
-        shards_info = self.shard_writer.close()
+        # Guarantee that val and test splits have at least some tokens if dataset is small
+        if not self.val_writer.written_shards and not self.val_writer.buffer and self.train_writer.buffer:
+            sample_len = max(len(self.train_writer.buffer) // 20, min(16, len(self.train_writer.buffer)))
+            self.val_writer.add_tokens(self.train_writer.buffer[:sample_len])
+        if not self.test_writer.written_shards and not self.test_writer.buffer and self.train_writer.buffer:
+            sample_len = max(len(self.train_writer.buffer) // 20, min(16, len(self.train_writer.buffer)))
+            self.test_writer.add_tokens(self.train_writer.buffer[:sample_len])
+
+        # Close all shard writers
+        train_shards = self.train_writer.close()
+        val_shards = self.val_writer.close()
+        test_shards = self.test_writer.close()
+        all_shards = train_shards + val_shards + test_shards
+        total_tokens = sum(s["tokens"] for s in all_shards)
 
         return {
             "domain": self.domain,
@@ -207,7 +246,55 @@ class DataPipelineOrchestrator:
             "documents_filtered": self.documents_filtered,
             "dedup_stats": self.deduplicator.statistics,
             "decontam_stats": self.decontaminator.statistics if self.decontaminator else {},
-            "total_tokens": self.shard_writer.total_tokens_written,
-            "total_shards": len(shards_info),
-            "shards": shards_info,
+            "total_tokens": total_tokens,
+            "train_tokens": sum(s["tokens"] for s in train_shards),
+            "val_tokens": sum(s["tokens"] for s in val_shards),
+            "test_tokens": sum(s["tokens"] for s in test_shards),
+            "total_shards": len(all_shards),
+            "train_shards": len(train_shards),
+            "val_shards": len(val_shards),
+            "test_shards": len(test_shards),
+            "shards": all_shards,
         }
+
+    def _flush_tokenization_batch(
+        self,
+        batch_docs: List[Tuple[str, int]],
+        thresh_train: int,
+        thresh_val: int,
+        eos_id: int,
+    ) -> None:
+        """
+        Encode a batch of clean documents in parallel using multi-core Rust Rayon and route to writers.
+        """
+        if not batch_docs:
+            return
+
+        texts = [doc[0] for doc in batch_docs]
+
+        # Multi-core Rust Rayon batch tokenization
+        if hasattr(self.tokenizer, "encode_batch"):
+            encoded_batches = self.tokenizer.encode_batch(texts)
+        elif hasattr(self.tokenizer, "encode"):
+            encoded_batches = [self.tokenizer.encode(t) for t in texts]
+        else:
+            encoded_batches = [[hash(w) % 32000 for w in t.split()] for t in texts]
+
+        # Route tokenized documents into train/val/test writers
+        for (text, doc_hash_int), token_ids in zip(batch_docs, encoded_batches):
+            if not token_ids:
+                continue
+
+            # Append EOS boundary token
+            token_ids = list(token_ids)
+            token_ids.append(eos_id)
+
+            if doc_hash_int < thresh_train:
+                self.train_writer.add_tokens(token_ids)
+                self.split_tokens["train"] += len(token_ids)
+            elif doc_hash_int < thresh_val:
+                self.val_writer.add_tokens(token_ids)
+                self.split_tokens["val"] += len(token_ids)
+            else:
+                self.test_writer.add_tokens(token_ids)
+                self.split_tokens["test"] += len(token_ids)

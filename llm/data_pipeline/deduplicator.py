@@ -40,7 +40,7 @@ class MinHash:
 
 class PipelineDeduplicator:
     """
-    Multi-Tier Deduplicator executing Exact and MinHash Near Deduplication.
+    Multi-Tier Deduplicator executing Exact and Fast LSH-Indexed Near Deduplication.
     """
 
     def __init__(
@@ -50,17 +50,22 @@ class PipelineDeduplicator:
         minhash_threshold: float = 0.85,
         shingle_size: int = 5,
         num_perm: int = 64,
+        num_bands: int = 16,
     ) -> None:
         self.enable_exact = enable_exact
         self.enable_near = enable_near
         self.minhash_threshold = minhash_threshold
         self.shingle_size = shingle_size
+        self.num_perm = num_perm
+        self.num_bands = min(num_bands, num_perm)
+        self.rows_per_band = num_perm // self.num_bands
 
         # Exact dedup hash set
         self.seen_exact_hashes: Set[str] = set()
 
-        # MinHash index
+        # MinHash engine and LSH Buckets
         self.minhash = MinHash(num_perm=num_perm)
+        self.lsh_buckets: Dict[Tuple[int, Tuple[int, ...]], List[int]] = {}
         self.seen_signatures: List[np.ndarray] = []
 
         # Statistics
@@ -69,21 +74,22 @@ class PipelineDeduplicator:
         self.near_dups: int = 0
 
     def _get_shingles(self, text: str) -> Set[int]:
-        """Generate word 5-gram shingles as 32-bit integer hashes."""
+        """Generate word 5-gram shingles as fast uniform 32-bit integer hashes via CRC32."""
+        import zlib
         words = text.lower().split()
         if len(words) < self.shingle_size:
-            return {int(hashlib.md5(w.encode()).hexdigest()[:8], 16) for w in words}
+            return {zlib.crc32(w.encode("utf-8")) for w in words}
 
         shingles = set()
-        for i in range(len(words) - self.shingle_size + 1):
+        n = len(words) - self.shingle_size + 1
+        for i in range(n):
             shingle_str = " ".join(words[i : i + self.shingle_size])
-            h = int(hashlib.md5(shingle_str.encode()).hexdigest()[:8], 16)
-            shingles.add(h)
+            shingles.add(zlib.crc32(shingle_str.encode("utf-8")))
         return shingles
 
     def is_duplicate(self, text: str) -> Tuple[bool, Optional[str]]:
         """
-        Check if document is an exact or near duplicate.
+        Check if document is an exact or near duplicate using O(1) LSH lookups.
         
         Returns:
             (is_duplicate_bool, reason_or_None)
@@ -98,18 +104,37 @@ class PipelineDeduplicator:
                 return True, "EXACT_DUPLICATE"
             self.seen_exact_hashes.add(doc_hash)
 
-        # 2. MinHash LSH Near Deduplication
+        # 2. Fast LSH Near Deduplication
         if self.enable_near:
             shingles = self._get_shingles(text)
             sig = self.minhash.compute_signature(shingles)
+            sig_id = len(self.seen_signatures)
 
-            for existing_sig in self.seen_signatures:
+            # Check matching candidate buckets across bands
+            candidate_ids: Set[int] = set()
+            bucket_keys = []
+            for b in range(self.num_bands):
+                start = b * self.rows_per_band
+                band_slice = tuple(int(x) for x in sig[start : start + self.rows_per_band])
+                b_key = (b, band_slice)
+                bucket_keys.append(b_key)
+                if b_key in self.lsh_buckets:
+                    candidate_ids.update(self.lsh_buckets[b_key])
+
+            # Compare only against candidates in matched buckets (O(1) average)
+            for cand_id in candidate_ids:
+                existing_sig = self.seen_signatures[cand_id]
                 sim = MinHash.jaccard_similarity(sig, existing_sig)
                 if sim >= self.minhash_threshold:
                     self.near_dups += 1
                     return True, f"NEAR_DUPLICATE (similarity={sim:.2f})"
 
+            # Store signature and index into LSH buckets
             self.seen_signatures.append(sig)
+            for b_key in bucket_keys:
+                if b_key not in self.lsh_buckets:
+                    self.lsh_buckets[b_key] = []
+                self.lsh_buckets[b_key].append(sig_id)
 
         return False, None
 

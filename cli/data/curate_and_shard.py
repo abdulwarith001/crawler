@@ -90,12 +90,14 @@ def main():
         from tokenizers import Tokenizer as HFTokenizer
         if os.path.exists(tok_json):
             hf_tok = HFTokenizer.from_file(tok_json)
-            # Wrap fast Rust tokenizer to match Tokenizer interface
             class FastTokenizerWrapper:
                 def __init__(self, raw_tok):
                     self.raw = raw_tok
                 def encode(self, text, allowed_special=True):
                     return self.raw.encode(text).ids
+                def encode_batch(self, texts, allowed_special=True):
+                    encodings = self.raw.encode_batch(texts)
+                    return [e.ids for e in encodings]
                 def decode(self, ids, skip_special_tokens=False):
                     return self.raw.decode(ids, skip_special_tokens=skip_special_tokens)
             tokenizer = FastTokenizerWrapper(hf_tok)
@@ -206,6 +208,7 @@ def main():
             enable_dedup=config.deduplication.exact_hash,
             enable_decontam=config.decontamination.check_contamination,
             max_shards=max_shards,
+            split=config.split,
         )
 
         report = orchestrator.process_document_stream(doc_stream)
