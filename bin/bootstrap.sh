@@ -64,41 +64,57 @@ run_with_spinner() {
     fi
 }
 
+LEAN_MODE=false
+for arg in "$@"; do
+    case "$arg" in
+        --lean|-l)
+            LEAN_MODE=true
+            shift
+            ;;
+    esac
+done
+
+if [ "$LEAN_MODE" = true ]; then
+    echo "⚡ Lean Mode Enabled: Fast-tracking ML virtual environment and GPU verification."
+fi
+
 # 1. System Package Inspection & Installation (Linux/macOS)
-echo -e "\n[1/6] Inspecting & Installing System Dependencies..."
+if [ "$LEAN_MODE" = false ]; then
+    echo -e "\n[1/6] Inspecting & Installing System Dependencies..."
 
-if command -v apt-get &> /dev/null; then
-    echo "  System: Debian/Ubuntu Linux detected."
-    SUDO=""
-    if [ "$(id -u)" -ne 0 ] && command -v sudo &> /dev/null; then
-        SUDO="sudo"
+    if command -v apt-get &> /dev/null; then
+        echo "  System: Debian/Ubuntu Linux detected."
+        SUDO=""
+        if [ "$(id -u)" -ne 0 ] && command -v sudo &> /dev/null; then
+            SUDO="sudo"
+        fi
+        run_with_spinner "Updating apt package index" ${SUDO} apt-get update -qq || true
+        run_with_spinner "Installing system build packages (python3, gcc, git, curl, nodejs, npm)" \
+            ${SUDO} apt-get install -y -qq build-essential python3-dev python3-pip python3-venv git curl wget pkg-config ca-certificates libssl-dev || true
+    elif command -v brew &> /dev/null; then
+        echo "  System: macOS Homebrew detected."
+    else
+        echo "  System: Package manager check complete."
     fi
-    run_with_spinner "Updating apt package index" ${SUDO} apt-get update -qq || true
-    run_with_spinner "Installing system build packages (python3, gcc, git, curl, nodejs, npm)" \
-        ${SUDO} apt-get install -y -qq build-essential python3-dev python3-pip python3-venv git curl wget pkg-config ca-certificates libssl-dev || true
-elif command -v brew &> /dev/null; then
-    echo "  System: macOS Homebrew detected."
-else
-    echo "  System: Package manager check complete."
-fi
 
-# 2. Check Node.js, npm & Install Node Packages from package.json
-echo -e "\n[2/6] Inspecting Node.js & Installing Node Packages..."
-if command -v node &> /dev/null; then
-    NODE_VER=$(node -v)
-    echo "  [✔] Node.js binary : node (v${NODE_VER})"
-else
-    echo "  [⚠️] Node.js binary : Not detected."
-fi
-
-if command -v npm &> /dev/null; then
-    NPM_VER=$(npm -v)
-    echo "  [✔] npm binary     : npm (v${NPM_VER})"
-    if [ -f "package.json" ]; then
-        run_with_spinner "Installing npm packages from 'package.json'" npm install --quiet
+    # 2. Check Node.js, npm & Install Node Packages from package.json
+    echo -e "\n[2/6] Inspecting Node.js & Installing Node Packages..."
+    if command -v node &> /dev/null; then
+        NODE_VER=$(node -v)
+        echo "  [✔] Node.js binary : node (v${NODE_VER})"
+    else
+        echo "  [⚠️] Node.js binary : Not detected."
     fi
-else
-    echo "  [⚠️] npm binary     : Not detected. Skipping Node.js dependencies."
+
+    if command -v npm &> /dev/null; then
+        NPM_VER=$(npm -v)
+        echo "  [✔] npm binary     : npm (v${NPM_VER})"
+        if [ -f "package.json" ]; then
+            run_with_spinner "Installing npm packages from 'package.json'" npm install --quiet
+        fi
+    else
+        echo "  [⚠️] npm binary     : Not detected. Skipping Node.js dependencies."
+    fi
 fi
 
 # 3. Check Python Environment
@@ -119,7 +135,7 @@ echo "  [✔] Python binary  : ${PYTHON_BIN} (v${PY_VERSION})"
 # 4. Virtual Environment Creation & Core Tools
 echo -e "\n[4/6] Setting Up Python Virtual Environment (.venv)..."
 if [ ! -d ".venv" ]; then
-    run_with_spinner "Creating new virtual environment with system CUDA packages (.venv)" ${PYTHON_BIN} -m venv .venv --system-site-packages
+    run_with_spinner "Creating virtual environment with system CUDA packages (.venv)" ${PYTHON_BIN} -m venv .venv --system-site-packages
 else
     echo "  [✔] Existing '.venv' directory found."
 fi
@@ -127,7 +143,9 @@ fi
 VENV_PYTHON="${WORKSPACE_ROOT}/.venv/bin/python"
 VENV_PIP="${WORKSPACE_ROOT}/.venv/bin/pip"
 
-run_with_spinner "Upgrading pip, setuptools, and wheel in .venv" ${VENV_PIP} install --upgrade pip setuptools wheel -q
+if [ "$LEAN_MODE" = false ]; then
+    run_with_spinner "Upgrading pip, setuptools, and wheel in .venv" ${VENV_PIP} install --upgrade pip setuptools wheel -q
+fi
 
 # 5. Install Locked Python Dependencies
 echo -e "\n[5/6] Installing Locked Python Requirements..."
