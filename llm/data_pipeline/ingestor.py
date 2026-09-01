@@ -108,7 +108,7 @@ class HuggingFaceStreamIngestor:
         try:
             from datasets import load_dataset
             token = os.getenv("HF_TOKEN") or os.getenv("HUGGING_FACE_HUB_TOKEN") or True
-            kwargs = {"split": self.split, "streaming": True, "token": token}
+            kwargs = {"split": self.split, "streaming": True, "token": token, "trust_remote_code": True}
             if self.subset:
                 kwargs["name"] = self.subset
             if "the-stack" in self.dataset_name and self.subset:

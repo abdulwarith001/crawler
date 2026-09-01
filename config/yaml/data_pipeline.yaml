@@ -82,15 +82,10 @@ sources:
 
   # 2. Mathematical Reasoning, Proofs & Problem Sets (150B tokens / 15%)
   math:
+    type: "hf_stream"
+    dataset_name: "open-web-math/open-web-math"
     domain: "math"
     mixture_weight: 0.15
-    sub_sources:
-      - name: "open-web-math"
-        dataset: "open-web-math/open-web-math"
-        weight: 0.70  # 70% Web Math Discussions & Equations
-      - name: "proof-pile-2"
-        dataset: "EleutherAI/proof-pile-2"
-        weight: 0.30  # 30% Formal Proofs, Lean, Isabelle, ArXiv Textbooks
     filters:
       preserve_latex: true
       min_math_density: 0.05
