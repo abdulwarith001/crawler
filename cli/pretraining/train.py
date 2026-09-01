@@ -182,10 +182,16 @@ def run_training(
     act_ckpt = bool(resolved_config.get("activation_checkpointing", False)) if resolved_config else False
     scheduler_type = str(resolved_config.get("scheduler", "wsd")) if resolved_config else "wsd"
 
+    calculated_max_steps = None
+    if resolved_config and "target_tokens" in resolved_config:
+        tokens_per_opt_step = batch_size * world_size * gradient_accumulation_steps * context_length
+        calculated_max_steps = int(resolved_config["target_tokens"]) // max(1, tokens_per_opt_step)
+
     trainer_config = TrainerConfig(
         batch_size=batch_size,
         gradient_accumulation_steps=gradient_accumulation_steps,
         epochs=epochs,
+        max_steps=calculated_max_steps,
         learning_rate=learning_rate,
         output_directory=checkpoint_dir,
         version=version,
@@ -388,7 +394,7 @@ def run_training(
         min_learning_rate=float(resolved_config.get("min_learning_rate", learning_rate * 0.1)) if resolved_config else learning_rate * 0.1,
         warmup_steps=int(resolved_config.get("warmup_steps", 2000)) if resolved_config else 2000,
         decay_ratio=float(resolved_config.get("decay_ratio", 0.15)) if resolved_config else 0.15,
-        total_training_steps=100000,
+        total_training_steps=calculated_max_steps or 100000,
     )
 
     trainer = GPTTrainer(
