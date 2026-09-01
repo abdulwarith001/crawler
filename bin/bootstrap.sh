@@ -69,9 +69,13 @@ echo -e "\n[1/6] Inspecting & Installing System Dependencies..."
 
 if command -v apt-get &> /dev/null; then
     echo "  System: Debian/Ubuntu Linux detected."
-    run_with_spinner "Updating apt package index" sudo apt-get update -qq || true
+    SUDO=""
+    if [ "$(id -u)" -ne 0 ] && command -v sudo &> /dev/null; then
+        SUDO="sudo"
+    fi
+    run_with_spinner "Updating apt package index" ${SUDO} apt-get update -qq || true
     run_with_spinner "Installing system build packages (python3, gcc, git, curl, nodejs, npm)" \
-        sudo apt-get install -y -qq build-essential python3-dev python3-pip python3-venv git curl wget pkg-config ca-certificates libssl-dev nodejs npm || true
+        ${SUDO} apt-get install -y -qq build-essential python3-dev python3-pip python3-venv git curl wget pkg-config ca-certificates libssl-dev || true
 elif command -v brew &> /dev/null; then
     echo "  System: macOS Homebrew detected."
 else
