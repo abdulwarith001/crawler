@@ -1,7 +1,7 @@
 # ==============================================================================
-# Production GPU Pre-Training Container for RunPod / Lambda Cloud
+# Production GPU Pre-Training Container for RunPod (Native JupyterLab Support)
 # ==============================================================================
-FROM pytorch/pytorch:2.4.0-cuda12.4-cudnn9-runtime
+FROM runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04
 
 # Environment Configuration
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -11,16 +11,17 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 WORKDIR /workspace/crawler
 
-# Install Python ML & Data Pipeline dependencies + JupyterLab
+# Install Python ML & Data Pipeline dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt jupyterlab
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy complete project source code, models, and configurations
 COPY . .
 
 # Build-time verification
-RUN python3 -c "import torch; import yaml; import tokenizers; import datasets; import llm; import jupyterlab; print('✅ PyTorch, JupyterLab & Project Modules Verified Successfully!')"
+RUN python3 -c "import torch; import yaml; import tokenizers; import datasets; import llm; print('✅ PyTorch & Project Modules Verified Successfully!')"
 
-EXPOSE 8888 22
+WORKDIR /workspace
 
-CMD ["jupyter", "lab", "--ip=0.0.0.0", "--port=8888", "--no-browser", "--allow-root", "--NotebookApp.token=''", "--NotebookApp.password=''"]
+# RunPod native entrypoint starts JupyterLab on port 8888 and SSH on port 22
+CMD ["/start.sh"]
