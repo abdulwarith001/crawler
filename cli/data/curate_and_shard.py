@@ -68,8 +68,14 @@ def main():
 
     print(f"  Output Base Dir    : {output_base_dir}")
     print(f"  Tokens / Shard     : {tokens_per_shard:,}")
+    if hasattr(config, "corpus") and hasattr(config.corpus, "target_tokens"):
+        print(f"  Target Corpus      : {config.corpus.target_tokens:,} tokens ({config.corpus.target_tokens / 1e12:.2f}T tokens)")
+    if hasattr(config, "split") and config.split:
+        print(f"  Split Partition    : {config.split.train * 100:.1f}% Train | {config.split.val * 100:.1f}% Val | {config.split.test * 100:.1f}% Test")
     if max_shards is not None:
         print(f"  Max Shards / Source: {max_shards}")
+    else:
+        print(f"  Max Shards / Source: Unlimited (Streaming until target reached)")
     print(f"  Tokenizer Model    : {config.tokenizer.path} (Vocab: {config.tokenizer.vocab_size:,})")
     print("=" * 80)
     print()
