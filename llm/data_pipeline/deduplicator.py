@@ -2,6 +2,7 @@
 Deduplicator (Stages 3 & 4) supporting Exact SHA-256 Hashing and MinHash LSH Near-Deduplication.
 """
 
+from collections import deque
 import hashlib
 from typing import Any, Dict, List, Optional, Set, Tuple
 import numpy as np
@@ -40,7 +41,8 @@ class MinHash:
 
 class PipelineDeduplicator:
     """
-    Multi-Tier Deduplicator executing Exact and Fast LSH-Indexed Near Deduplication.
+    Multi-Tier Deduplicator executing Exact and Fast LSH-Indexed Near Deduplication
+    with strictly bounded memory footprint (rolling window).
     """
 
     def __init__(
@@ -51,6 +53,7 @@ class PipelineDeduplicator:
         shingle_size: int = 5,
         num_perm: int = 64,
         num_bands: int = 16,
+        max_capacity: int = 25000,
     ) -> None:
         self.enable_exact = enable_exact
         self.enable_near = enable_near
@@ -59,11 +62,13 @@ class PipelineDeduplicator:
         self.num_perm = num_perm
         self.num_bands = min(num_bands, num_perm)
         self.rows_per_band = num_perm // self.num_bands
+        self.max_capacity = max_capacity
 
-        # Exact dedup hash set
-        self.seen_exact_hashes: Set[str] = set()
+        # Bounded Exact dedup integer hash set
+        self.seen_exact_hashes: Set[int] = set()
+        self.exact_hash_queue: deque = deque(maxlen=max_capacity * 2)
 
-        # MinHash engine and LSH Buckets
+        # MinHash engine and Bounded LSH Buckets
         self.minhash = MinHash(num_perm=num_perm)
         self.lsh_buckets: Dict[Tuple[int, Tuple[int, ...]], List[int]] = {}
         self.seen_signatures: List[np.ndarray] = []
@@ -89,25 +94,49 @@ class PipelineDeduplicator:
 
     def is_duplicate(self, text: str) -> Tuple[bool, Optional[str]]:
         """
-        Check if document is an exact or near duplicate using O(1) LSH lookups.
+        Check if document is an exact or near duplicate using O(1) bounded LSH lookups.
         
         Returns:
             (is_duplicate_bool, reason_or_None)
         """
         self.total_seen += 1
 
-        # 1. Exact SHA-256 Deduplication
+        # 1. Exact Deduplication via fast 64-bit Integer Hash
         if self.enable_exact:
-            doc_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
-            if doc_hash in self.seen_exact_hashes:
+            import zlib
+            doc_int_hash = zlib.crc32(text.encode("utf-8"))
+            if doc_int_hash in self.seen_exact_hashes:
                 self.exact_dups += 1
                 return True, "EXACT_DUPLICATE"
-            self.seen_exact_hashes.add(doc_hash)
 
-        # 2. Fast LSH Near Deduplication
+            if len(self.exact_hash_queue) == self.exact_hash_queue.maxlen:
+                oldest = self.exact_hash_queue.popleft()
+                self.seen_exact_hashes.discard(oldest)
+
+            self.seen_exact_hashes.add(doc_int_hash)
+            self.exact_hash_queue.append(doc_int_hash)
+
+        # 2. Fast Bounded LSH Near Deduplication
         if self.enable_near:
             shingles = self._get_shingles(text)
             sig = self.minhash.compute_signature(shingles)
+
+            # Prevent unbounded LSH growth by rotating when max_capacity is reached
+            if len(self.seen_signatures) >= self.max_capacity:
+                # Retain the most recent half of signatures to preserve local deduplication
+                retain_count = self.max_capacity // 2
+                self.seen_signatures = self.seen_signatures[-retain_count:]
+                # Rebuild LSH index for retained signatures
+                self.lsh_buckets.clear()
+                for s_id, s_sig in enumerate(self.seen_signatures):
+                    for b in range(self.num_bands):
+                        start = b * self.rows_per_band
+                        b_slice = tuple(int(x) for x in s_sig[start : start + self.rows_per_band])
+                        b_key = (b, b_slice)
+                        if b_key not in self.lsh_buckets:
+                            self.lsh_buckets[b_key] = []
+                        self.lsh_buckets[b_key].append(s_id)
+
             sig_id = len(self.seen_signatures)
 
             # Check matching candidate buckets across bands
@@ -123,11 +152,12 @@ class PipelineDeduplicator:
 
             # Compare only against candidates in matched buckets (O(1) average)
             for cand_id in candidate_ids:
-                existing_sig = self.seen_signatures[cand_id]
-                sim = MinHash.jaccard_similarity(sig, existing_sig)
-                if sim >= self.minhash_threshold:
-                    self.near_dups += 1
-                    return True, f"NEAR_DUPLICATE (similarity={sim:.2f})"
+                if cand_id < len(self.seen_signatures):
+                    existing_sig = self.seen_signatures[cand_id]
+                    sim = MinHash.jaccard_similarity(sig, existing_sig)
+                    if sim >= self.minhash_threshold:
+                        self.near_dups += 1
+                        return True, f"NEAR_DUPLICATE (similarity={sim:.2f})"
 
             # Store signature and index into LSH buckets
             self.seen_signatures.append(sig)
