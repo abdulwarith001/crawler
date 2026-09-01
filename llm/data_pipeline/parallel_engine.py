@@ -70,6 +70,7 @@ def _worker_process_loop(
                     domain=domain,
                     worker_id=worker_id,
                     split_name=split_name,
+                    on_shard_created=lambda sh_info: result_queue.put({"type": "shard_created", "info": sh_info}),
                 )
             return writers[domain][split_name]
 
@@ -308,6 +309,17 @@ class ParallelShardingEngine:
                         total_tokens_written += toks
                         total_docs_seen += msg.get("docs_seen", 0)
                         total_docs_kept += msg.get("docs_kept", 0)
+                    elif msg.get("type") == "shard_created":
+                        sh_info = msg.get("info", {})
+                        shard_name = sh_info.get("shard_file", "shard.bin")
+                        tok_count = sh_info.get("tokens", 0)
+                        dom_name = sh_info.get("domain", domain)
+                        split_name = sh_info.get("split", "train")
+                        size_mb = sh_info.get("size_bytes", 0) / (1024 * 1024)
+                        sys.stdout.write(
+                            f"\n  ✨ [{dom_name.upper()}:{split_name.upper()}] Finalized Shard: {shard_name} ({tok_count:,} tokens, {size_mb:.1f} MB) ➔ Ready for GPU!\n"
+                        )
+                        sys.stdout.flush()
                     elif msg.get("type") == "error":
                         raise RuntimeError(f"Worker {msg.get('worker_id')} failed: {msg.get('error')}\n{msg.get('traceback')}")
 

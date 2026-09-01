@@ -28,6 +28,7 @@ class ShardWriter:
         domain: str = "general",
         worker_id: Optional[int] = None,
         split_name: str = "train",
+        on_shard_created: Optional[Any] = None,
     ) -> None:
         self.output_dir = output_dir
         self.tokens_per_shard = tokens_per_shard
@@ -35,6 +36,7 @@ class ShardWriter:
         self.domain = domain
         self.worker_id = worker_id
         self.split_name = split_name
+        self.on_shard_created = on_shard_created
         os.makedirs(output_dir, exist_ok=True)
 
         self.shard_index: int = 0
@@ -102,15 +104,25 @@ class ShardWriter:
             sha256 = self.hasher.hexdigest()
             shard_filename = os.path.basename(self.final_file_path)
 
-            self.written_shards.append({
+            shard_info = {
                 "shard_file": shard_filename,
                 "shard_path": self.final_file_path,
                 "tokens": self.current_shard_tokens,
                 "size_bytes": file_size,
                 "sha256": sha256,
                 "shard_index": self.shard_index,
-            })
+                "domain": self.domain,
+                "split": self.split_name,
+                "worker_id": self.worker_id,
+            }
+            self.written_shards.append(shard_info)
             self.shard_index += 1
+
+            if self.on_shard_created:
+                try:
+                    self.on_shard_created(shard_info)
+                except Exception:
+                    pass
 
     def close(self) -> List[Dict[str, Any]]:
         """Flush and finalize active disk shard."""
