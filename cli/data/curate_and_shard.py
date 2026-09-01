@@ -65,11 +65,42 @@ def main():
     print("=" * 80)
     print()
 
-    # Load Tokenizer if exists or initialize fallback
+    # Enforce strict tokenizer presence (Hard fail if missing)
+    tokenizer_path = config.tokenizer.path
+    tok_json = os.path.join(tokenizer_path, "tokenizer.json")
+    tok_vocab = os.path.join(tokenizer_path, "vocab.json")
+
+    if not os.path.exists(tokenizer_path) or (not os.path.exists(tok_json) and not os.path.exists(tok_vocab)):
+        print(f"\n❌ FATAL ERROR: Required Tokenizer not found at '{tokenizer_path}'!", file=sys.stderr)
+        print("   The Data Curation & Binary Sharding Engine requires a trained production tokenizer to encode token IDs.", file=sys.stderr)
+        print("   👉 To train the tokenizer:  PYTHONPATH=. python3 cli/pretraining/train_tokenizer.py --config config/yaml/tokenizer.yaml", file=sys.stderr)
+        print("   👉 To restore from cloud:   ./bin/restore.sh --stage models\n", file=sys.stderr)
+        sys.exit(1)
+
     try:
-        tokenizer = Tokenizer.from_directory(config.tokenizer.path)
-    except Exception:
-        tokenizer = Tokenizer()
+        from tokenizers import Tokenizer as HFTokenizer
+        if os.path.exists(tok_json):
+            hf_tok = HFTokenizer.from_file(tok_json)
+            # Wrap fast Rust tokenizer to match Tokenizer interface
+            class FastTokenizerWrapper:
+                def __init__(self, raw_tok):
+                    self.raw = raw_tok
+                def encode(self, text, allowed_special=True):
+                    return self.raw.encode(text).ids
+                def decode(self, ids, skip_special_tokens=False):
+                    return self.raw.decode(ids, skip_special_tokens=skip_special_tokens)
+            tokenizer = FastTokenizerWrapper(hf_tok)
+            print(f"  [Tokenizer Engine] Loaded Fast Rust Tokenizer from '{tok_json}' (Vocab: {hf_tok.get_vocab_size():,}) [✔]")
+        else:
+            tokenizer = Tokenizer.load(tokenizer_path)
+            print(f"  [Tokenizer Engine] Loaded Custom Tokenizer from '{tokenizer_path}' [✔]")
+    except Exception as e:
+        try:
+            tokenizer = Tokenizer.load(tokenizer_path)
+            print(f"  [Tokenizer Engine] Loaded Custom Tokenizer from '{tokenizer_path}' [✔]")
+        except Exception as err:
+            print(f"\n❌ FATAL ERROR: Failed to load tokenizer from '{tokenizer_path}': {err}", file=sys.stderr)
+            sys.exit(1)
 
     sources_to_run = [args.source] if args.source else list(config.sources.keys())
     domain_reports = {}
