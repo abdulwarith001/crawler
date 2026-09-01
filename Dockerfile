@@ -21,7 +21,10 @@ COPY . .
 # Build-time verification
 RUN python3 -c "import torch; import yaml; import tokenizers; import datasets; import llm; print('✅ PyTorch & Project Modules Verified Successfully!')"
 
+# Install container entrypoint to unconditionally launch JupyterLab on boot
+COPY bin/entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
 WORKDIR /workspace
 
-# RunPod native entrypoint starts JupyterLab on port 8888 and SSH on port 22
-CMD ["/start.sh"]
+ENTRYPOINT ["/entrypoint.sh"]

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Master Container Entrypoint for RunPod
+# ==============================================================================
+# Unconditionally starts JupyterLab on port 8888 with all reverse proxy / CORS
+# flags enabled, and then hands execution to RunPod's native /start.sh supervisor.
+# ==============================================================================
+
+set -e
+
+echo "🚀 Starting JupyterLab on Port 8888 (with RunPod Reverse Proxy & CORS support)..."
+nohup jupyter lab \
+  --ip=0.0.0.0 \
+  --port=8888 \
+  --no-browser \
+  --allow-root \
+  --ServerApp.allow_origin='*' \
+  --ServerApp.allow_remote_access=True \
+  --ServerApp.disable_check_xsrf=True \
+  --ServerApp.token='' \
+  --ServerApp.password='' \
+  --ServerApp.root_dir=/workspace/crawler > /tmp/jupyter.log 2>&1 &
+
+echo "✅ JupyterLab launched in background. Executing RunPod supervisor..."
+
+if [ -f "/start.sh" ]; then
+  exec /start.sh "$@"
+else
+  exec "$@"
+fi
