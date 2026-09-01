@@ -229,9 +229,21 @@ def run_training(
             print("[Optimization] Activation Checkpointing enabled for all GPTTransformerBlocks.")
 
     # 4. Resolve Dataset (Sharded Shards or single train.bin)
+    train_file = os.path.join(dataset_dir, "train.bin")
     shards = glob.glob(os.path.join(dataset_dir, "**", "*.bin"), recursive=True)
 
-    train_file = os.path.join(dataset_dir, "train.bin")
+    # Gracefully wait if background sharder is actively generating its first batch of shards
+    if not shards and not os.path.exists(train_file) and not demo:
+        tmp_files = glob.glob(os.path.join(dataset_dir, "**", "*.tmp"), recursive=True)
+        if tmp_files:
+            if is_rank_0():
+                print(f"[Dataset Notice] Active streaming sharder detected. Waiting for first finalized shard in '{dataset_dir}'...")
+            for _ in range(30):
+                time.sleep(2.0)
+                shards = glob.glob(os.path.join(dataset_dir, "**", "*.bin"), recursive=True)
+                if shards:
+                    break
+
     if shards and not os.path.isfile(dataset_dir):
         # Default dtype to uint16 if vocab <= 65536
         cfg_dtype = resolved_config.get("dtype") if resolved_config else None
