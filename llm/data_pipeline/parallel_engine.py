@@ -284,22 +284,34 @@ class ParallelShardingEngine:
         last_print_t = start_t
         last_print_tokens = 0
 
-        # Producer feed loop
-        for s_name, (domain, stream) in sources.items():
-            print(f"\n📦 Feeding Stream: '{s_name}' [Domain: {domain.upper()}] ...")
-            target_for_domain = domain_targets.get(domain) if domain_targets else None
+        # Unified Multi-Domain Concurrent Producer feed loop
+        print(f"\n📦 Launching Unified Multi-Domain Stream across {len(sources)} sources: {', '.join(sources.keys())} ...")
+        active_streams: Dict[str, Tuple[str, Any]] = {s_name: (domain, iter(stream)) for s_name, (domain, stream) in sources.items()}
+        total_target_tokens = sum(domain_targets.values()) if domain_targets else None
 
-            doc_batch: List[Dict[str, Any]] = []
-            for doc in stream:
+        while active_streams:
+            sources_exhausted = []
+            for s_name in list(active_streams.keys()):
+                domain, stream_iter = active_streams[s_name]
+                target_for_domain = domain_targets.get(domain) if domain_targets else None
+
                 # Check domain budget
                 if target_for_domain and domain_tokens.get(domain, 0) >= target_for_domain:
-                    print(f"  🏁 Domain '{domain}' reached target {target_for_domain:,} tokens! Stopping source feed.")
-                    break
+                    print(f"\n  🏁 Source '{s_name}' [{domain.upper()}] reached target budget {target_for_domain:,} tokens!")
+                    sources_exhausted.append(s_name)
+                    continue
 
-                doc_batch.append(doc)
-                if len(doc_batch) >= self.batch_size:
+                doc_batch: List[Dict[str, Any]] = []
+                try:
+                    for _ in range(self.batch_size):
+                        doc = next(stream_iter)
+                        doc_batch.append(doc)
+                except StopIteration:
+                    print(f"\n  🏁 Source '{s_name}' [{domain.upper()}] reached end of dataset stream.")
+                    sources_exhausted.append(s_name)
+
+                if doc_batch:
                     task_queue.put((domain, doc_batch), block=True)
-                    doc_batch = []
 
                 # Drain result queue non-blocking
                 while not result_queue.empty():
@@ -331,9 +343,10 @@ class ParallelShardingEngine:
                     dt = max(now - last_print_t, 1e-5)
                     tok_diff = total_tokens_written - last_print_tokens
                     speed = tok_diff / dt
-                    target_str = f"/{target_for_domain:,}" if target_for_domain else ""
+                    target_str = f"/{total_target_tokens:,}" if total_target_tokens else ""
+                    active_doms = "|".join(sorted(set(v[0].upper()[:4] for v in active_streams.values())))
                     sys.stdout.write(
-                        f"\r  ⚡ [{domain.upper()}] Ingested: {total_docs_seen:,} | "
+                        f"\r  ⚡ [{active_doms}] Ingested: {total_docs_seen:,} | "
                         f"Kept: {total_docs_kept:,} | Tokens: {total_tokens_written:,}{target_str} | "
                         f"Workers: {len(workers)} | Speed: {speed:,.0f} tok/s   "
                     )
@@ -341,8 +354,9 @@ class ParallelShardingEngine:
                     last_print_t = now
                     last_print_tokens = total_tokens_written
 
-            if doc_batch:
-                task_queue.put((domain, doc_batch), block=True)
+            for ex_src in sources_exhausted:
+                if ex_src in active_streams:
+                    del active_streams[ex_src]
 
         # Send sentinels to all workers
         for _ in workers:
