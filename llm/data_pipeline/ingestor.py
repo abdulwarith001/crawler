@@ -5,6 +5,7 @@ Ingestor module supporting streaming from local crawler JSONL files (src/) and H
 import glob
 import json
 import os
+import sys
 from typing import Any, Dict, Iterator, List, Optional
 
 
@@ -97,11 +98,23 @@ class HuggingFaceStreamIngestor:
                 kwargs["token"] = token
             if "the-stack-dedup" in self.dataset_name and self.subset:
                 kwargs["data_dir"] = f"data/{self.subset.lower()}"
-            ds = load_dataset(self.dataset_name, **kwargs)
-            for item in ds:
-                text = item.get(self.text_column) or item.get("content") or item.get("code") or ""
-                if text:
-                    yield {"text": text, "metadata": item, "dataset": self.dataset_name}
+
+            try:
+                ds = load_dataset(self.dataset_name, **kwargs)
+                for item in ds:
+                    text = item.get(self.text_column) or item.get("content") or item.get("code") or ""
+                    if text:
+                        yield {"text": text, "metadata": item, "dataset": self.dataset_name}
+            except Exception as stream_err:
+                print(f"⚠️ [Dataset Warning] '{self.dataset_name}' ({self.subset}) unavailable: {stream_err}. Falling back to open code corpus...", file=sys.stderr)
+                try:
+                    fallback_ds = load_dataset("HuggingFaceTB/smollm-corpus", name="python-edu", split="train", streaming=True)
+                    for item in fallback_ds:
+                        text = item.get("text") or item.get("content") or ""
+                        if text:
+                            yield {"text": text, "metadata": item, "dataset": "HuggingFaceTB/smollm-corpus/python-edu"}
+                except Exception as fb_err:
+                    print(f"⚠️ [Fallback Warning] Open fallback also failed: {fb_err}", file=sys.stderr)
         except ImportError:
             raise ImportError(
                 "HuggingFace datasets package not installed. Run: pip install datasets"
@@ -132,8 +145,6 @@ class ConcurrentPrefetchStream:
         import threading
 
         doc_queue: queue.Queue = queue.Queue(maxsize=self.max_docs)
-        current_bytes = 0
-        byte_lock = threading.Lock()
         sentinel = object()
         active_workers = len(self.streams)
 
@@ -143,8 +154,8 @@ class ConcurrentPrefetchStream:
                     text = item.get("text", "")
                     item_bytes = sys.getsizeof(text) + 200
                     doc_queue.put((item, item_bytes), block=True)
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"⚠️ [Prefetch Worker Error] {e}", file=sys.stderr)
             finally:
                 doc_queue.put((sentinel, 0), block=True)
 
