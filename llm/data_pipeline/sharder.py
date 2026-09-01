@@ -4,6 +4,7 @@ ParallelTokenizerSharder (Stages 6 & 7) streaming tokens into dynamic 50M-token 
 
 import hashlib
 import os
+import sys
 from typing import Any, Callable, Dict, Iterator, List, Optional
 import numpy as np
 
@@ -118,10 +119,13 @@ class DataPipelineOrchestrator:
         self.documents_kept: int = 0
         self.documents_filtered: int = 0
 
-    def process_document_stream(self, document_stream: Iterator[Dict[str, Any]]) -> Dict[str, Any]:
-        """
-        Stream documents through all 8 stages and write into binary shards.
-        """
+        import time
+        start_t = time.time()
+        last_print_t = start_t
+        last_print_tokens = 0
+
+        target_total_tokens = self.tokens_per_shard * (self.max_shards or 1)
+
         for doc in document_stream:
             if self.max_shards and len(self.shard_writer.written_shards) >= self.max_shards:
                 break
@@ -170,6 +174,28 @@ class DataPipelineOrchestrator:
             # 7. Sharding
             self.shard_writer.add_tokens(token_ids)
             self.documents_kept += 1
+
+            # Live Progress Display every 2 seconds or 1,000 docs
+            now = time.time()
+            if now - last_print_t >= 2.0 or self.documents_seen % 1000 == 0:
+                cur_tokens = self.shard_writer.total_tokens_written + len(self.shard_writer.buffer)
+                tok_diff = cur_tokens - last_print_tokens
+                dt = max(now - last_print_t, 1e-5)
+                tok_per_sec = tok_diff / dt
+                pct = min(100.0, (cur_tokens / max(target_total_tokens, 1)) * 100)
+                shards_created = len(self.shard_writer.written_shards)
+                sys.stdout.write(
+                    f"\r  ⚡ [{self.domain.upper()}] Ingested: {self.documents_seen:,} docs | "
+                    f"Tokens: {cur_tokens:,} / {target_total_tokens:,} ({pct:.1f}%) | "
+                    f"Shards: {shards_created} | Speed: {tok_per_sec:,.0f} tok/s   "
+                )
+                sys.stdout.flush()
+                last_print_t = now
+                last_print_tokens = cur_tokens
+
+        # Clear carriage return line
+        sys.stdout.write("\n")
+        sys.stdout.flush()
 
         # Close shard writer
         shards_info = self.shard_writer.close()

@@ -3,6 +3,7 @@ End-to-End Smoke Test for SFT Training, Checkpoint Reloading, and Loss Behavior.
 """
 
 import os
+import pytest
 import tempfile
 import torch
 from torch.utils.data import DataLoader
