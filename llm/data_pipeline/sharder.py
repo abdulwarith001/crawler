@@ -38,8 +38,22 @@ class ShardWriter:
         self.split_name = split_name
         self.on_shard_created = on_shard_created
         os.makedirs(output_dir, exist_ok=True)
-
+        # Auto-detect existing shards to ensure safe resumption
         self.shard_index: int = 0
+        if os.path.exists(output_dir):
+            prefix = f"shard_w{worker_id:02d}_" if worker_id is not None else "shard_"
+            existing = [f for f in os.listdir(output_dir) if f.startswith(prefix) and f.endswith(".bin")]
+            if existing:
+                indices = []
+                for f in existing:
+                    try:
+                        num_part = f[len(prefix):].replace(".bin", "").split("_")[-1]
+                        indices.append(int(num_part))
+                    except ValueError:
+                        pass
+                if indices:
+                    self.shard_index = max(indices) + 1
+
         self.total_tokens_written: int = 0
         self.written_shards: List[Dict[str, Any]] = []
         
@@ -51,6 +65,7 @@ class ShardWriter:
 
     def _open_new_shard(self) -> None:
         """Open a new temporary binary shard file on disk."""
+        os.makedirs(self.output_dir, exist_ok=True)
         if self.worker_id is not None:
             shard_filename = f"shard_w{self.worker_id:02d}_{self.shard_index:05d}.bin"
         else:

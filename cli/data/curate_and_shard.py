@@ -9,6 +9,7 @@ Usage:
 
 import argparse
 import glob
+import json
 import os
 import sys
 from typing import Any, Dict, List, Optional, Tuple
@@ -99,6 +100,17 @@ def main():
         sys.exit(1)
 
     sources_to_run = [args.source] if args.source else list(config.sources.keys())
+    # Load existing stream state for safe resumption without re-reading processed rows
+    state_file = os.path.join(output_base_dir, "sharding_state.json")
+    stream_state: Dict[str, Any] = {}
+    if os.path.exists(state_file):
+        try:
+            with open(state_file, "r", encoding="utf-8") as f:
+                stream_state = json.load(f)
+            print(f"🔄 Resuming from existing sharding state in '{state_file}'...")
+        except Exception:
+            stream_state = {}
+
     prepared_sources: Dict[str, Tuple[str, Any]] = {}
     domain_targets: Dict[str, int] = {}
 
@@ -108,6 +120,9 @@ def main():
             continue
 
         s_cfg = config.sources[s_name]
+        skip_docs_count = stream_state.get(s_name, {}).get("docs_consumed", 0)
+        if skip_docs_count > 0:
+            print(f"  ⏭️ Fast-forwarding '{s_name}' by skipping {skip_docs_count:,} previously sharded documents.")
 
         # Calculate target tokens
         source_target_tokens = None
@@ -118,14 +133,16 @@ def main():
         # 1. Ingest Stream
         if s_cfg.sub_sources:
             streams = []
+            per_sub_skip = skip_docs_count // max(1, len(s_cfg.sub_sources))
             for sub in s_cfg.sub_sources:
                 if sub.type == "local" and sub.input_path and (os.path.exists(sub.input_path) or glob.glob(sub.input_path)):
-                    sub_ingestor = LocalCorpusIngestor(sub.input_path)
+                    sub_ingestor = LocalCorpusIngestor(sub.input_path, skip_docs=per_sub_skip)
                     streams.append(sub_ingestor.stream_documents())
                 elif sub.dataset_name:
                     sub_ingestor = HuggingFaceStreamIngestor(
                         dataset_name=sub.dataset_name,
                         subset=sub.subset,
+                        skip_docs=per_sub_skip,
                     )
                     streams.append(sub_ingestor.stream_documents())
 
@@ -135,12 +152,13 @@ def main():
                 max_memory_mb=getattr(config.prefetch, "max_memory_mb", 8192),
             )
         elif s_cfg.type == "local" and s_cfg.input_path and (os.path.exists(s_cfg.input_path) or glob.glob(s_cfg.input_path)):
-            ingestor = LocalCorpusIngestor(s_cfg.input_path)
+            ingestor = LocalCorpusIngestor(s_cfg.input_path, skip_docs=skip_docs_count)
             doc_stream = ingestor.stream_documents()
         elif s_cfg.fallback_dataset_name:
             ingestor = HuggingFaceStreamIngestor(
                 dataset_name=s_cfg.fallback_dataset_name,
                 subset=s_cfg.subset,
+                skip_docs=skip_docs_count,
             )
             doc_stream = ingestor.stream_documents()
         elif s_cfg.type in ("hf_stream", "hf_dataset") and s_cfg.dataset_name:
@@ -159,11 +177,13 @@ def main():
                     "shell": "shell",
                 }
                 streams = []
+                per_lang_skip = skip_docs_count // max(1, len(s_cfg.languages))
                 for lang in s_cfg.languages:
                     mapped_lang = STACK_DIR_MAP.get(lang.lower(), lang.lower())
                     ingestor = HuggingFaceStreamIngestor(
                         dataset_name=s_cfg.dataset_name,
                         subset=mapped_lang,
+                        skip_docs=per_lang_skip,
                     )
                     streams.append(ingestor.stream_documents())
 
@@ -176,6 +196,7 @@ def main():
                 ingestor = HuggingFaceStreamIngestor(
                     dataset_name=s_cfg.dataset_name,
                     subset=s_cfg.subset,
+                    skip_docs=skip_docs_count,
                 )
                 doc_stream = ingestor.stream_documents()
         else:

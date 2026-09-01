@@ -14,8 +14,9 @@ class LocalCorpusIngestor:
     Ingests cleaned JSONL or text document streams from local directories or TypeScript crawler outputs.
     """
 
-    def __init__(self, input_path: str) -> None:
+    def __init__(self, input_path: str, skip_docs: int = 0) -> None:
         self.input_path = input_path
+        self.skip_docs = skip_docs
         self.files: List[str] = []
 
         if os.path.isfile(input_path):
@@ -31,6 +32,7 @@ class LocalCorpusIngestor:
         """
         Yield document dictionaries: {"text": ..., "metadata": ...}
         """
+        skipped = 0
         for filepath in self.files:
             if filepath.endswith(".jsonl"):
                 with open(filepath, "r", encoding="utf-8") as f:
@@ -42,6 +44,9 @@ class LocalCorpusIngestor:
                                 text = data.get("text") or data.get("content") or data.get("code") or ""
                                 meta = {k: v for k, v in data.items() if k not in ("text", "content", "code")}
                                 if text:
+                                    if skipped < self.skip_docs:
+                                        skipped += 1
+                                        continue
                                     yield {"text": text, "metadata": meta, "source_file": filepath}
                             except json.JSONDecodeError:
                                 continue
@@ -53,10 +58,16 @@ class LocalCorpusIngestor:
                             for item in data:
                                 text = item.get("text") or item.get("content") or ""
                                 if text:
+                                    if skipped < self.skip_docs:
+                                        skipped += 1
+                                        continue
                                     yield {"text": text, "metadata": item, "source_file": filepath}
                         elif isinstance(data, dict):
                             text = data.get("text") or data.get("content") or ""
                             if text:
+                                if skipped < self.skip_docs:
+                                    skipped += 1
+                                    continue
                                 yield {"text": text, "metadata": data, "source_file": filepath}
                     except json.JSONDecodeError:
                         continue
@@ -64,6 +75,9 @@ class LocalCorpusIngestor:
                 with open(filepath, "r", encoding="utf-8") as f:
                     content = f.read()
                     if content:
+                        if skipped < self.skip_docs:
+                            skipped += 1
+                            continue
                         yield {"text": content, "metadata": {}, "source_file": filepath}
 
 
@@ -78,11 +92,13 @@ class HuggingFaceStreamIngestor:
         subset: Optional[str] = None,
         split: str = "train",
         text_column: str = "text",
+        skip_docs: int = 0,
     ) -> None:
         self.dataset_name = dataset_name
         self.subset = subset
         self.split = split
         self.text_column = text_column
+        self.skip_docs = skip_docs
 
     def stream_documents(self) -> Iterator[Dict[str, Any]]:
         """
@@ -100,6 +116,9 @@ class HuggingFaceStreamIngestor:
                 kwargs.pop("name", None)
 
             ds = load_dataset(self.dataset_name, **kwargs)
+            if self.skip_docs > 0:
+                ds = ds.skip(self.skip_docs)
+
             for item in ds:
                 text = item.get(self.text_column) or item.get("content") or item.get("code") or ""
                 if text:

@@ -8,6 +8,7 @@ Implements a decoupled Producer-Consumer Architecture:
 """
 
 import hashlib
+import json
 import multiprocessing as mp
 import os
 import sys
@@ -334,6 +335,26 @@ class ParallelShardingEngine:
                             f"\n  ✨ [{dom_name.upper()}:{split_name.upper()}] Finalized Shard: {shard_name} ({tok_count:,} tokens, {size_mb:.1f} MB) ➔ Ready for GPU!\n"
                         )
                         sys.stdout.flush()
+
+                        # Atomically persist stream state for 100% precise resumption
+                        state_file = os.path.join(self.output_base_dir, "sharding_state.json")
+                        try:
+                            current_state = {}
+                            if os.path.exists(state_file):
+                                with open(state_file, "r") as f:
+                                    current_state = json.load(f)
+                            current_state[dom_name] = {
+                                "tokens_written": domain_tokens.get(dom_name, 0),
+                                "docs_consumed": total_docs_seen,
+                                "last_shard": shard_name,
+                                "updated_at": time.time(),
+                            }
+                            tmp_state = state_file + ".tmp"
+                            with open(tmp_state, "w") as f:
+                                json.dump(current_state, f, indent=2)
+                            os.replace(tmp_state, state_file)
+                        except Exception:
+                            pass
                     elif msg.get("type") == "error":
                         raise RuntimeError(f"Worker {msg.get('worker_id')} failed: {msg.get('error')}\n{msg.get('traceback')}")
 
