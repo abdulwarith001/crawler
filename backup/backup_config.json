@@ -58,17 +58,18 @@
       "paths": ["checkpoints", "models/v3/checkpoints"]
     },
     "models": {
-      "enabled": false,
+      "enabled": true,
       "description": "Trained model weights and tokenizer files",
       "paths": ["models/v3/tokenizer", "models"]
     },
     "tokenizer_sample": {
-      "enabled": false,
+      "enabled": true,
       "description": "Production tokenizer multi-domain training sample and manifest",
       "paths": ["output/tokenizer"]
     },
+
     "binary_data": {
-      "enabled": true,
+      "enabled": false,
       "description": "Pre-tokenized binary dataset streams and shards (data/shards/**, corpus_manifest.json)",
       "paths": ["data/shards", "data"]
     },

@@ -16,8 +16,9 @@ special_tokens:
   - "</think>"
   - "<solution>"
   - "</solution>"
-normalizer: nfkc
+normalizer: nfc
 pretokenizer: production
 split_digits: true
 code_indentation_runs: true
 output_dir: models/v3/tokenizer
+

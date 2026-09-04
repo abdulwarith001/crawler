@@ -96,13 +96,15 @@ def resolve_backup_paths(config: Dict[str, Any], only: Optional[List[str]] = Non
     resolved_paths: List[str] = []
 
     for stage_name, stage_info in stages.items():
-        if not stage_info.get("enabled", False):
-            continue
-        if only and stage_name not in only:
+        if only:
+            if stage_name not in only:
+                continue
+        elif not stage_info.get("enabled", False):
             continue
         for p in stage_info.get("paths", []):
             if os.path.exists(p):
                 resolved_paths.append(p)
+
 
     return sorted(list(set(resolved_paths)))
 

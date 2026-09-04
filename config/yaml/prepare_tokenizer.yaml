@@ -1,14 +1,14 @@
-# Configuration for Tokenizer Corpus Preparation (Specialized Nylon 1.35B Assistant)
+# Nylon 1.35B Specialized Assistant — Tokenizer Corpus Preparation Config
 output_path: "output/tokenizer/train.txt"
 target_mb: 500
 seed: 42
 
 quotas:
-  knowledge: 0.40      # 40% High-Grade Knowledge & Text (200 MB)
-  conversation: 0.25   # 25% Multi-Turn Dialogue & Instructions (125 MB)
-  math: 0.15           # 15% Mathematical LaTeX & Reasoning (75 MB)
-  code: 0.15           # 15% Code, Technical Docs & Schemas (75 MB)
-  tool_seed: 0.05      # 5% Tool Calling & API Trajectories (25 MB)
+  educational: 0.40    # 40% High-Grade Knowledge & Text (FineWeb-Edu, 200 MB)
+  general: 0.25        # 25% Multi-Turn Dialogue & Instructions (UltraChat, 125 MB)
+  math: 0.15           # 15% Mathematical LaTeX & Reasoning (Open-Web-Math, 75 MB)
+  code: 0.15           # 15% Code, Technical Docs & Schemas (The Stack, 75 MB)
+  tool_calling: 0.05   # 5% Tool Calling Traces, JSON Schemas & Identifiers (25 MB)
 
 code_languages:
   python: 0.40
@@ -18,19 +18,29 @@ code_languages:
   bash: 0.10
 
 remote_datasets:
-  knowledge: "HuggingFaceFW/fineweb-edu"
-  knowledge_subset: "sample-10BT"
-  conversation: "HuggingFaceH4/ultrachat_200k"
-  math: "open-web-math/open-web-math"
-  code: "bigcode/the-stack-v2-dedup"
-  tool_seed: "glaiveai/glaive-function-calling-v2"
+  educational:
+    dataset: "HuggingFaceFW/fineweb-edu"
+    subset: "sample-10BT"
+  general:
+    dataset: "HuggingFaceH4/ultrachat_200k"
+    split: "train_sft"
+  math:
+    dataset: "open-web-math/open-web-math"
+  code:
+    dataset: "bigcode/the-stack-dedup"
+  tool_calling:
+    glaive: "glaiveai/glaive-function-calling-v2"
+    xlam: "Salesforce/xlam-function-calling-60k"
 
 normalization:
-  form: "NFKC"
+  natural_language: "NFKC"
+  code: "NFC"
+  math: "NFC"
+  tool_calling: "NFC"
   exact_dedup: true
 
 quality:
-  min_document_chars: 100
+  min_document_chars: 50  # Lowered slightly for tool schemas and short structured calls
   max_repetition_ratio: 0.20
 
 shuffle:
@@ -40,3 +50,4 @@ shuffle:
 statistics:
   enabled: true
   output_path: "output/tokenizer/corpus_manifest.json"
+

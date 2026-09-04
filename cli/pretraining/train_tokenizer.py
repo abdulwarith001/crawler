@@ -17,8 +17,13 @@ import os
 import sys
 from typing import List
 
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
 from llm.tokenizer.config import NormalizerConfig, TokenizerConfig
 from llm.tokenizer.tokenizer import Tokenizer
+
 
 
 def main(args_list: List[str] = None) -> int:
@@ -141,21 +146,21 @@ def main(args_list: List[str] = None) -> int:
     print("\nStarting Corpus Training & BPE Merge Operations...")
     t0 = time.time()
     try:
-        from tokenizers import Tokenizer as HFTokenizer
+        from tokenizers import Tokenizer as HFTokenizer, decoders, normalizers, pre_tokenizers
         from tokenizers.models import BPE
         from tokenizers.trainers import BpeTrainer
-        from tokenizers.pre_tokenizers import ByteLevel
-        from tokenizers.normalizers import NFKC
 
         hf_tok = HFTokenizer(BPE(unk_token="<unk>"))
-        hf_tok.normalizer = NFKC()
-        hf_tok.pre_tokenizer = ByteLevel()
+        norm_type = yaml_config.get("normalizer", "nfc").lower()
+        hf_tok.normalizer = normalizers.NFKC() if norm_type == "nfkc" else normalizers.NFC()
+        hf_tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False, use_regex=True)
+        hf_tok.decoder = decoders.ByteLevel()
 
         trainer = BpeTrainer(
             vocab_size=vocab_size,
             special_tokens=special_tokens,
             show_progress=True,
-            initial_alphabet=ByteLevel.alphabet(),
+            initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),
         )
         print(f"[Engine: Fast Rust BPE] Training {vocab_size:,} vocabulary on '{input_path}'...")
         hf_tok.train([input_path], trainer)
@@ -163,6 +168,7 @@ def main(args_list: List[str] = None) -> int:
         # Save tokenizer model artifacts
         os.makedirs(output_dir, exist_ok=True)
         hf_tok.save(os.path.join(output_dir, "tokenizer.json"))
+
 
         # Also serialize vocab.json and merges
         with open(os.path.join(output_dir, "vocab.json"), "w", encoding="utf-8") as f:

@@ -1,9 +1,9 @@
 {
   "manifest_version": "1.0",
-  "timestamp": "2026-09-01T00:39:55.095586+00:00",
-  "git_commit": "61be2469091a4fcdeaff9496b288bbc59139aaac",
-  "total_files": 33,
-  "total_bytes": 525501238,
+  "timestamp": "2026-09-04T13:06:00.835827+00:00",
+  "git_commit": "5a2c0bfbf46add1a791326eb5cf2f35a4162803f",
+  "total_files": 39,
+  "total_bytes": 543112399,
   "files": [
     {
       "path": "config/book_discovery.json",
@@ -97,8 +97,8 @@
     },
     {
       "path": "config/yaml/data_pipeline.yaml",
-      "size": 3828,
-      "sha256": "aa1f70975997e3b3e6fb729f1041beb2bd385f2534e671fd938f32430712987a"
+      "size": 5434,
+      "sha256": "c99ff1c4cefc2ba28e1686eb8854c1b41aa62cea6fb89d668dfc95580368151c"
     },
     {
       "path": "config/yaml/dpo.yaml",
@@ -127,8 +127,8 @@
     },
     {
       "path": "config/yaml/prepare_tokenizer.yaml",
-      "size": 1350,
-      "sha256": "aadaea09ff383428a8ff19b0f366dcf00a31950c97dcff11f4e3f445d68c75f0"
+      "size": 1409,
+      "sha256": "e1ea0af019a8fb9c1d73ab8d4272a6580841c4039dfe9cdbf126b520e824e994"
     },
     {
       "path": "config/yaml/sft.yaml",
@@ -147,13 +147,13 @@
     },
     {
       "path": "config/yaml/tokenizer.yaml",
-      "size": 347,
-      "sha256": "5e1c041032852d8f82d84af10323a058e35157a311474f24c5c795fcfaf7ab85"
+      "size": 473,
+      "sha256": "831d206d4dfd6462b4e8099a31c25ea69d1469bf1e2849b3c94359baebacb7df"
     },
     {
       "path": "config/yaml/train.yaml",
-      "size": 1926,
-      "sha256": "ddb828f03ef17f80bbe5323e0e9b6b848f879508f0f7871892f8b101b5cdfdd8"
+      "size": 2241,
+      "sha256": "2315d2eb394918ab064a05cc23151b6a0ab0f097b461a8cc8cce7fa769dc421a"
     },
     {
       "path": "config/yaml/verifiable_rl.yaml",
@@ -161,14 +161,44 @@
       "sha256": "f2a2eb91a9bf68341269dd24d7337fa1bb463c456d5a5cb9faea81d180ac28ec"
     },
     {
+      "path": "models/tokenizer/tokenizer.json",
+      "size": 4654759,
+      "sha256": "d88a78ba7c4fc7c91adb51e71d69f872e470f4d437eb5d9985d602aead22afa5"
+    },
+    {
+      "path": "models/tokenizer/tokenizer.stats.json",
+      "size": 327,
+      "sha256": "0f1e75c9f5d063a4edd1ef9bbc70279efff8d0c68c087dc8ef6d11e6d230cf97"
+    },
+    {
+      "path": "models/tokenizer/vocab.json",
+      "size": 1310531,
+      "sha256": "6909b6d1359f55d16017511a45ca60661fae89fb94a2be9769d1fcd381e335a9"
+    },
+    {
+      "path": "models/v3/tokenizer/tokenizer.json",
+      "size": 4666407,
+      "sha256": "4d766f9b60d5b8129792c6449b1c217a5f7b1af9aebdec48d45d5d5e390b7686"
+    },
+    {
+      "path": "models/v3/tokenizer/tokenizer.stats.json",
+      "size": 460,
+      "sha256": "e937dc675e40a71682dfa558e9b260f039a81f67190a94df8742a9b3aa45cff0"
+    },
+    {
+      "path": "models/v3/tokenizer/vocab.json",
+      "size": 1315905,
+      "sha256": "ece2342e97cc2dd5da12220f44b4420d4bc6c2f9725f4cd78a1f2e6e0543ed37"
+    },
+    {
       "path": "output/tokenizer/corpus_manifest.json",
-      "size": 587,
-      "sha256": "caa30ae3f060a4e9058d894330b13622ccba212209e31148684793d627df9d63"
+      "size": 994,
+      "sha256": "9b33151ebadcd3cfa5ebd5a84190d8e61f0a194b1b2314b7bfc35f3250a2a733"
     },
     {
       "path": "output/tokenizer/train.txt",
-      "size": 525212224,
-      "sha256": "655e28ac221e4082398c0e14362fc0f93e006582ccf61db997c67ac7b40340c6"
+      "size": 524889711,
+      "sha256": "c7049426e8219fde47fb9b1117bf414a940ec1a34ff170c3c551156c218ead63"
     }
   ]
 }
