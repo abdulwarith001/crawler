@@ -5,6 +5,7 @@ Ingestor module supporting streaming from local crawler JSONL files (src/) and H
 import glob
 import json
 import os
+import re
 import sys
 from typing import Any, Dict, Iterator, List, Optional
 
@@ -107,7 +108,7 @@ class HuggingFaceStreamIngestor:
         """
         try:
             from datasets import load_dataset
-            token = os.getenv("HF_TOKEN") or os.getenv("HUGGING_FACE_HUB_TOKEN") or True
+            token = os.getenv("HF_TOKEN") or os.getenv("HUGGING_FACE_HUB_TOKEN") or None
             kwargs = {"split": self.split, "streaming": True, "token": token}
             if self.subset:
                 kwargs["name"] = self.subset
@@ -115,18 +116,69 @@ class HuggingFaceStreamIngestor:
                 kwargs["data_dir"] = f"data/{self.subset.lower()}"
                 kwargs.pop("name", None)
 
-            ds = load_dataset(self.dataset_name, **kwargs)
+            ds = None
+            try:
+                ds = load_dataset(self.dataset_name, **kwargs)
+            except Exception as e:
+                err_msg = str(e)
+                if "Bad split" in err_msg or "Unknown split" in err_msg or "Available splits" in err_msg:
+                    for fallback_split in ("train_sft", "train_gen", "train", "default", "data"):
+                        if fallback_split in err_msg:
+                            kwargs["split"] = fallback_split
+                            ds = load_dataset(self.dataset_name, **kwargs)
+                            break
+                if ds is None:
+                    raise e
+
             if self.skip_docs > 0:
                 ds = ds.skip(self.skip_docs)
 
             for item in ds:
-                text = item.get(self.text_column) or item.get("content") or item.get("code") or ""
+                text = ""
+                if self.text_column in item and item[self.text_column]:
+                    text = item[self.text_column]
+                elif "content" in item and item["content"]:
+                    text = item["content"]
+                elif "code" in item and item["code"]:
+                    text = item["code"]
+                elif "messages" in item and isinstance(item["messages"], list):
+                    # ChatML format
+                    parts = []
+                    for msg in item["messages"]:
+                        role = msg.get("role", "user")
+                        cnt = msg.get("content", "")
+                        parts.append(f"<|im_start|>{role}\n{cnt}<|im_end|>")
+                    text = "\n".join(parts)
+                elif "conversation" in item and isinstance(item["conversation"], list):
+                    parts = []
+                    for msg in item["conversation"]:
+                        role = msg.get("role", msg.get("from", "user"))
+                        cnt = msg.get("content", msg.get("value", ""))
+                        parts.append(f"<|im_start|>{role}\n{cnt}<|im_end|>")
+                    text = "\n".join(parts)
+                elif "system" in item and "chat" in item and item["chat"]:
+                    sys_txt = item.get("system") or ""
+                    chat_txt = item.get("chat") or ""
+                    chat_formatted = chat_txt.replace("<functioncall>", "\n<|tool_call|>\n").replace("<FUNCTIONCALL>", "\n<|tool_call|>\n")
+                    chat_formatted = chat_formatted.replace("</functioncall>", "\n<|/tool_call|>\n").replace("</FUNCTIONCALL>", "\n<|/tool_call|>\n")
+                    chat_formatted = chat_formatted.replace("<functionresponse>", "\n<|tool_response|>\n").replace("<FUNCTIONRESPONSE>", "\n<|tool_response|>\n")
+                    chat_formatted = chat_formatted.replace("</functionresponse>", "\n<|/tool_response|>\n").replace("</FUNCTIONRESPONSE>", "\n<|/tool_response|>\n")
+                    chat_formatted = re.sub(r"(?:^|\n)USER:\s*", r"\n<|im_start|>user\n", chat_formatted)
+                    chat_formatted = re.sub(r"(?:^|\n)ASSISTANT:\s*", r"<|im_end|>\n<|im_start|>assistant\n", chat_formatted)
+                    chat_formatted = re.sub(r"(?:^|\n)FUNCTION RESPONSE:\s*", r"<|im_end|>\n<|im_start|>tool\n", chat_formatted)
+                    text = f"<|im_start|>system\n{sys_txt}<|im_end|>\n{chat_formatted}<|im_end|>" if sys_txt else f"{chat_formatted}<|im_end|>"
+                elif "prompt" in item and "response" in item:
+                    text = f"<|im_start|>user\n{item['prompt']}<|im_end|>\n<|im_start|>assistant\n{item['response']}<|im_end|>"
+                elif "question" in item and "response" in item:
+                    text = f"<|im_start|>user\n{item['question']}<|im_end|>\n<|im_start|>assistant\n{item['response']}<|im_end|>"
+
                 if text:
                     yield {"text": text, "metadata": item, "dataset": self.dataset_name}
         except ImportError:
             raise ImportError(
                 "HuggingFace datasets package not installed. Run: pip install datasets"
             )
+
 
 
 class ConcurrentPrefetchStream:

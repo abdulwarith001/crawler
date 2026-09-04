@@ -79,6 +79,7 @@ sources:
         filters: {min_edu_score: 4.0}
       - name: "cosmopedia-v2"
         dataset: "HuggingFaceTB/cosmopedia-v2"
+        subset: "cosmopedia-v2"
         weight: 0.15
       - name: "wikipedia"
         dataset: "wikimedia/wikipedia"
@@ -100,6 +101,7 @@ sources:
         weight: 0.50
       - name: "ultrachat"
         dataset: "HuggingFaceH4/ultrachat_200k"
+        split: "train_sft"
         weight: 0.30
       - name: "open-orca"
         dataset: "Open-Orca/OpenOrca"
@@ -112,16 +114,16 @@ sources:
     domain: "code"
     mixture_weight: 0.15
     sub_sources:
-      - name: "stack-v2-python"
-        dataset: "bigcode/the-stack-v2-dedup"
+      - name: "stack-python"
+        dataset: "bigcode/the-stack-dedup"
         subset: "Python"
         weight: 0.50
-      - name: "stack-v2-polyglot"
-        dataset: "bigcode/the-stack-v2-dedup"
+      - name: "stack-polyglot"
+        dataset: "bigcode/the-stack-dedup"
         subset: "TypeScript"
         weight: 0.30
-      - name: "stack-v2-structured"
-        dataset: "bigcode/the-stack-v2-dedup"
+      - name: "stack-structured"
+        dataset: "bigcode/the-stack-dedup"
         subset: "SQL"
         weight: 0.20
 
@@ -134,10 +136,12 @@ sources:
     sub_sources:
       - name: "open-web-math"
         dataset: "open-web-math/open-web-math"
-        weight: 0.60
-      - name: "proof-pile-2"
-        dataset: "EleutherAI/proof-pile-2"
-        weight: 0.40
+        weight: 0.70
+      - name: "auto-math-text"
+        dataset: "math-ai/AutoMathText"
+        weight: 0.30
+
+
 
   # ----------------------------------------------------------------------------
   # POOL 5: Tool & API Schemas (7.5B tokens max / 5% — Scarce Unique Seed)
@@ -148,7 +152,4 @@ sources:
     sub_sources:
       - name: "glaive-fc-v2"
         dataset: "glaiveai/glaive-function-calling-v2"
-        weight: 0.50
-      - name: "xlam-fc-60k"
-        dataset: "Salesforce/xlam-function-calling-60k"
-        weight: 0.50
+        weight: 1.00

@@ -1,0 +1,160 @@
+# ==============================================================================
+# 🚀 STAGE 2: SPECIALIST ANNEALING DATA PIPELINE CONFIGURATION (10B Tokens)
+# ==============================================================================
+# Model Target: 3B Modern Architecture (Nylon Specialized Foundation)
+# Objective: Saturated tool calling, schema precision, instruction following, and dialogue,
+#            with code, math, and knowledge replay anchors to prevent catastrophic forgetting.
+# Total Target: 10 Billion Tokens (~200 shards @ 50M tokens/shard)
+# Floor Threshold: 7 Billion Tokens (Never pad with synthetic duplicates; allow underfill)
+# ==============================================================================
+
+corpus:
+  name: "stage2_specialist_anneal_10b"
+  target_tokens: 10000000000          # 10 Billion tokens
+  min_tokens_required: 7000000000     # 7B minimum threshold (70% floor)
+
+quality_policy:
+  never_pad_with_low_quality_data: true
+  allow_underfill: true               # Strictly underfill rather than repeat samples
+  report_actual_tokens: true
+
+split:
+  train: 0.9800                       # 98.0% for pre-training updates (9.8B tokens)
+  val: 0.0100                         # 1.0% for validation tracking (100M tokens)
+  test: 0.0100                        # 1.0% for held-out benchmark evaluation (100M tokens)
+
+tokenizer:
+  path: "models/v3/tokenizer"
+  vocab_size: 65536                   # 16-bit unsigned integer boundary
+  dtype: "uint16"                     # Compact 16-bit integer tokens
+  special_tokens:
+    - "<pad>"
+    - "<unk>"
+    - "<bos>"
+    - "<eos>"
+    - "<|im_start|>"
+    - "<|im_end|>"
+    - "<|tool_call|>"
+    - "<|/tool_call|>"
+    - "<|tool_response|>"
+    - "<|/tool_response|>"
+    - "<think>"
+    - "</think>"
+    - "<solution>"
+    - "</solution>"
+  split_digits: true
+  code_indentation_runs: true
+
+prefetch:
+  max_memory_mb: 16384                # 16GB RAM buffer
+  max_docs: 50000
+  num_workers: 16                     # Parallel background download streams
+
+sharding:
+  tokens_per_shard: 50000000          # 50M tokens per binary shard (~100MB each)
+  max_shards: null                    # Governed by target tokens & allow_underfill
+  output_base_dir: "data/shards/stage2"
+  num_workers: 16
+
+deduplication:
+  exact_hash: true
+  minhash_lsh: true
+  minhash_threshold: 0.85
+  shingle_size: 5
+  num_perm: 128                       # High-precision MinHash
+
+decontamination:
+  check_contamination: true
+  n_gram_size: 13
+  benchmark_sets:
+    - "openai/openai_humaneval"
+    - "google-research-datasets/mbpp"
+    - "openai/gsm8k"
+
+# ==============================================================================
+# 🎯 STAGE 2 ANNEALING MIXTURE (10B Tokens Total)
+# ==============================================================================
+sources:
+  # ----------------------------------------------------------------------------
+  # POOL 1: Tool & Function Calling Trajectories (1.5B tokens / 15.0%)
+  # ----------------------------------------------------------------------------
+  tool_pool:
+    domain: "tool_calling"
+    mixture_weight: 0.1500
+    sub_sources:
+      - name: "glaive-fc-v2"
+        dataset: "glaiveai/glaive-function-calling-v2"
+        weight: 0.6667                # ~1.0B tokens (Public tool dialogues)
+      - name: "custom-verified-tools"
+        type: "local"
+        input_path: "data/custom_tools"
+        weight: 0.3333                # ~0.5B tokens (Our verified API schemas & negative loops)
+
+  # ----------------------------------------------------------------------------
+  # POOL 2: Strict Instruction Following & Formatting (2.5B tokens / 25.0%)
+  # ----------------------------------------------------------------------------
+  instruction_pool:
+    domain: "text"
+    mixture_weight: 0.2500
+    sub_sources:
+      - name: "open-orca"
+        dataset: "Open-Orca/OpenOrca"
+        weight: 0.6000                # ~1.5B tokens (Step-by-step reasoning & constraints)
+      - name: "ultrachat-constraints"
+        dataset: "HuggingFaceH4/ultrachat_200k"
+        split: "train_sft"
+        weight: 0.4000                # ~1.0B tokens (Structured instructions)
+
+  # ----------------------------------------------------------------------------
+  # POOL 3: High-Quality Multi-Turn Dialogue (2.0B tokens / 20.0%)
+  # ----------------------------------------------------------------------------
+  dialogue_pool:
+    domain: "text"
+    mixture_weight: 0.2000
+    sub_sources:
+      - name: "lmsys-chat"
+        dataset: "lmsys/lmsys-chat-1m"
+        weight: 1.0000                # ~2.0B tokens (Fluff-free conversational dynamics)
+
+  # ----------------------------------------------------------------------------
+  # POOL 4: Code Replay Anchor (2.0B tokens / 20.0%)
+  # ----------------------------------------------------------------------------
+  code_anchor:
+    domain: "code"
+    mixture_weight: 0.2000
+    sub_sources:
+      - name: "stack-python"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "Python"
+        weight: 0.5000                # ~1.0B tokens
+      - name: "stack-typescript"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "TypeScript"
+        weight: 0.2500                # ~0.5B tokens
+      - name: "stack-sql"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "SQL"
+        weight: 0.2500                # ~0.5B tokens
+
+  # ----------------------------------------------------------------------------
+  # POOL 5: Math & Reasoning Replay Anchor (1.0B tokens / 10.0%)
+  # ----------------------------------------------------------------------------
+  math_anchor:
+    domain: "math"
+    mixture_weight: 0.1000
+    sub_sources:
+      - name: "open-web-math"
+        dataset: "open-web-math/open-web-math"
+        weight: 1.0000                # ~1.0B tokens
+
+  # ----------------------------------------------------------------------------
+  # POOL 6: General Knowledge Replay Anchor (1.0B tokens / 10.0%)
+  # ----------------------------------------------------------------------------
+  knowledge_anchor:
+    domain: "text"
+    mixture_weight: 0.1000
+    sub_sources:
+      - name: "fineweb-edu"
+        dataset: "HuggingFaceFW/fineweb-edu"
+        weight: 1.0000                # ~1.0B tokens (Anti-forgetting anchor)
+        filters: { min_edu_score: 4.5 }

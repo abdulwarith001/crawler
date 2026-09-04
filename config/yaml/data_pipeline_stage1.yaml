@@ -1,0 +1,144 @@
+# ==============================================================================
+# 🚀 STAGE 1: FOUNDATION DATA PIPELINE CONFIGURATION (120B Tokens)
+# ==============================================================================
+# Model Target: 3B Modern Architecture (Nylon Specialized Foundation)
+# Objective: Build core reasoning, linguistic fluency, world knowledge, and code comprehension.
+# Total Target: 120 Billion Tokens (2,400 shards @ 50M tokens/shard)
+# ==============================================================================
+
+corpus:
+  name: "stage1_foundation_120b"
+  target_tokens: 120000000000 # 120 Billion tokens
+  min_tokens_required: 108000000000 # 108B minimum progress threshold
+
+quality_policy:
+  never_pad_with_low_quality_data: true
+  allow_underfill: true
+  report_actual_tokens: true
+
+split:
+  train: 0.9975 # 99.75% for pre-training (119.7B tokens)
+  val: 0.00125 # 0.125% for validation (150M tokens)
+  test: 0.00125 # 0.125% for held-out benchmark evaluation (150M tokens)
+
+tokenizer:
+  path: "models/v3/tokenizer"
+  vocab_size: 65536 # 16-bit unsigned integer boundary
+  dtype: "uint16" # Compact 16-bit integer tokens
+  special_tokens:
+    - "<pad>"
+    - "<unk>"
+    - "<bos>"
+    - "<eos>"
+    - "<|im_start|>"
+    - "<|im_end|>"
+    - "<|tool_call|>"
+    - "<|/tool_call|>"
+    - "<|tool_response|>"
+    - "<|/tool_response|>"
+    - "<think>"
+    - "</think>"
+    - "<solution>"
+    - "</solution>"
+  split_digits: true
+  code_indentation_runs: true
+
+prefetch:
+  max_memory_mb: 24576 # 24GB RAM prefetch queue buffer
+  max_docs: 100000 # Keep parallel workers saturated
+  num_workers: 32 # Parallel download streams
+
+sharding:
+  tokens_per_shard: 50000000 # 50M tokens per binary shard (~100MB each)
+  max_shards: null # Unlimited until target reached
+  output_base_dir: "data/shards/stage1"
+  num_workers: 32 # Parallel CPU worker processes
+
+deduplication:
+  exact_hash: true
+  minhash_lsh: true
+  minhash_threshold: 0.85
+  shingle_size: 5
+  num_perm: 128 # High-precision MinHash
+
+decontamination:
+  check_contamination: true
+  n_gram_size: 13
+  benchmark_sets:
+    - "openai/openai_humaneval"
+    - "google-research-datasets/mbpp"
+    - "openai/gsm8k"
+
+# ==============================================================================
+# 📚 STAGE 1 CORPUS MIXTURE (120B Tokens Total)
+# ==============================================================================
+sources:
+  # ----------------------------------------------------------------------------
+  # POOL 1: High-Grade Educational Knowledge & Textbooks (70.0B tokens / 58.33%)
+  # ----------------------------------------------------------------------------
+  knowledge_pool:
+    domain: "text"
+    mixture_weight: 0.5833
+    sub_sources:
+      - name: "fineweb-edu"
+        dataset: "HuggingFaceFW/fineweb-edu"
+        weight: 0.6429 # ~45.0B tokens (Score >= 4.0)
+        filters: { min_edu_score: 4.0 }
+      - name: "cosmopedia-v2"
+        dataset: "HuggingFaceTB/cosmopedia-v2"
+        subset: "cosmopedia-v2"
+        weight: 0.3571 # ~25.0B tokens (Synthetic textbooks & science)
+
+  # ----------------------------------------------------------------------------
+  # POOL 2: General Knowledge & Reference (15.0B tokens / 12.50%)
+  # ----------------------------------------------------------------------------
+  general_pool:
+    domain: "text"
+    mixture_weight: 0.1250
+    sub_sources:
+      - name: "wikipedia"
+        dataset: "wikimedia/wikipedia"
+        subset: "20231101.en"
+        weight: 0.6667 # ~10.0B tokens
+      - name: "repository-markdown"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "Markdown"
+        weight: 0.3333 # ~5.0B tokens
+
+  # ----------------------------------------------------------------------------
+  # POOL 3: Clean Code & Structured Data (20.0B tokens / 16.67%)
+  # ----------------------------------------------------------------------------
+  code_pool:
+    domain: "code"
+    mixture_weight: 0.1667
+    sub_sources:
+      - name: "stack-python"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "Python"
+        weight: 0.5000 # ~10.0B tokens
+      - name: "stack-typescript"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "TypeScript"
+        weight: 0.2500 # ~5.0B tokens
+      - name: "stack-javascript"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "JavaScript"
+        weight: 0.1000 # ~2.0B tokens
+      - name: "stack-sql"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "SQL"
+        weight: 0.1500 # ~3.0B tokens
+
+  # ----------------------------------------------------------------------------
+  # POOL 4: Mathematical Reasoning & Procedural Logic (15.0B tokens / 12.50%)
+  # ----------------------------------------------------------------------------
+  math_pool:
+    domain: "math"
+    mixture_weight: 0.1250
+    sub_sources:
+      - name: "open-web-math"
+        dataset: "open-web-math/open-web-math"
+        weight: 0.6667 # ~10.0B tokens
+      - name: "auto-math-text"
+        dataset: "math-ai/AutoMathText"
+        weight: 0.3333 # ~5.0B tokens

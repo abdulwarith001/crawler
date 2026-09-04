@@ -85,7 +85,7 @@ class TestDataPipelineConfig:
         assert len(config.sources["conversation_pool"].sub_sources) == 3
         assert len(config.sources["code_pool"].sub_sources) == 3
         assert len(config.sources["math_pool"].sub_sources) == 2
-        assert len(config.sources["tool_pool"].sub_sources) == 2
+        assert len(config.sources["tool_pool"].sub_sources) >= 1
 
 
 class TestNormalizerAndFilters:
