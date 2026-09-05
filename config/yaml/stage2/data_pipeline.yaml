@@ -46,25 +46,25 @@ tokenizer:
   code_indentation_runs: true
 
 prefetch:
-  max_memory_mb: 16384                # 16GB RAM buffer
+  max_memory_mb: 8192                 # 8GB RAM buffer (safe for 31GB RAM)
   max_docs: 50000
-  num_workers: 16                     # Parallel background download streams
+  num_workers: 8                      # Matched to 6-8 vCPU cores
 
 sharding:
   tokens_per_shard: 50000000          # 50M tokens per binary shard (~100MB each)
   max_shards: null                    # Governed by target tokens & allow_underfill
   output_base_dir: "data/shards/stage2"
-  num_workers: 16
+  num_workers: 8                      # Matched to 6-8 vCPU cores
 
 deduplication:
-  exact_hash: true
-  minhash_lsh: true
+  exact_hash: true                    # Ultra-fast SHA-256 exact match deduplication
+  minhash_lsh: false                  # Disabled for Stage 2 (curated sources already pre-deduplicated)
   minhash_threshold: 0.85
   shingle_size: 5
-  num_perm: 128                       # High-precision MinHash
+  num_perm: 64
 
 decontamination:
-  check_contamination: true
+  check_contamination: false          # Disabled for Stage 2 (conversational tool/dialogue streams)
   n_gram_size: 13
   benchmark_sets:
     - "openai/openai_humaneval"

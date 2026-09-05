@@ -1,9 +1,9 @@
 {
   "manifest_version": "1.0",
-  "timestamp": "2026-09-05T04:34:25.720096+00:00",
-  "git_commit": "cd33101ece695e9de6ef05d8b97c4ecd7bd73efb",
-  "total_files": 42,
-  "total_bytes": 825437,
+  "timestamp": "2026-09-05T09:23:01.388567+00:00",
+  "git_commit": "597ee8dee5ba1be9a3b10f1498a070ee98a096f6",
+  "total_files": 43,
+  "total_bytes": 33489336,
   "files": [
     {
       "path": "config/book_discovery.json",
@@ -97,8 +97,8 @@
     },
     {
       "path": "config/yaml/custom_tool_generation.yaml",
-      "size": 3246,
-      "sha256": "d8cb821831b86b86b27910fd2e7af2df204e583c3298754dbab3fa99388fcc94"
+      "size": 3278,
+      "sha256": "b212d93aa47fc49534f83a830b172ef3fc60c4077d93a5d95fd3edf85908c6e6"
     },
     {
       "path": "config/yaml/data_pipeline.yaml",
@@ -162,18 +162,18 @@
     },
     {
       "path": "config/yaml/stage1/data_pipeline.yaml",
-      "size": 5488,
-      "sha256": "596b792f962180ef5a644590b046877a785757cabf5be7ea7cd71aabc553e3ec"
+      "size": 5512,
+      "sha256": "a29976524e40def44aacf87cf99ec3ed17df4771dc8ea621543dedfccf702ad2"
     },
     {
       "path": "config/yaml/stage1/train.yaml",
-      "size": 2508,
-      "sha256": "7b7dcd3ba73e33a63b1de24488a74d88da4a83bdb9d861e2b420c292c0c6f649"
+      "size": 2513,
+      "sha256": "9c230c4eb5831f7ddba1f86b5452b5aafaee8beb8928ccb948c4923cce2ae64a"
     },
     {
       "path": "config/yaml/stage2/data_pipeline.yaml",
-      "size": 6510,
-      "sha256": "bea4a59b104d6c46d26bc552ed5cb54e01366448973345e40eae9db490c08440"
+      "size": 6696,
+      "sha256": "5b0fb4baa0d2e8c7f1a3618d844229ed2116b994941099e610ab6c93ab9f6efb"
     },
     {
       "path": "config/yaml/stage2/train.yaml",
@@ -197,8 +197,8 @@
     },
     {
       "path": "output/custom_tools/anneal.jsonl",
-      "size": 501660,
-      "sha256": "4491d78766d762ca7a881b9f095d5ec72d30060303bdfb41a6bd603546c73acb"
+      "size": 25862312,
+      "sha256": "e702e0ea98428f0d8fdc52dc3243c532c94e626b2de90645ff7fc9a269772a9b"
     },
     {
       "path": "output/custom_tools/eval.jsonl",
@@ -207,8 +207,13 @@
     },
     {
       "path": "output/custom_tools/manifest.json",
-      "size": 1287,
-      "sha256": "2c3c2ab10af7a4bbd3b4dabe0763d96de33b10458fb42ae3aad70bdb987bcf13"
+      "size": 1481,
+      "sha256": "509b3acb84c181cb1002d8caf77accc74a56f2bcbe51f804cde9d592da6e5858"
+    },
+    {
+      "path": "output/custom_tools/quarantine/quarantine.jsonl",
+      "size": 7302806,
+      "sha256": "87cf93df10087f1e0e9672c19c1a94259e7e7d6f2901f2e370550186ae2a6e44"
     },
     {
       "path": "output/custom_tools/sft.jsonl",
