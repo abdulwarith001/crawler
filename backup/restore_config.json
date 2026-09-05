@@ -6,6 +6,11 @@
       "description": "Trained tokenizer artifacts and vocabulary files",
       "paths": ["models/v3/tokenizer", "models", "models/*", "models/**"]
     },
+    "custom_tools": {
+      "enabled": true,
+      "description": "Custom enterprise tool trajectories and manifests",
+      "paths": ["output/custom_tools", "output/custom_tools/*", "output/custom_tools/**"]
+    },
     "tokenizer_sample": {
       "enabled": false,
       "description": "Production tokenizer multi-domain training sample and manifest",
