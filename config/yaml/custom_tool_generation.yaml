@@ -16,7 +16,7 @@ generation:
 llm_client:
   backend: "deepseek"             # "deepseek" | "groq" | "ollama" | "openai"
   base_url: "https://api.deepseek.com/v1"
-  model: "deepseek-chat"          # DeepSeek-V3 671B MoE Teacher
+  model: "deepseek-v4-flash"        # DeepSeek-V4-Flash Ultra-Fast Teacher ($0.007/1M cache hit)
   timeout_seconds: 60
   max_retries: 5
   temperatures:

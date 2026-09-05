@@ -83,7 +83,7 @@ PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/stage1/train.
 
 ## Step 5: Compile Stage 2 Specialist Annealing Shards (10B Tokens)
 
-Curates and shards the specialist annealing mixture: your verified custom tool dataset from `output/custom_tools/`, public function calling dialogues (Glaive FC v2), instruction datasets (Open-Orca, UltraChat), and 40% code/math/knowledge replay anchors to prevent catastrophic forgetting.
+Curates and shards the specialist annealing mixture: your verified custom tool dataset from `output/custom_tools/`, high-quality verified API calls from Salesforce xLAM 60K, public function calling dialogues (Glaive FC v2), instruction datasets (Open-Orca, UltraChat), and 40% code/math/knowledge replay anchors to prevent catastrophic forgetting.
 
 ```bash
 python3 cli/data/curate_and_shard.py --config config/yaml/stage2/data_pipeline.yaml

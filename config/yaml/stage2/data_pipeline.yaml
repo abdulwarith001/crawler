@@ -84,11 +84,14 @@ sources:
     sub_sources:
       - name: "glaive-fc-v2"
         dataset: "glaiveai/glaive-function-calling-v2"
-        weight: 0.6667                # ~1.0B tokens (Public tool dialogues)
+        weight: 0.6000                # ~0.9B tokens (Public tool dialogues)
       - name: "custom-verified-tools"
         type: "local"
         input_path: "output/custom_tools"
-        weight: 0.3333                # ~0.5B tokens (Our verified API schemas & negative loops)
+        weight: 0.3000                # ~0.45B tokens (Our verified API schemas & negative loops)
+      - name: "xlam-fc-60k"
+        dataset: "Salesforce/xlam-function-calling-60k"
+        weight: 0.1000                # ~0.15B tokens (60k curated API tool calls across 3,673 APIs)
 
   # ----------------------------------------------------------------------------
   # POOL 2: Strict Instruction Following & Formatting (2.5B tokens / 25.0%)

@@ -84,7 +84,7 @@ class OpenAICompatibleClient(LLMClient):
         b_lower = backend.lower()
         if b_lower == "deepseek":
             b_url = base_url or "https://api.deepseek.com/v1"
-            m_name = model or "deepseek-chat"
+            m_name = model or "deepseek-v4-flash"
             key = api_key or os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("LLM_API_KEY")
             return cls(base_url=b_url, model=m_name, api_key=key, timeout=timeout)
         elif b_lower == "groq":
@@ -137,6 +137,8 @@ class OpenAICompatibleClient(LLMClient):
         }
         if stop:
             payload["stop"] = stop
+        if "deepseek" in self.model.lower() or "deepseek" in self.base_url.lower():
+            payload["thinking"] = {"type": "disabled"}
 
         data = json.dumps(payload).encode("utf-8")
         headers = {

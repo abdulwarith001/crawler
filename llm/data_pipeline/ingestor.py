@@ -137,21 +137,34 @@ class HuggingFaceStreamIngestor:
                 kwargs.pop("name", None)
 
             ds = None
-            try:
-                ds = load_dataset(self.dataset_name, **kwargs)
-            except Exception as e:
-                err_msg = str(e)
-                if "Bad split" in err_msg or "Unknown split" in err_msg or "Available splits" in err_msg:
-                    for fallback_split in ("train_sft", "train_gen", "train", "default", "data"):
-                        if fallback_split in err_msg:
-                            kwargs["split"] = fallback_split
-                            ds = load_dataset(self.dataset_name, **kwargs)
-                            break
-                if ds is None:
-                    raise e
+            if "xlam" in self.dataset_name.lower():
+                from huggingface_hub import hf_hub_download
+                local_json = hf_hub_download(
+                    repo_id=self.dataset_name,
+                    filename="xlam_function_calling_60k.json",
+                    repo_type="dataset",
+                    token=token,
+                )
+                with open(local_json, "r", encoding="utf-8") as f:
+                    ds = json.load(f)
+                if self.skip_docs > 0:
+                    ds = ds[self.skip_docs:]
+            else:
+                try:
+                    ds = load_dataset(self.dataset_name, **kwargs)
+                except Exception as e:
+                    err_msg = str(e)
+                    if "Bad split" in err_msg or "Unknown split" in err_msg or "Available splits" in err_msg:
+                        for fallback_split in ("train_sft", "train_gen", "train", "default", "data"):
+                            if fallback_split in err_msg:
+                                kwargs["split"] = fallback_split
+                                ds = load_dataset(self.dataset_name, **kwargs)
+                                break
+                    if ds is None:
+                        raise e
 
-            if self.skip_docs > 0:
-                ds = ds.skip(self.skip_docs)
+                if self.skip_docs > 0:
+                    ds = ds.skip(self.skip_docs)
 
             for item in ds:
                 text = ""
@@ -161,6 +174,22 @@ class HuggingFaceStreamIngestor:
                     text = item["content"]
                 elif "code" in item and item["code"]:
                     text = item["code"]
+                elif "query" in item and "answers" in item and "tools" in item:
+                    # Salesforce xLAM 60k format
+                    tools_raw = item.get("tools") or ""
+                    query = item.get("query") or ""
+                    answers = item.get("answers") or ""
+                    sys_msg = f"You are a helpful assistant with access to the following tools. Use them if required:\n{tools_raw}"
+                    try:
+                        calls = json.loads(answers) if isinstance(answers, str) else answers
+                        if isinstance(calls, list):
+                            tc_parts = [f"<|tool_call|>\n{json.dumps(c, ensure_ascii=False)}\n<|/tool_call|>" for c in calls]
+                            tool_calls_text = "\n".join(tc_parts)
+                        else:
+                            tool_calls_text = f"<|tool_call|>\n{json.dumps(calls, ensure_ascii=False)}\n<|/tool_call|>"
+                    except Exception:
+                        tool_calls_text = f"<|tool_call|>\n{answers}\n<|/tool_call|>"
+                    text = f"<|im_start|>system\n{sys_msg}<|im_end|>\n<|im_start|>user\n{query}<|im_end|>\n<|im_start|>assistant\n{tool_calls_text}<|im_end|>"
                 elif "messages" in item and isinstance(item["messages"], list):
                     # ChatML format
                     parts = []
