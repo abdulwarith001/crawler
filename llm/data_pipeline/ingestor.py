@@ -29,11 +29,31 @@ class LocalCorpusIngestor:
         else:
             self.files = sorted(glob.glob(input_path))
 
+    @staticmethod
+    def _extract_document_text(data: Dict[str, Any]) -> str:
+        text = data.get("text") or data.get("content") or data.get("code") or ""
+        if text:
+            return text if isinstance(text, str) else str(text)
+
+        # Multi-turn conversational format (custom tool trajectories, chat datasets)
+        turns = data.get("turns") or data.get("messages") or data.get("conversations")
+        if isinstance(turns, list) and turns:
+            parts = []
+            for turn in turns:
+                if isinstance(turn, dict):
+                    role = turn.get("role") or turn.get("from") or "user"
+                    cnt = turn.get("content") or turn.get("value") or ""
+                    parts.append(f"<|im_start|>{role}\n{cnt}<|im_end|>")
+            if parts:
+                return "\n".join(parts)
+        return ""
+
     def stream_documents(self) -> Iterator[Dict[str, Any]]:
         """
         Yield document dictionaries: {"text": ..., "metadata": ...}
         """
         skipped = 0
+        excluded_keys = {"text", "content", "code", "turns", "messages", "conversations"}
         for filepath in self.files:
             if filepath.endswith(".jsonl"):
                 with open(filepath, "r", encoding="utf-8") as f:
@@ -42,8 +62,8 @@ class LocalCorpusIngestor:
                         if line:
                             try:
                                 data = json.loads(line)
-                                text = data.get("text") or data.get("content") or data.get("code") or ""
-                                meta = {k: v for k, v in data.items() if k not in ("text", "content", "code")}
+                                text = self._extract_document_text(data)
+                                meta = {k: v for k, v in data.items() if k not in excluded_keys}
                                 if text:
                                     if skipped < self.skip_docs:
                                         skipped += 1
@@ -57,14 +77,14 @@ class LocalCorpusIngestor:
                         data = json.load(f)
                         if isinstance(data, list):
                             for item in data:
-                                text = item.get("text") or item.get("content") or ""
+                                text = self._extract_document_text(item)
                                 if text:
                                     if skipped < self.skip_docs:
                                         skipped += 1
                                         continue
                                     yield {"text": text, "metadata": item, "source_file": filepath}
                         elif isinstance(data, dict):
-                            text = data.get("text") or data.get("content") or ""
+                            text = self._extract_document_text(data)
                             if text:
                                 if skipped < self.skip_docs:
                                     skipped += 1

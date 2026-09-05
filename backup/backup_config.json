@@ -58,14 +58,19 @@
       "paths": ["checkpoints", "models/v3/checkpoints"]
     },
     "models": {
-      "enabled": true,
+      "enabled": false,
       "description": "Trained model weights and tokenizer files",
       "paths": ["models/v3/tokenizer", "models"]
     },
     "tokenizer_sample": {
-      "enabled": true,
+      "enabled": false,
       "description": "Production tokenizer multi-domain training sample and manifest",
       "paths": ["output/tokenizer"]
+    },
+    "custom_tools": {
+      "enabled": true,
+      "description": "Generated enterprise tool-calling dataset and manifests",
+      "paths": ["output/custom_tools"]
     },
 
     "binary_data": {

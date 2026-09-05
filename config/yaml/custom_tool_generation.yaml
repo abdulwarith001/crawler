@@ -1,0 +1,59 @@
+# ==============================================================================
+# 🛠️ SYNTHETIC TOOL DATA GENERATION & AUDITING CONFIGURATION
+# ==============================================================================
+# Token-Budgeted Generation Engine for Stage 2 Annealing, SFT, and Held-Out Benchmark
+# Target: 500 Million Verified Tokens across 50 Enterprise Tools & 10 Domains
+# ==============================================================================
+
+generation:
+  target_tokens: 500000000        # 500M tokens production target
+  minimum_tokens: 350000000       # 350M tokens acceptance floor
+  max_trajectory_tokens: 4096     # Maximum tokens per multi-turn trajectory
+  max_attempts_per_sample: 3      # Maximum retry attempts before discarding failed sample
+  tokenizer_path: "models/v3/tokenizer"
+  random_seed: 42
+
+llm_client:
+  backend: "deepseek"             # "deepseek" | "groq" | "ollama" | "openai"
+  base_url: "https://api.deepseek.com/v1"
+  model: "deepseek-chat"          # DeepSeek-V3 671B MoE Teacher
+  timeout_seconds: 60
+  max_retries: 5
+  temperatures:
+    user_synthesis: 0.8           # High entropy for diverse human personas & colloquial phrasing
+    tool_call: 0.1                # Low entropy for strict structured JSON tool arguments
+    final_response: 0.5           # Balanced entropy for natural, helpful conversational wrap-ups
+
+structural_splits:
+  # Pre-generation reservation: Held-out domains & transitions NEVER appear in training data
+  held_out_domains:
+    - "analytics"                 # Reserved exclusively for evaluation benchmark (100% OOD)
+  held_out_tools:
+    - "revoke_api_key"            # Specific edge tools withheld from training
+    - "void_invoice"
+  split_ratios:
+    anneal: 0.70                  # Stage 2 Pretraining Annealing (350M tokens)
+    sft: 0.20                     # Stage 3 Supervised Fine-Tuning (100M tokens)
+    eval: 0.10                    # Held-Out Generalization Benchmark (50M tokens)
+
+scenarios:
+  target_distribution:
+    single_call: 0.30             # Single-turn direct tool call with extracted parameters
+    sequential_chain: 0.20        # Multi-turn tool chaining (Tool A -> Tool B with dependencies)
+    interactive_dialogue: 0.15    # Multi-turn human-agent dialogue (clarification resolution & follow-up goal chaining)
+    failure_recovery: 0.15        # Dynamic error injection (400/404/409/429/500) & graceful recovery
+    parallel_calls: 0.10          # Concurrent multi-tool execution in single turn
+    hard_negative: 0.05           # Zero-tool discipline: general/technical query with tools present
+    clarification: 0.05           # Missing essential parameters: agent asks clarifying questions
+
+quality_gates:
+  strict_schema: true             # Validate all types, enums, required fields
+  strict_dag_provenance: true     # Trace argument origins via ProvenanceDAG (anti-hallucination)
+  truthfulness_check: true        # Disallow assistant claiming success when tool returned error
+  context_aware_slop_filter: true # Detect unnecessary prefaces, pleasantries, circularity
+
+output:
+  output_dir: "output/custom_tools"
+  quarantine_dir: "output/custom_tools/quarantine"
+  manifest_path: "output/custom_tools/manifest.json"
+

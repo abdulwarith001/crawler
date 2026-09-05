@@ -87,7 +87,7 @@ sources:
         weight: 0.6667                # ~1.0B tokens (Public tool dialogues)
       - name: "custom-verified-tools"
         type: "local"
-        input_path: "data/custom_tools"
+        input_path: "output/custom_tools"
         weight: 0.3333                # ~0.5B tokens (Our verified API schemas & negative loops)
 
   # ----------------------------------------------------------------------------

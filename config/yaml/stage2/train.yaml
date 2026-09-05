@@ -1,0 +1,70 @@
+# ==============================================================================
+# 🚀 STAGE 2: SPECIALIST ANNEALING BASE PRE-TRAINING CONFIGURATION
+# ==============================================================================
+# Model Target: Nylon 1.35B Foundation (L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
+# Objective: Anneal base checkpoint with saturated tool-calling schemas, structured
+#            instructions, multi-turn dialogues, and code/math/knowledge replay anchors.
+# Schedule: WSD Anneal / Cooldown Phase (Cosine decay 1.5e-4 -> 1e-5 across 10B tokens)
+# ==============================================================================
+
+preset: 1b
+version: v3
+checkpoint_dir: checkpoints/v3_specialist
+resume_checkpoint: checkpoints/v3_base/latest.pt
+tokenizer_path: models/v3/tokenizer
+
+# Target Corpus Accounting
+target_tokens: 10000000000           # 10 Billion Tokens Specialist Annealing Target
+min_tokens_required: 7000000000      # 7B Minimum Tokens Floor
+
+# Sequence & Model Hyperparameters (100% Invariant with Stage 1)
+context_length: 4096
+vocab_size: 65536                    # Exact 16-bit unsigned integer boundary (0..65535)
+
+# Architecture Definition (Nylon 1.35B: L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
+num_layers: 24
+embedding_dim: 2048
+mlp_hidden_dim: 5632
+num_heads: 16
+num_kv_heads: 4                      # 4x GQA for lightning-fast inference KV cache
+norm_type: rmsnorm
+rotary_embeddings: true
+rope_theta: 1000000.0
+activation: swiglu
+dropout: 0.0                         # Zero dropout for optimal pre-training efficiency
+
+# Dataset & Sharding Engine
+dataset_dir: data/shards/stage2
+manifest_path: data/shards/stage2/corpus_manifest.json
+
+# Batch Invariant Configuration
+# - batch_size: per-GPU micro-batch size (8 on 80GB A100 / H100)
+# - global_batch_size: 512 sequences * 4096 = 2,097,152 tokens/step
+batch_size: 8
+global_batch_size: 512
+
+# Optimization & Annealing Schedule
+learning_rate: 1.5e-4
+min_learning_rate: 1e-5
+weight_decay: 0.1
+scheduler: cosine                    # Smooth continuous 1-cosine cooldown
+warmup_steps: 100                    # Gentle warmup for momentum buffer alignment
+decay_ratio: 1.0                     # Continuous decay through the entire 10B token budget
+epochs: 1
+seed: 42
+
+# Regularization & Stability
+z_loss_weight: 1e-4                  # Auxiliary logit penalty preventing drift in BF16
+label_smoothing: 0.0
+
+# Hardware & Distributed Acceleration
+mixed_precision: bf16
+compile: false
+use_fsdp: false
+activation_checkpointing: false      # 1.35B uses ~40GB VRAM on 80GB GPUs (+28.5% throughput boost)
+
+# Checkpointing & Intervals
+max_checkpoints: 5
+log_interval: 1                      # Print metrics every single optimizer step
+eval_interval: 250                   # Evaluate more frequently during annealing
+checkpoint_interval: 500             # Checkpoint every 500 steps
