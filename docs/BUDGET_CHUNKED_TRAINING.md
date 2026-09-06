@@ -36,14 +36,14 @@ PYTHONPATH=. python3 cli/data/curate_and_shard.py --config config/yaml/stage1/da
 ```
 
 ### 2. Backup Shards to Hugging Face Hub (Private Dataset)
-Once shards are created in `data/shards/`, push them to Hugging Face so they are safe forever:
+Once shards are created in `data/shards/`, push them to Hugging Face using the built-in backup engine:
 
 ```bash
-# 1. Login to Hugging Face CLI (requires your HF write token)
-huggingface-cli login
+# Set HF token if not already in .env
+export HF_TOKEN="hf_..."
 
-# 2. Upload shards to a private Hugging Face dataset repo
-huggingface-cli upload <your-hf-username>/nylon-shards ./data/shards/ --repo-type=dataset --private
+# Back up pre-tokenized binary shards (with SHA-256 verification & automatic retries)
+python3 backup/backup.py --only binary_data --repo <your-hf-username>/crawler-backup --private
 ```
 
 ---
@@ -92,11 +92,11 @@ If you deposit $250 and know you have exactly 11 hours of compute:
 
 ## ☁️ Phase 3: Sync Checkpoints to Hugging Face Before Deleting the Pod
 
-Before you destroy or terminate the rented GPU instance, push the saved checkpoint to your private Hugging Face model repository:
+Before you destroy or terminate the rented GPU instance, push the saved checkpoint using the built-in backup utility:
 
 ```bash
-# Upload versioned checkpoints to your private model repo
-huggingface-cli upload <your-hf-username>/nylon-1.35b-checkpoints ./checkpoints/v1/ --repo-type=model --private
+# Upload versioned checkpoints and training states with SHA-256 validation
+python3 backup/backup.py --only checkpoints --repo <your-hf-username>/crawler-backup --private
 ```
 
 Once the upload completes, **terminate the GPU pod**. Your spending drops to **$0.00** while you prepare for your next fundraising round.
@@ -107,13 +107,10 @@ Once the upload completes, **terminate the GPU pod**. Your spending drops to **$
 
 When you raise your next batch of funds and launch a fresh GPU pod:
 
-### 1. Pull Shards & Checkpoint
+### 1. Pull Shards & Checkpoint using the Built-In Restore Engine
 ```bash
-# Pull dataset shards
-huggingface-cli download <your-hf-username>/nylon-shards --local-dir ./data/shards/ --repo-type=dataset
-
-# Pull latest checkpoint
-huggingface-cli download <your-hf-username>/nylon-1.35b-checkpoints --local-dir ./checkpoints/v1/ --repo-type=model
+# Restores binary dataset shards and checkpoints with full SHA-256 integrity verification
+python3 backup/restore.py --only binary_data checkpoints --repo <your-hf-username>/crawler-backup
 ```
 
 ### 2. Point `train.yaml` to the Checkpoint
