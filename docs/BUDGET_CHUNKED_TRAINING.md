@@ -29,10 +29,10 @@ Your codebase tracks the training universe across 5 critical dimensions:
 ### 1. Generate Shards
 ```bash
 # Option A: 3.5B Token Pilot (70 shards @ 50M tokens/shard)
-PYTHONPATH=. python3 cli/data/tokenize_shards.py --config config/yaml/stage1/data_pipeline_pilot.yaml
+PYTHONPATH=. python3 cli/data/curate_and_shard.py --config config/yaml/stage1/data_pipeline_pilot.yaml
 
 # Option B: Full 120B Stage 1 Dataset (2,400 shards @ 50M tokens/shard)
-PYTHONPATH=. python3 cli/data/tokenize_shards.py --config config/yaml/stage1/data_pipeline.yaml
+PYTHONPATH=. python3 cli/data/curate_and_shard.py --config config/yaml/stage1/data_pipeline.yaml
 ```
 
 ### 2. Backup Shards to Hugging Face Hub (Private Dataset)
