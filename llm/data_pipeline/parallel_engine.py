@@ -289,12 +289,13 @@ class ParallelShardingEngine:
             try:
                 with open(state_file, "r", encoding="utf-8") as f:
                     saved_st = json.load(f)
-                    for dom_k, st_v in saved_st.items():
+                    for dom_k in saved_st.keys():
+                        st_v = saved_st[dom_k]
                         if isinstance(st_v, dict) and "tokens_written" in st_v:
                             d_tok = int(st_v.get("tokens_written", 0))
                             if dom_k in domain_tokens:
                                 domain_tokens[dom_k] += d_tok
-                            initial_tokens += d_tok
+                                initial_tokens += d_tok
             except Exception:
                 pass
 
@@ -305,10 +306,10 @@ class ParallelShardingEngine:
                     b_sz = os.path.getsize(b_path)
                     b_dtype_size = 2 if self.dtype == "uint16" else 4
                     b_toks = b_sz // b_dtype_size
-                    initial_tokens += b_toks
                     for dom_k in domain_tokens:
                         if f"/{dom_k}/" in b_path:
                             domain_tokens[dom_k] += b_toks
+                            initial_tokens += b_toks
                 except Exception:
                     pass
 
@@ -398,7 +399,8 @@ class ParallelShardingEngine:
                     dt = max(now - last_print_t, 1e-5)
                     tok_diff = total_tokens_written - last_print_tokens
                     speed = tok_diff / dt
-                    target_str = f"/{total_target_tokens:,}" if total_target_tokens else ""
+                    pct_str = f" ({(total_tokens_written / total_target_tokens * 100):.1f}%)" if total_target_tokens else ""
+                    target_str = f"/{total_target_tokens:,}{pct_str}" if total_target_tokens else ""
                     active_doms = "|".join(sorted(set(v[0].upper()[:4] for v in active_streams.values())))
                     sys.stdout.write(
                         f"\r  ⚡ [{active_doms}] Ingested: {total_docs_seen:,} | "
