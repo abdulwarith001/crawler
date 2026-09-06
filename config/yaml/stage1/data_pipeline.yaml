@@ -149,15 +149,21 @@ sources:
         weight: 0.5000                 # ~10.0B tokens (Interactive problem-solving & Q&A)
 
   # ----------------------------------------------------------------------------
-  # POOL 5: Algorithmic Logic & Procedural Reasoning (20.0B tokens / 16.67%)
+  # POOL 5: Algorithmic Logic & Procedural Reasoning (Target: 20.0B tokens total)
+  # (Phase 2 top-up: streams remaining ~10.3B tokens of ArXiv proofs & CoT derivations)
   # ----------------------------------------------------------------------------
   math_pool:
     domain: "math"
-    mixture_weight: 0.1667
+    mixture_weight: 0.1667             # 20.0B cumulative tokens target
     sub_sources:
-      - name: "open-web-math"
-        dataset: "open-web-math/open-web-math"
-        weight: 0.6000                 # ~12.0B tokens
-      - name: "auto-math-text"
+      - name: "auto-math-arxiv"
         dataset: "math-ai/AutoMathText"
-        weight: 0.4000                 # ~8.0B tokens
+        subset: "arxiv-0.50-to-1.00"
+        weight: 0.6000                 # Deep LaTeX research proofs & derivations
+      - name: "numina-math-cot"
+        dataset: "AI-MO/NuminaMath-CoT"
+        weight: 0.2500                 # Chain-of-Thought problem & solution reasoning
+      - name: "auto-math-code"
+        dataset: "math-ai/AutoMathText"
+        subset: "code-python-0.50-to-1.00"
+        weight: 0.1500                 # Symbolic & numerical mathematical Python code

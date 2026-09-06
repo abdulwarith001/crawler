@@ -220,6 +220,8 @@ class HuggingFaceStreamIngestor:
                     text = f"<|im_start|>user\n{item['prompt']}<|im_end|>\n<|im_start|>assistant\n{item['response']}<|im_end|>"
                 elif "question" in item and "response" in item:
                     text = f"<|im_start|>user\n{item['question']}<|im_end|>\n<|im_start|>assistant\n{item['response']}<|im_end|>"
+                elif "problem" in item and "solution" in item:
+                    text = f"Problem:\n{item['problem']}\n\nSolution:\n{item['solution']}"
 
                 if text:
                     yield {"text": text, "metadata": item, "dataset": self.dataset_name}
