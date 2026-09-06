@@ -14,8 +14,8 @@ resume_checkpoint: checkpoints/v3_base/latest.pt
 tokenizer_path: models/v3/tokenizer
 
 # Target Corpus Accounting
-target_tokens: 10000000000           # 10 Billion Tokens Specialist Annealing Target
-min_tokens_required: 7000000000      # 7B Minimum Tokens Floor
+target_tokens: 10000000000           # 10 Billion Tokens Specialist Annealing Hard Ceiling
+min_tokens_required: 8000000000      # 8B Minimum Tokens Floor (80%)
 
 # Sequence & Model Hyperparameters (100% Invariant with Stage 1)
 context_length: 4096

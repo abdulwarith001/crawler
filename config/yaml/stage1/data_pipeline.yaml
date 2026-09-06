@@ -74,71 +74,90 @@ decontamination:
 # ==============================================================================
 sources:
   # ----------------------------------------------------------------------------
-  # POOL 1: High-Grade Educational Knowledge & Textbooks (70.0B tokens / 58.33%)
+  # POOL 1: Curated Knowledge & Explanations (35.0B tokens / 29.17%)
   # ----------------------------------------------------------------------------
   knowledge_pool:
     domain: "text"
-    mixture_weight: 0.5833
+    mixture_weight: 0.2917
     sub_sources:
       - name: "fineweb-edu"
         dataset: "HuggingFaceFW/fineweb-edu"
-        weight: 0.6429                 # ~45.0B tokens (Score >= 4.0)
+        weight: 0.5714                 # ~20.0B tokens (Targeted quality text)
         filters: { min_edu_score: 4.0 }
       - name: "cosmopedia-v2"
         dataset: "HuggingFaceTB/cosmopedia-v2"
         subset: "cosmopedia-v2"
-        weight: 0.3571                 # ~25.0B tokens (Synthetic textbooks & science)
+        weight: 0.4286                 # ~15.0B tokens (Clear structured explanations)
 
   # ----------------------------------------------------------------------------
-  # POOL 2: General Knowledge & Reference (15.0B tokens / 12.50%)
+  # POOL 2: General Reference & Markdown Docs (10.0B tokens / 8.33%)
   # ----------------------------------------------------------------------------
   general_pool:
     domain: "text"
-    mixture_weight: 0.1250
+    mixture_weight: 0.0833
     sub_sources:
       - name: "wikipedia"
         dataset: "wikimedia/wikipedia"
         subset: "20231101.en"
-        weight: 0.6667                 # ~10.0B tokens
+        weight: 0.3000                 # ~3.0B tokens (Lean baseline reference)
       - name: "repository-markdown"
         dataset: "bigcode/the-stack-dedup"
         subset: "Markdown"
-        weight: 0.3333                 # ~5.0B tokens
+        weight: 0.7000                 # ~7.0B tokens (API tables, Readmes, and specs)
 
   # ----------------------------------------------------------------------------
-  # POOL 3: Clean Code & Structured Data (20.0B tokens / 16.67%)
+  # POOL 3: Code, JSON, YAML & Structured Schemas (35.0B tokens / 29.17%)
   # ----------------------------------------------------------------------------
   code_pool:
     domain: "code"
-    mixture_weight: 0.1667
+    mixture_weight: 0.2917
     sub_sources:
       - name: "stack-python"
         dataset: "bigcode/the-stack-dedup"
         subset: "Python"
-        weight: 0.5000                 # ~10.0B tokens
+        weight: 0.3429                 # ~12.0B tokens
       - name: "stack-typescript"
         dataset: "bigcode/the-stack-dedup"
         subset: "TypeScript"
-        weight: 0.2500                 # ~5.0B tokens
+        weight: 0.2286                 # ~8.0B tokens
       - name: "stack-javascript"
         dataset: "bigcode/the-stack-dedup"
         subset: "JavaScript"
-        weight: 0.1000                 # ~2.0B tokens
+        weight: 0.1429                 # ~5.0B tokens
       - name: "stack-sql"
         dataset: "bigcode/the-stack-dedup"
         subset: "SQL"
-        weight: 0.1500                 # ~3.0B tokens
+        weight: 0.1429                 # ~5.0B tokens
+      - name: "stack-json-yaml"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "JSON"
+        weight: 0.1427                 # ~5.0B tokens (JSON schemas, configs, ASTs)
 
   # ----------------------------------------------------------------------------
-  # POOL 4: Mathematical Reasoning & Procedural Logic (15.0B tokens / 12.50%)
+  # POOL 4: Conversational Foundations & Dialogue Streams (20.0B tokens / 16.66%)
+  # ----------------------------------------------------------------------------
+  dialogue_foundation_pool:
+    domain: "text"
+    mixture_weight: 0.1666
+    sub_sources:
+      - name: "conversational-dialogue-web"
+        dataset: "allenai/c4"
+        subset: "realnewslike"
+        weight: 0.5000                 # ~10.0B tokens (Natural human conversational prose)
+      - name: "qa-forums-filtered"
+        dataset: "HuggingFaceFW/fineweb"
+        weight: 0.5000                 # ~10.0B tokens (Interactive problem-solving & Q&A)
+
+  # ----------------------------------------------------------------------------
+  # POOL 5: Algorithmic Logic & Procedural Reasoning (20.0B tokens / 16.67%)
   # ----------------------------------------------------------------------------
   math_pool:
     domain: "math"
-    mixture_weight: 0.1250
+    mixture_weight: 0.1667
     sub_sources:
       - name: "open-web-math"
         dataset: "open-web-math/open-web-math"
-        weight: 0.6667                 # ~10.0B tokens
+        weight: 0.6000                 # ~12.0B tokens
       - name: "auto-math-text"
         dataset: "math-ai/AutoMathText"
-        weight: 0.3333                 # ~5.0B tokens
+        weight: 0.4000                 # ~8.0B tokens

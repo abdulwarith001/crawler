@@ -2,12 +2,12 @@
 # 🛠️ SYNTHETIC TOOL DATA GENERATION & AUDITING CONFIGURATION
 # ==============================================================================
 # Token-Budgeted Generation Engine for Stage 2 Annealing, SFT, and Held-Out Benchmark
-# Target: 500 Million Verified Tokens across 50 Enterprise Tools & 10 Domains
+# Target: 3.0 Billion Verified Tokens across 50 Enterprise Tools & 10 Domains
 # ==============================================================================
 
 generation:
-  target_tokens: 500000000        # 500M tokens production target
-  minimum_tokens: 350000000       # 350M tokens acceptance floor
+  target_tokens: 3000000000       # 3.0B tokens production target for Stage 2 Annealing
+  minimum_tokens: 2200000000      # 2.2B tokens acceptance floor
   max_trajectory_tokens: 4096     # Maximum tokens per multi-turn trajectory
   max_attempts_per_sample: 3      # Maximum retry attempts before discarding failed sample
   tokenizer_path: "models/v3/tokenizer"
@@ -32,19 +32,19 @@ structural_splits:
     - "revoke_api_key"            # Specific edge tools withheld from training
     - "void_invoice"
   split_ratios:
-    anneal: 0.70                  # Stage 2 Pretraining Annealing (350M tokens)
-    sft: 0.20                     # Stage 3 Supervised Fine-Tuning (100M tokens)
-    eval: 0.10                    # Held-Out Generalization Benchmark (50M tokens)
+    anneal: 0.80                  # Stage 2 Pretraining Annealing (2.4B tokens)
+    sft: 0.15                     # Stage 3 Supervised Fine-Tuning (450M tokens)
+    eval: 0.05                    # Held-Out Generalization Benchmark (150M tokens)
 
 scenarios:
   target_distribution:
-    single_call: 0.30             # Single-turn direct tool call with extracted parameters
-    sequential_chain: 0.20        # Multi-turn tool chaining (Tool A -> Tool B with dependencies)
-    interactive_dialogue: 0.15    # Multi-turn human-agent dialogue (clarification resolution & follow-up goal chaining)
-    failure_recovery: 0.15        # Dynamic error injection (400/404/409/429/500) & graceful recovery
-    parallel_calls: 0.10          # Concurrent multi-tool execution in single turn
-    hard_negative: 0.05           # Zero-tool discipline: general/technical query with tools present
-    clarification: 0.05           # Missing essential parameters: agent asks clarifying questions
+    interactive_dialogue: 0.20    # Multi-turn human-agent dialogue (clarification & conversational tool chaining)
+    clarification: 0.15           # Missing essential parameters: agent explicitly asks user for missing info
+    hard_negative: 0.15           # Zero-tool discipline: general/conversational query when tools are present (abstention)
+    single_call: 0.20             # Single-turn direct tool call with extracted parameters
+    sequential_chain: 0.15        # Multi-turn tool chaining (Tool A -> Tool B with dependencies)
+    failure_recovery: 0.10        # Dynamic error injection (400/404/409/429/500) & graceful recovery
+    parallel_calls: 0.05          # Concurrent multi-tool execution in single turn
 
 quality_gates:
   strict_schema: true             # Validate all types, enums, required fields

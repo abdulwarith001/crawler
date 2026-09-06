@@ -2,16 +2,16 @@
 # 🚀 STAGE 2: SPECIALIST ANNEALING DATA PIPELINE CONFIGURATION (10B Tokens)
 # ==============================================================================
 # Model Target: Nylon 1.35B Foundation (Nylon Specialized Foundation)
-# Objective: Saturated tool calling, schema precision, instruction following, and dialogue,
-#            with code, math, and knowledge replay anchors to prevent catastrophic forgetting.
+# Objective: Saturated tool calling, schema precision, strict instruction following,
+#            and human multi-turn dialogue, with compact replay anchors.
 # Total Target: 10 Billion Tokens (~200 shards @ 50M tokens/shard)
-# Floor Threshold: 7 Billion Tokens (Never pad with synthetic duplicates; allow underfill)
+# Floor Threshold: 8 Billion Tokens (80% floor)
 # ==============================================================================
 
 corpus:
   name: "stage2_specialist_anneal_10b"
-  target_tokens: 10000000000          # 10 Billion tokens
-  min_tokens_required: 7000000000     # 7B minimum threshold (70% floor)
+  target_tokens: 10000000000          # 10 Billion tokens hard ceiling
+  min_tokens_required: 8000000000     # 8B minimum threshold (80% floor)
 
 quality_policy:
   never_pad_with_low_quality_data: true
@@ -76,91 +76,91 @@ decontamination:
 # ==============================================================================
 sources:
   # ----------------------------------------------------------------------------
-  # POOL 1: Tool & Function Calling Trajectories (1.5B tokens / 15.0%)
+  # POOL 1: Tool & Function Calling Trajectories (3.0B tokens / 30.0%)
   # ----------------------------------------------------------------------------
   tool_pool:
     domain: "tool_calling"
-    mixture_weight: 0.1500
+    mixture_weight: 0.3000
     sub_sources:
-      - name: "glaive-fc-v2"
-        dataset: "glaiveai/glaive-function-calling-v2"
-        weight: 0.6000                # ~0.9B tokens (Public tool dialogues)
       - name: "custom-verified-tools"
         type: "local"
         input_path: "output/custom_tools"
-        weight: 0.3000                # ~0.45B tokens (Our verified API schemas & negative loops)
-      - name: "xlam-fc-60k"
+        weight: 0.0500                # ~4.78M verified golden tokens (DAG provenance & verified schemas)
+      - name: "xlam-fc-curated"
         dataset: "Salesforce/xlam-function-calling-60k"
-        weight: 0.1000                # ~0.15B tokens (60k curated API tool calls across 3,673 APIs)
+        weight: 0.2500                # ~0.75B tokens (Diverse enterprise API signatures)
+      - name: "toolbench-multi-turn"
+        dataset: "ToolBench/ToolBench"
+        weight: 0.3500                # ~1.05B tokens (Multi-step conversational tool trajectories)
+      - name: "glaive-fc-v2-filtered"
+        dataset: "glaiveai/glaive-function-calling-v2"
+        weight: 0.3500                # ~1.05B tokens (High-volume tool invocation dialogues)
 
   # ----------------------------------------------------------------------------
-  # POOL 2: Strict Instruction Following & Formatting (2.5B tokens / 25.0%)
+  # POOL 2: Strict Instruction Following & Negative Constraints (2.7B tokens / 27.0%)
   # ----------------------------------------------------------------------------
   instruction_pool:
     domain: "text"
-    mixture_weight: 0.2500
+    mixture_weight: 0.2700
     sub_sources:
-      - name: "open-orca"
+      - name: "strict-constraints-ifeval"
+        dataset: "HuggingFaceH4/instruction-dataset"
+        weight: 0.4500                # ~1.2B tokens (Negative constraints, word limits, JSON-only format)
+      - name: "open-orca-reasoning"
         dataset: "Open-Orca/OpenOrca"
-        weight: 0.6000                # ~1.5B tokens (Step-by-step reasoning & constraints)
-      - name: "ultrachat-constraints"
+        weight: 0.3000                # ~0.8B tokens (Step-by-step logic & instruction following)
+      - name: "ultrachat-structured"
         dataset: "HuggingFaceH4/ultrachat_200k"
         split: "train_sft"
-        weight: 0.4000                # ~1.0B tokens (Structured instructions)
+        weight: 0.2500                # ~0.7B tokens (Structured instructions & formatting)
 
   # ----------------------------------------------------------------------------
-  # POOL 3: High-Quality Multi-Turn Dialogue (2.0B tokens / 20.0%)
+  # POOL 3: High-Quality Multi-Turn Human Dialogue (2.8B tokens / 28.0%)
   # ----------------------------------------------------------------------------
   dialogue_pool:
     domain: "text"
-    mixture_weight: 0.2000
+    mixture_weight: 0.2800
     sub_sources:
       - name: "lmsys-chat"
         dataset: "lmsys/lmsys-chat-1m"
-        weight: 0.7500                # ~1.5B tokens (Multi-turn conversations)
+        weight: 0.5500                # ~1.54B tokens (Human-assistant multi-turn conversations)
       - name: "wildchat-filtered"
         dataset: "allenai/WildChat-1M"
-        weight: 0.2500                # ~0.5B tokens (Real user queries)
+        weight: 0.4500                # ~1.26B tokens (Real-world user queries & follow-ups)
 
   # ----------------------------------------------------------------------------
-  # POOL 4: Code Retention & Architecture Replay Anchor (2.0B tokens / 20.0%)
+  # POOL 4: Replay Anchors / Anti-Forgetting (1.5B tokens / 15.0%)
   # ----------------------------------------------------------------------------
   code_anchor:
     domain: "code"
-    mixture_weight: 0.2000
+    mixture_weight: 0.0700            # ~0.70B tokens
     sub_sources:
       - name: "stack-python-curated"
         dataset: "bigcode/the-stack-dedup"
         subset: "Python"
-        weight: 0.5000                # ~1.0B tokens
+        weight: 0.5000                # ~0.35B tokens
       - name: "stack-typescript-curated"
         dataset: "bigcode/the-stack-dedup"
         subset: "TypeScript"
-        weight: 0.3000                # ~0.6B tokens
+        weight: 0.3000                # ~0.21B tokens
       - name: "stack-sql-curated"
         dataset: "bigcode/the-stack-dedup"
         subset: "SQL"
-        weight: 0.2000                # ~0.4B tokens
+        weight: 0.2000                # ~0.14B tokens
 
-  # ----------------------------------------------------------------------------
-  # POOL 5: STEM & Math Replay Anchor (1.0B tokens / 10.0%)
-  # ----------------------------------------------------------------------------
   math_anchor:
     domain: "math"
-    mixture_weight: 0.1000
+    mixture_weight: 0.0400            # ~0.40B tokens
     sub_sources:
       - name: "open-web-math"
         dataset: "open-web-math/open-web-math"
-        weight: 1.0000                # ~1.0B tokens
+        weight: 1.0000                # ~0.40B tokens
 
-  # ----------------------------------------------------------------------------
-  # POOL 6: General Knowledge Replay Anchor (1.0B tokens / 10.0%)
-  # ----------------------------------------------------------------------------
   knowledge_anchor:
     domain: "text"
-    mixture_weight: 0.1000
+    mixture_weight: 0.0400            # ~0.40B tokens
     sub_sources:
       - name: "fineweb-edu"
         dataset: "HuggingFaceFW/fineweb-edu"
-        weight: 1.0000                # ~1.0B tokens (Anti-forgetting anchor)
+        weight: 1.0000                # ~0.40B tokens (Anti-forgetting anchor)
         filters: { min_edu_score: 4.5 }
