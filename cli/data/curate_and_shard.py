@@ -215,8 +215,8 @@ def main():
         enable_dedup=config.deduplication.exact_hash,
         enable_decontam=config.decontamination.check_contamination,
         num_workers=num_workers,
-        queue_size=2000,
-        batch_size=1024,
+        queue_size=32,
+        batch_size=256,
     )
 
     result = engine.run_pipeline(
