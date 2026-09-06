@@ -295,22 +295,40 @@ def run_training(
             if val_bins:
                 domain_val_map[d] = val_bins
 
-        # Default mixture weights for 5 domains
-        DEFAULT_DOMAIN_WEIGHTS = {
-            "code": 0.25,
-            "math": 0.15,
-            "educational": 0.25,
-            "general": 0.25,
-            "african_data": 0.10,
-            "african": 0.10,
-        }
+        # Compute exact usable training tokens per domain from binary shard file sizes
+        bytes_per_token = 2 if shard_dtype == np.uint16 else 4
+        seq_step = context_length + 1
+        domain_usable_tokens = {}
+        domain_usable_samples = {}
+        for d_name, d_bin_list in domain_train_map.items():
+            d_toks = 0
+            d_samples = 0
+            for b_path in d_bin_list:
+                try:
+                    b_size = os.path.getsize(b_path)
+                    toks_in_file = b_size // bytes_per_token
+                    samples_in_file = toks_in_file // seq_step
+                    d_samples += samples_in_file
+                    d_toks += samples_in_file * context_length
+                except OSError:
+                    pass
+            domain_usable_tokens[d_name] = d_toks
+            domain_usable_samples[d_name] = d_samples
+
+        total_usable_tokens = sum(domain_usable_tokens.values())
+        total_usable_samples = sum(domain_usable_samples.values())
         custom_weights = resolved_config.get("domain_weights", {}) if resolved_config else {}
 
         if len(domain_train_map) > 1:
             from llm.dataset.data_mixer import WeightedDataMixer
             train_sources = {}
             for d_name, d_bin_list in domain_train_map.items():
-                d_weight = custom_weights.get(d_name, DEFAULT_DOMAIN_WEIGHTS.get(d_name, 1.0 / len(domain_train_map)))
+                if custom_weights and d_name in custom_weights:
+                    d_weight = float(custom_weights[d_name])
+                else:
+                    # Auto-proportional weighting derived strictly from usable tokens on disk
+                    d_weight = domain_usable_tokens[d_name] / max(1, total_usable_tokens)
+
                 sub_ds = ShardedGPTDataset(
                     shard_paths=d_bin_list,
                     context_length=context_length,
@@ -318,15 +336,26 @@ def run_training(
                     rank=rank,
                     world_size=world_size,
                     seed=seed + hash(d_name) % 1000,
-                    infinite=True,
+                    infinite=False,
                 )
                 train_sources[d_name] = (sub_ds, float(d_weight))
 
-            sharded_ds = WeightedDataMixer(sources=train_sources, seed=seed)
+            allow_replay = bool(resolved_config.get("allow_replay", False)) if resolved_config else False
+            sharded_ds = WeightedDataMixer(
+                sources=train_sources,
+                seed=seed,
+                deterministic_quota=True,
+                allow_replay=allow_replay,
+                total_samples=total_usable_samples,
+            )
             if is_rank_0():
-                print(f"[Dataset] Dynamic Multi-Domain WeightedDataMixer initialized across {len(domain_train_map)} domains (TRAIN):")
+                print(f"\n[Dataset] Dynamic Multi-Domain WeightedDataMixer initialized across {len(domain_train_map)} domains (TRAIN):")
+                print(f"  {'Domain':<14} | {'Shards':>8} | {'Usable Tokens':>16} | {'Samples':>10} | {'Mix Quota':>10}")
+                print(f"  {'-'*14}-+-{'-'*8}-+-{'-'*16}-+-{'-'*10}-+-{'-'*10}")
                 for d_name, dist_pct in sharded_ds.mixture_distribution.items():
-                    print(f"  • {d_name.upper():<14}: {dist_pct*100:>5.1f}% ({len(domain_train_map[d_name])} shards)")
+                    print(f"  {d_name.upper():<14} | {len(domain_train_map[d_name]):>8,} | {domain_usable_tokens.get(d_name, 0):>16,} | {domain_usable_samples.get(d_name, 0):>10,} | {dist_pct*100:>9.2f}%")
+                print(f"  {'-'*14}-+-{'-'*8}-+-{'-'*16}-+-{'-'*10}-+-{'-'*10}")
+                print(f"  {'TOTAL':<14} | {sum(len(v) for v in domain_train_map.values()):>8,} | {total_usable_tokens:>16,} | {total_usable_samples:>10,} | 100.00%\n")
         else:
             sharded_ds = ShardedGPTDataset(
                 shard_paths=shards,

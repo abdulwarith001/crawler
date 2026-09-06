@@ -12,6 +12,8 @@ from .exceptions import (
     ContextLengthError,
     DatasetError,
     DatasetFileNotFoundError,
+    DatasetMismatchError,
+    DomainExhaustionError,
     MetadataInvalidError,
 )
 from .metadata import DatasetMetadata
@@ -32,4 +34,6 @@ __all__ = [
     "DatasetFileNotFoundError",
     "MetadataInvalidError",
     "ContextLengthError",
+    "DatasetMismatchError",
+    "DomainExhaustionError",
 ]

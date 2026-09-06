@@ -26,3 +26,8 @@ class ContextLengthError(DatasetError):
 class DatasetMismatchError(DatasetError):
     """Raised when the binary file size does not match metadata token counts/dtypes."""
     pass
+
+
+class DomainExhaustionError(DatasetError):
+    """Raised when a data domain stream is exhausted prematurely while allow_replay=False."""
+    pass

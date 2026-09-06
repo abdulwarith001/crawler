@@ -202,3 +202,130 @@ class TestWeightedDataMixer:
         assert "sub_datasets" in state
         assert "s1" in state["sub_datasets"]
         assert "s2" in state["sub_datasets"]
+
+    def test_deterministic_quota_and_deficit_invariant(self):
+        """Verify that deficit invariant |deficit_d| <= 1.0 holds over 100,000 steps with canonical tie-breaking."""
+        class InfiniteStream:
+            def __init__(self, tag: int):
+                self.tag = tag
+            def __iter__(self):
+                while True:
+                    yield torch.tensor([self.tag]), torch.tensor([self.tag])
+
+        stream_text = InfiniteStream(tag=1)
+        stream_code = InfiniteStream(tag=2)
+        stream_math = InfiniteStream(tag=3)
+
+        weights = {"text": 0.54166667, "code": 0.29166667, "math": 0.16666667}
+        mixer1 = WeightedDataMixer(
+            sources={
+                "text": (stream_text, weights["text"]),
+                "code": (stream_code, weights["code"]),
+                "math": (stream_math, weights["math"]),
+            },
+            seed=42,
+            deterministic_quota=True,
+        )
+
+        mixer2 = WeightedDataMixer(
+            sources={
+                "text": (InfiniteStream(tag=1), weights["text"]),
+                "code": (InfiniteStream(tag=2), weights["code"]),
+                "math": (InfiniteStream(tag=3), weights["math"]),
+            },
+            seed=42,
+            deterministic_quota=True,
+        )
+
+        it1 = iter(mixer1)
+        it2 = iter(mixer2)
+
+        norm_weights = mixer1.weights
+        domain_names = mixer1.source_names
+
+        # Step through 100,000 samples and rigorously verify invariant at every step
+        for step in range(1, 100001):
+            val1 = next(it1)[0].item()
+            val2 = next(it2)[0].item()
+
+            # Verify bit-identical DDP reproducibility across ranks
+            assert val1 == val2
+
+            # Verify |deficit| <= 1.0 invariant across all domains
+            for d_idx, d_name in enumerate(domain_names):
+                ideal = step * norm_weights[d_idx]
+                actual = mixer1.source_counts[d_name]
+                deficit = ideal - actual
+                assert abs(deficit) <= 1.0, f"Invariant violated at step {step}: domain '{d_name}' deficit={deficit}"
+
+    def test_loud_failure_on_premature_domain_exhaustion(self):
+        """Verify that allow_replay=False fails loudly with DomainExhaustionError when a domain exhausts prematurely."""
+        import pytest
+        from llm.dataset.exceptions import DomainExhaustionError
+
+        class FiniteStream:
+            def __init__(self, count: int, tag: int):
+                self.count = count
+                self.tag = tag
+            def __len__(self):
+                return self.count
+            def __iter__(self):
+                for _ in range(self.count):
+                    yield torch.tensor([self.tag]), torch.tensor([self.tag])
+
+        # math has only 10 samples, while text has 1,000
+        text_stream = FiniteStream(count=1000, tag=1)
+        math_stream = FiniteStream(count=10, tag=2)
+
+        mixer = WeightedDataMixer(
+            sources={"text": (text_stream, 0.8), "math": (math_stream, 0.2)},
+            seed=42,
+            deterministic_quota=True,
+            allow_replay=False,
+            total_samples=1010,
+        )
+
+        it = iter(mixer)
+        with pytest.raises(DomainExhaustionError) as exc_info:
+            for _ in range(100):
+                next(it)
+
+        assert "PREMATURE DOMAIN EXHAUSTION ERROR" in str(exc_info.value)
+        assert "math" in str(exc_info.value)
+
+    def test_synchronized_completion_clean_exit(self):
+        """Verify that when domains have exact proportional samples, all complete simultaneously with 0 repeats."""
+        class FiniteStream:
+            def __init__(self, count: int, tag: int):
+                self.count = count
+                self.tag = tag
+            def __len__(self):
+                return self.count
+            def __iter__(self):
+                for _ in range(self.count):
+                    yield torch.tensor([self.tag]), torch.tensor([self.tag])
+
+        # Exact proportional counts: 50% text (500), 30% code (300), 20% math (200) = 1,000 total
+        mixer = WeightedDataMixer(
+            sources={
+                "text": (FiniteStream(500, tag=1), 0.5),
+                "code": (FiniteStream(300, tag=2), 0.3),
+                "math": (FiniteStream(200, tag=3), 0.2),
+            },
+            seed=42,
+            deterministic_quota=True,
+            allow_replay=False,
+            total_samples=1000,
+        )
+
+        it = iter(mixer)
+        samples = [next(it)[0].item() for _ in range(1000)]
+        assert len(samples) == 1000
+        assert samples.count(1) == 500
+        assert samples.count(2) == 300
+        assert samples.count(3) == 200
+
+        # Verify next call cleanly finishes with StopIteration (no error, zero repeats)
+        import pytest
+        with pytest.raises(StopIteration):
+            next(it)

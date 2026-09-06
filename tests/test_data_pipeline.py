@@ -246,3 +246,69 @@ class TestEndToEndShardingAndManifest:
         stream_names = {item["metadata"]["stream"] for item in collected}
         assert stream_names == {"stream_1", "stream_2", "stream_3"}
 
+    def test_manifest_cumulative_merge_and_splits(self):
+        """Verify that sequential sharding runs merge domains and splits cumulatively without overwriting."""
+        temp_dir = tempfile.mkdtemp()
+        manifest_path = os.path.join(temp_dir, "corpus_manifest.json")
+        tokenizer_info = {"path": "mock", "vocab_size": 65536, "dtype": "uint16"}
+
+        # Run 1: Text domain (10B tokens, 201 shards)
+        text_shards = [{"shard_path": f"data/shards/text/train/shard_{i:04d}.bin", "split": "train", "tokens": 50000000} for i in range(199)]
+        text_shards.append({"shard_path": "data/shards/text/val/shard_0000.bin", "split": "val", "tokens": 50000000})
+        text_shards.append({"shard_path": "data/shards/text/test/shard_0000.bin", "split": "test", "tokens": 50000000})
+
+        m1 = CorpusManifestGenerator.generate_manifest(
+            output_path=manifest_path,
+            tokenizer_info=tokenizer_info,
+            domain_reports={
+                "text": {
+                    "total_tokens": 10050000000,
+                    "total_shards": 201,
+                    "documents_seen": 23000000,
+                    "documents_kept": 21000000,
+                    "shards": text_shards,
+                }
+            },
+        )
+
+        assert m1["summary"]["total_tokens"] == 10050000000
+        assert m1["summary"]["total_shards"] == 201
+        assert "text" in m1["domains"]
+        assert m1["domains"]["text"]["splits"]["train"]["num_shards"] == 199
+        assert m1["domains"]["text"]["splits"]["val"]["num_shards"] == 1
+        assert m1["domains"]["text"]["splits"]["test"]["num_shards"] == 1
+        assert m1["domains"]["text"]["percentage"] == 100.0
+
+        # Run 2: Code domain (5B tokens, 100 shards) - sequential execution of another source!
+        code_shards = [{"shard_path": f"data/shards/code/train/shard_{i:04d}.bin", "split": "train", "tokens": 50000000} for i in range(98)]
+        code_shards.append({"shard_path": "data/shards/code/val/shard_0000.bin", "split": "val", "tokens": 50000000})
+        code_shards.append({"shard_path": "data/shards/code/test/shard_0000.bin", "split": "test", "tokens": 50000000})
+
+        m2 = CorpusManifestGenerator.generate_manifest(
+            output_path=manifest_path,
+            tokenizer_info=tokenizer_info,
+            domain_reports={
+                "code": {
+                    "total_tokens": 5000000000,
+                    "total_shards": 100,
+                    "documents_seen": 10000000,
+                    "documents_kept": 9000000,
+                    "shards": code_shards,
+                }
+            },
+        )
+
+        # Text MUST be preserved, code added, and tokens/shares recomputed!
+        assert "text" in m2["domains"]
+        assert "code" in m2["domains"]
+        assert m2["summary"]["total_tokens"] == 15050000000
+        assert m2["summary"]["total_shards"] == 301
+        assert m2["summary"]["total_documents_kept"] == 30000000
+        # Text is ~66.78%, Code is ~33.22%
+        assert round(m2["domains"]["text"]["percentage"] + m2["domains"]["code"]["percentage"], 1) == 100.0
+        assert m2["domains"]["code"]["splits"]["train"]["num_shards"] == 98
+        assert m2["domains"]["code"]["splits"]["val"]["num_shards"] == 1
+        assert m2["domains"]["code"]["splits"]["test"]["num_shards"] == 1
+
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
