@@ -102,36 +102,40 @@ def _worker_process_loop(
             # Stage 1 to 5: Clean, Filter, Dedup, Decontaminate
             clean_batch: List[Tuple[str, int]] = []
             for doc in doc_list:
-                raw_text = doc.get("text", "")
-                meta = doc.get("metadata", {})
+                try:
+                    raw_text = doc.get("text", "")
+                    meta = doc.get("metadata", {})
 
-                # Normalization
-                clean_text = normalizer.normalize(raw_text)
-                if not clean_text:
-                    docs_filtered += 1
-                    continue
-
-                # Quality Filter
-                passes_qf, _ = filter_engine.filter_document(clean_text, domain=domain, metadata=meta)
-                if not passes_qf:
-                    docs_filtered += 1
-                    continue
-
-                # Deduplication
-                if deduplicator:
-                    is_dup, _ = deduplicator.is_duplicate(clean_text)
-                    if is_dup:
+                    # Normalization
+                    clean_text = normalizer.normalize(raw_text)
+                    if not clean_text:
+                        docs_filtered += 1
                         continue
 
-                # Decontamination
-                if decontaminator:
-                    is_contam, _ = decontaminator.is_contaminated(clean_text)
-                    if is_contam:
+                    # Quality Filter
+                    passes_qf, _ = filter_engine.filter_document(clean_text, domain=domain, metadata=meta)
+                    if not passes_qf:
+                        docs_filtered += 1
                         continue
 
-                doc_hash_int = int(hashlib.md5(clean_text[:200].encode("utf-8")).hexdigest()[:6], 16) % 10000
-                clean_batch.append((clean_text, doc_hash_int))
-                docs_kept += 1
+                    # Deduplication
+                    if deduplicator:
+                        is_dup, _ = deduplicator.is_duplicate(clean_text)
+                        if is_dup:
+                            continue
+
+                    # Decontamination
+                    if decontaminator:
+                        is_contam, _ = decontaminator.is_contaminated(clean_text)
+                        if is_contam:
+                            continue
+
+                    doc_hash_int = int(hashlib.md5(clean_text[:200].encode("utf-8")).hexdigest()[:6], 16) % 10000
+                    clean_batch.append((clean_text, doc_hash_int))
+                    docs_kept += 1
+                except Exception:
+                    docs_filtered += 1
+                    continue
 
             # Stage 6: Multi-Core Rust Tokenization Batch
             if clean_batch and tokenizer:

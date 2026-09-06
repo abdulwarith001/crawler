@@ -52,6 +52,10 @@ class CodeQualityFilter:
                 ast.parse(code)
             except SyntaxError as e:
                 return False, f"SyntaxError: {e.msg} at line {e.lineno}"
+            except (RecursionError, ValueError, MemoryError) as e:
+                return False, f"AST Parse Error ({type(e).__name__}): {e}"
+            except Exception as e:
+                return False, f"AST Parse Exception: {e}"
 
         return True, None
 
@@ -150,19 +154,22 @@ class CompositeQualityFilter:
         metadata = metadata or {}
         dom = domain.lower()
 
-        if dom == "code":
-            lang = (
-                metadata.get("language")
-                or metadata.get("lang")
-                or metadata.get("subset")
-                or metadata.get("file_name", "").split(".")[-1]
-                or "unknown"
-            )
-            return self.code_filter.filter(text, language=lang)
-        elif dom == "math":
-            return self.math_filter.filter(text)
-        else:
-            return self.text_filter.filter(text)
+        try:
+            if dom == "code":
+                lang = (
+                    metadata.get("language")
+                    or metadata.get("lang")
+                    or metadata.get("subset")
+                    or metadata.get("file_name", "").split(".")[-1]
+                    or "unknown"
+                )
+                return self.code_filter.filter(text, language=lang)
+            elif dom == "math":
+                return self.math_filter.filter(text)
+            else:
+                return self.text_filter.filter(text)
+        except Exception as e:
+            return False, f"Filter exception ({type(e).__name__}): {e}"
 
 
 # Backward compatibility alias
