@@ -80,13 +80,22 @@ If you are running the process interactively in your foreground shell:
 - It finishes the step, writes the emergency checkpoint, and shuts down safely.
 
 ### Method 3: Pre-set Step Limit (`max_steps` — Set and Sleep)
-If you deposit $250 and know you have exactly 11 hours of compute:
-- 11 hours on 8x H100 $\approx$ **8,500 optimizer steps**.
-- Open `config/yaml/stage1/train.yaml` and set:
-  ```yaml
-  max_steps: 8500
-  ```
-- The trainer automatically stops and saves the checkpoint when step 8,500 is reached.
+Use the built-in **Budget Sprint Calculator** to calculate exact optimizer steps for any dollar budget and GPU hourly rate:
+
+```bash
+# Calculate steps for $150 budget on an 8x H100 node ($22.00/hr) and auto-apply to train.yaml:
+python3 cli/pretraining/budget_calculator.py --budget 150 --hourly-rate 22.0 --apply
+
+# Resuming an existing checkpoint? Pass --checkpoint to add onto your current step:
+python3 cli/pretraining/budget_calculator.py --budget 100 --hourly-rate 14.50 --checkpoint checkpoints/v3_base/checkpoint_v3_step_2226.pt --apply
+```
+
+**What the Budget Calculator does**:
+- Automatically reserves a **20-minute safety buffer** for emergency checkpoint saving and Hugging Face uploading so your balance never hits $0.00 mid-step.
+- Calculates exact seconds, steps, and tokens achievable.
+- Automatically writes `max_steps: <target>` into `config/yaml/stage1/train.yaml` when `--apply` is passed.
+- When `max_steps` is reached, the trainer flushes checkpoints to disk and exits cleanly.
+
 
 ---
 
@@ -105,31 +114,24 @@ Once the upload completes, **terminate the GPU pod**. Your spending drops to **$
 
 ## 🔄 Phase 4: Resuming in Your Next Sprint ($100–$250)
 
-When you raise your next batch of funds and launch a fresh GPU pod:
+Because your Docker container has all dependencies, CUDA libraries, and repository code pre-baked, your routine every time you boot a fresh GPU pod is just **3 simple commands**:
 
-### 1. Pull Shards, Tokenizer & Checkpoint using the Built-In Restore Engine
 ```bash
-# Fresh Run 1 (no checkpoint yet): restore shards + tokenizer models
-python3 backup/restore.py --only binary_data models --repo <your-hf-username>/crawler-backup
+cd /workspace/crawler
 
-# Subsequent Resume Runs: restore shards + checkpoints + tokenizer models
+# 1. Restore shards, latest checkpoint, and tokenizer from Hugging Face (~2 mins)
 python3 backup/restore.py --only binary_data checkpoints models --repo <your-hf-username>/crawler-backup
-```
 
-### 2. Point `train.yaml` to the Checkpoint
-Edit `config/yaml/stage1/train.yaml`:
-```yaml
-resume_checkpoint: "checkpoints/v1/checkpoint_nylon-1.35b_emergency_step_1520.pt"
-```
+# 2. Calculate and lock max_steps for your budget (e.g. $100 on an 8x H100 node @ $23.17/hr)
+#    (Pass --checkpoint to automatically add new steps to your latest checkpoint)
+python3 cli/pretraining/budget_calculator.py --budget 100 --hourly-rate 23.17 --apply
 
-### 3. Launch Training
-```bash
-# Auto-detects GPU count and launches torchrun (8 GPUs) or single-GPU:
+# 3. Launch distributed training!
 bash bin/train_ddp.sh config/yaml/stage1/train.yaml
-
-# Or explicitly via torchrun:
-PYTHONPATH=. torchrun --standalone --nproc_per_node=8 cli/pretraining/train.py --config config/yaml/stage1/train.yaml
 ```
+
+*(Note: For your very first run with no checkpoint yet, restore with `--only binary_data models` and point `resume_checkpoint: null` in `config/yaml/stage1/train.yaml`).*
+
 
 ### 4. Verification of Resumption & Strict Topology Lock
 In the training logs, look for:
