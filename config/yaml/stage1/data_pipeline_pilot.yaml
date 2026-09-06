@@ -44,8 +44,8 @@ tokenizer:
   code_indentation_runs: true
 
 prefetch:
-  max_memory_mb: 8192                  # 8GB RAM buffer
-  max_docs: 50000
+  max_memory_mb: 4096                  # 4GB RAM buffer (prevents OOM on <=32GB RAM nodes)
+  max_docs: 10000
   num_workers: 8
 
 sharding:
