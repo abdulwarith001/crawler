@@ -35,15 +35,15 @@ PYTHONPATH=. python3 cli/data/curate_and_shard.py --config config/yaml/stage1/da
 PYTHONPATH=. python3 cli/data/curate_and_shard.py --config config/yaml/stage1/data_pipeline.yaml
 ```
 
-### 2. Backup Shards to Hugging Face Hub (Private Dataset)
-Once shards are created in `data/shards/`, push them to Hugging Face using the built-in backup engine:
+### 2. Backup Shards & Tokenizer to Hugging Face Hub (Private Dataset)
+Once shards are created in `data/shards/`, push both the binary shards and the tokenizer models (`models/`) using the built-in backup engine:
 
 ```bash
 # Set HF token if not already in .env
 export HF_TOKEN="hf_..."
 
-# Back up pre-tokenized binary shards (with SHA-256 verification & automatic retries)
-python3 backup/backup.py --only binary_data --repo <your-hf-username>/crawler-backup --private
+# Back up binary shards AND tokenizer models (includes SHA-256 validation & automatic retries)
+python3 backup/backup.py --only binary_data models --repo <your-hf-username>/crawler-backup --private
 ```
 
 ---
@@ -107,10 +107,13 @@ Once the upload completes, **terminate the GPU pod**. Your spending drops to **$
 
 When you raise your next batch of funds and launch a fresh GPU pod:
 
-### 1. Pull Shards & Checkpoint using the Built-In Restore Engine
+### 1. Pull Shards, Tokenizer & Checkpoint using the Built-In Restore Engine
 ```bash
-# Restores binary dataset shards and checkpoints with full SHA-256 integrity verification
-python3 backup/restore.py --only binary_data checkpoints --repo <your-hf-username>/crawler-backup
+# Fresh Run 1 (no checkpoint yet): restore shards + tokenizer models
+python3 backup/restore.py --only binary_data models --repo <your-hf-username>/crawler-backup
+
+# Subsequent Resume Runs: restore shards + checkpoints + tokenizer models
+python3 backup/restore.py --only binary_data checkpoints models --repo <your-hf-username>/crawler-backup
 ```
 
 ### 2. Point `train.yaml` to the Checkpoint
