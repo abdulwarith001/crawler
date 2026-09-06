@@ -228,11 +228,15 @@ class TrainingHistoryManager:
         final_checkpoint: str,
         best_checkpoint: str,
         tokens_processed: int = 0,
+        total_duration_seconds: Optional[float] = None,
     ) -> str:
         """
         Finalize run and save archive summary to training/runs/run_<timestamp>.json.
         """
-        elapsed_seconds = max(1.0, time.time() - self.start_time_seconds)
+        if total_duration_seconds is not None:
+            elapsed_seconds = max(1.0, float(total_duration_seconds))
+        else:
+            elapsed_seconds = max(1.0, time.time() - self.start_time_seconds)
         duration_hours = round(elapsed_seconds / 3600.0, 2)
 
         ts_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")

@@ -9,6 +9,8 @@
 set -e
 
 echo "🚀 Starting JupyterLab on Port 8888 (with RunPod Reverse Proxy & CORS support)..."
+mkdir -p /workspace/crawler
+
 nohup jupyter lab \
   --ip=0.0.0.0 \
   --port=8888 \
@@ -19,7 +21,7 @@ nohup jupyter lab \
   --ServerApp.disable_check_xsrf=True \
   --ServerApp.token='' \
   --ServerApp.password='' \
-  --ServerApp.root_dir=/workspace/crawler > /tmp/jupyter.log 2>&1 &
+  --ServerApp.root_dir=/workspace > /workspace/jupyter.log 2>&1 &
 
 echo "✅ JupyterLab launched in background. Executing RunPod supervisor..."
 

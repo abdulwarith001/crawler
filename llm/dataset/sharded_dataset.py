@@ -3,6 +3,7 @@ ShardedGPTDataset module implementing zero-copy multi-shard streaming for large-
 """
 
 import glob
+import hashlib
 import json
 import math
 import os
@@ -116,10 +117,11 @@ class ShardedGPTDataset(IterableDataset):
         return len(self.shard_files)
 
     def __len__(self) -> int:
-        """Return estimated sequence count across available shards."""
+        """Return estimated sequence count across shards assigned to this rank."""
         self._rescan_shards()
         total_bytes = 0
-        for s in self.shard_files:
+        epoch_shards = self._get_epoch_shards(self.current_epoch)
+        for s in epoch_shards:
             if os.path.exists(s) and not s.endswith(".tmp"):
                 try:
                     total_bytes += os.path.getsize(s)
@@ -140,6 +142,12 @@ class ShardedGPTDataset(IterableDataset):
         rank_shards = [s for i, s in enumerate(shards) if i % self.world_size == self.rank]
         return rank_shards
 
+    def _compute_shard_fingerprint(self) -> str:
+        """Compute a deterministic SHA-256 fingerprint of all sorted shard filenames."""
+        self._rescan_shards()
+        names = ",".join(os.path.basename(s) for s in self.shard_files)
+        return hashlib.sha256(names.encode("utf-8")).hexdigest()[:16]
+
     def state_dict(self) -> Dict[str, Any]:
         """Capture exact streaming state for checkpoint serialization."""
         return {
@@ -147,12 +155,34 @@ class ShardedGPTDataset(IterableDataset):
             "shard_idx": self.current_shard_idx,
             "token_offset": self.token_offset,
             "samples_yielded": self.samples_yielded,
+            "shard_count": len(self.shard_files),
+            "shard_fingerprint": self._compute_shard_fingerprint(),
             "rank": self.rank,
             "world_size": self.world_size,
         }
 
     def load_state_dict(self, state: Dict[str, Any]) -> None:
-        """Restore exact streaming state from checkpoint dict."""
+        """Restore exact streaming state from checkpoint dict with shard integrity validation."""
+        saved_count = state.get("shard_count")
+        saved_fp = state.get("shard_fingerprint")
+
+        if saved_count is not None and saved_count != len(self.shard_files):
+            raise DatasetError(
+                f"\n❌ [Shard Count Mismatch Error] Cannot resume training:\n"
+                f"Checkpoint was trained on {saved_count} shards, but current dataset contains {len(self.shard_files)} shards.\n"
+                f"Missing or extra shards detected! Halting to prevent rank partitioning drift."
+            )
+
+        if saved_fp is not None:
+            current_fp = self._compute_shard_fingerprint()
+            if saved_fp != current_fp:
+                raise DatasetError(
+                    f"\n❌ [Shard Fingerprint Mismatch Error] Cannot resume training:\n"
+                    f"Shard files have been modified, renamed, or reordered!\n"
+                    f"Expected fingerprint '{saved_fp}', but got '{current_fp}'.\n"
+                    f"Halting to prevent rank partitioning drift."
+                )
+
         self.current_epoch = state.get("epoch", 0)
         self.current_shard_idx = state.get("shard_idx", 0)
         self.token_offset = state.get("token_offset", 0)

@@ -337,7 +337,7 @@ def run_training(
                 seed=seed,
                 infinite=True,
             )
-        train_loader = DataLoader(sharded_ds, batch_size=batch_size)
+        train_loader = DataLoader(sharded_ds, batch_size=batch_size, num_workers=0)
 
         # Build Validation DataLoader if validation shards are detected
         val_loader = None
@@ -357,7 +357,7 @@ def run_training(
                 )
                 val_sources[d_name] = (sub_val_ds, float(d_weight))
             val_mixer = WeightedDataMixer(sources=val_sources, seed=seed + 999)
-            val_loader = DataLoader(val_mixer, batch_size=batch_size)
+            val_loader = DataLoader(val_mixer, batch_size=batch_size, num_workers=0)
             if is_rank_0():
                 total_val_shards = sum(len(v) for v in domain_val_map.values())
                 print(f"[Dataset] Held-Out Validation Loader active across {len(domain_val_map)} domains ({total_val_shards} shards) [✔]")

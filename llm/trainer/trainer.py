@@ -4,6 +4,7 @@ GPTTrainer orchestrator class conducting complete multi-epoch GPT training runs.
 
 import math
 import os
+import time
 from typing import Any, Dict, Optional
 import torch
 import torch.nn as nn
@@ -33,11 +34,13 @@ from .validator import validate_trainer_setup
 from llm.trainer.distributed import (
     barrier,
     cleanup_distributed,
+    gather_dataset_states,
     get_local_rank,
     get_rank,
     get_world_size,
     is_distributed,
     is_rank_0,
+    restore_dataset_state,
     unwrap_model,
 )
 import torch.distributed as dist
@@ -177,6 +180,8 @@ class GPTTrainer:
         self._last_train_loss: Optional[float] = None
         self._best_train_loss: Optional[float] = None
         self._shutdown_requested = False
+        self.cumulative_training_seconds: float = 0.0
+        self.session_start_time: float = time.time()
 
         # Register non-blocking signal handlers for graceful spot/preemption shutdown
         def _signal_handler(signum, frame):
@@ -208,6 +213,9 @@ class GPTTrainer:
             self.global_step = meta["step"]
             self.current_epoch = meta["epoch"]
             self.best_eval_loss = meta["best_loss"]
+            self.cumulative_training_seconds = meta.get("cumulative_training_seconds", 0.0)
+            if is_rank_0() and self.cumulative_training_seconds > 0:
+                print(f"[Trainer] Resumed cumulative active training duration: {self.cumulative_training_seconds/3600.0:.2f} hours ({self.cumulative_training_seconds:,.1f}s)")
 
             # Fast-forward sampler cursor or restore streaming dataset pointer
             samples_consumed = meta.get("samples_consumed", 0)
@@ -216,26 +224,36 @@ class GPTTrainer:
                 if hasattr(self.train_dataloader.sampler, "set_cursor"):
                     self.train_dataloader.sampler.set_cursor(local_cursor)
 
-            if "dataset_state" in meta and meta["dataset_state"]:
+            ds_payload = meta.get("dataset_states") or meta.get("dataset_state")
+            if ds_payload:
                 ds = getattr(self.train_dataloader, "dataset", None)
-                if ds is not None and hasattr(ds, "load_state_dict"):
-                    ds.load_state_dict(meta["dataset_state"])
-                    if is_rank_0():
-                        print(f"[Dataset] Resumed streaming dataset pointer at Shard {meta['dataset_state'].get('shard_idx', 0)}, Token Offset {meta['dataset_state'].get('token_offset', 0):,}.")
+                if ds is not None:
+                    restored = restore_dataset_state(ds, ds_payload, get_rank())
+                    if restored and hasattr(ds, "current_shard_idx"):
+                        print(f"[Dataset Rank {get_rank()}] Resumed streaming pointer at Shard {getattr(ds, 'current_shard_idx', 0)}, Token Offset {getattr(ds, 'token_offset', 0):,}.")
+                    elif restored and is_rank_0():
+                        print(f"[Dataset] Resumed multi-source streaming dataset pointer.")
 
             additional_epochs = self.config.epochs if self.config.epochs <= self.current_epoch else (self.config.epochs - self.current_epoch)
             additional_epochs = max(1, additional_epochs)
             self.config.epochs = self.current_epoch + additional_epochs
 
-            steps_per_epoch = len(self.train_dataloader) // self.config.gradient_accumulation_steps
-            additional_steps = additional_epochs * steps_per_epoch
-            resumed_total_steps = self.global_step + additional_steps
+            if self.config.max_steps is not None:
+                resumed_total_steps = self.config.max_steps
+            else:
+                steps_per_epoch = len(self.train_dataloader) // self.config.gradient_accumulation_steps
+                additional_steps = additional_epochs * steps_per_epoch
+                resumed_total_steps = self.global_step + additional_steps
 
             self.metrics_tracker.total_steps = max(1, resumed_total_steps)
             self.metrics_tracker.set_start_step(self.global_step)
 
             if is_rank_0():
                 print(f"[Trainer] Successfully resumed training from step {self.global_step} (Epoch {self.current_epoch}, target end epoch: {self.config.epochs}, target total steps: {resumed_total_steps:,})")
+
+    def _get_total_elapsed_seconds(self) -> float:
+        """Calculate total cumulative active GPU training seconds across current and previous runs."""
+        return round(self.cumulative_training_seconds + max(0.0, time.time() - self.session_start_time), 2)
 
     def print_model_summary(self) -> None:
         """
@@ -437,7 +455,7 @@ class GPTTrainer:
                         if is_best:
                             self.best_eval_loss = eval_loss
                             tag = self._get_preset_tag()
-                            ds_state = self.train_dataloader.dataset.state_dict() if hasattr(getattr(self.train_dataloader, "dataset", None), "state_dict") else None
+                            ds_states = gather_dataset_states(getattr(self.train_dataloader, "dataset", None))
                             self.checkpoint_manager.save_checkpoint(
                                 file_name=f"best_checkpoint_{tag}.pt",
                                 model=self.model,
@@ -459,7 +477,8 @@ class GPTTrainer:
                                 tokens_per_step=global_batch * seq_len,
                                 context_length=seq_len,
                                 device=self.device,
-                                dataset_state=ds_state,
+                                dataset_states=ds_states,
+                                cumulative_training_seconds=self._get_total_elapsed_seconds(),
                             )
                         if should_stop:
                             if is_rank_0():
@@ -469,8 +488,8 @@ class GPTTrainer:
                     # 3. Save Periodic Checkpoint
                     if self.global_step % self.config.checkpoint_interval == 0:
                         tag = self._get_preset_tag()
-                        ds_state = self.train_dataloader.dataset.state_dict() if hasattr(getattr(self.train_dataloader, "dataset", None), "state_dict") else None
                         barrier()
+                        ds_states = gather_dataset_states(getattr(self.train_dataloader, "dataset", None))
                         self.checkpoint_manager.save_checkpoint(
                             file_name=f"checkpoint_{tag}_step_{self.global_step}.pt",
                             model=self.model,
@@ -493,7 +512,8 @@ class GPTTrainer:
                             tokens_per_step=global_batch * seq_len,
                             context_length=seq_len,
                             device=self.device,
-                            dataset_state=ds_state,
+                            dataset_states=ds_states,
+                            cumulative_training_seconds=self._get_total_elapsed_seconds(),
                         )
                         barrier()
 
@@ -522,10 +542,10 @@ class GPTTrainer:
                         self.state = "SAVING_CHECKPOINT"
                         tag = self._get_preset_tag()
                         ckpt_name = f"checkpoint_{tag}_emergency_step_{self.global_step}.pt"
-                        ds_state = self.train_dataloader.dataset.state_dict() if hasattr(getattr(self.train_dataloader, "dataset", None), "state_dict") else None
+                        barrier()
+                        ds_states = gather_dataset_states(getattr(self.train_dataloader, "dataset", None))
                         if is_rank_0():
                             print(f"\n[Trainer] Reached safe optimizer step {self.global_step}. Saving emergency checkpoint...")
-                        barrier()
                         saved_path = self.checkpoint_manager.save_checkpoint(
                             file_name=ckpt_name,
                             model=self.model,
@@ -547,7 +567,8 @@ class GPTTrainer:
                             tokens_per_step=global_batch * seq_len,
                             context_length=seq_len,
                             device=self.device,
-                            dataset_state=ds_state,
+                            dataset_states=ds_states,
+                            cumulative_training_seconds=self._get_total_elapsed_seconds(),
                         )
                         barrier()
                         self.state = "SYNCHRONIZING"
@@ -608,6 +629,7 @@ class GPTTrainer:
         final_path = emergency_checkpoint_path if (interrupted and emergency_checkpoint_path) else os.path.join(self.versioned_output_dir, file_name)
         if save_final_checkpoint:
             barrier()
+            ds_states = gather_dataset_states(getattr(self.train_dataloader, "dataset", None))
             final_path = self.checkpoint_manager.save_checkpoint(
                 file_name=file_name,
                 model=self.model,
@@ -626,6 +648,8 @@ class GPTTrainer:
                 tokens_per_step=global_batch * seq_len,
                 context_length=seq_len,
                 device=self.device,
+                dataset_states=ds_states,
+                cumulative_training_seconds=self._get_total_elapsed_seconds(),
             )
             barrier()
 
@@ -634,6 +658,7 @@ class GPTTrainer:
 
         best_ckpt_path = os.path.join(self.versioned_output_dir, f"best_checkpoint_{tag}.pt")
         tokens_processed = self.global_step * global_batch * seq_len
+        total_elapsed = self._get_total_elapsed_seconds()
         archive_path = None
         if is_rank_0():
             archive_path = self.history_manager.finish_run(
@@ -643,15 +668,12 @@ class GPTTrainer:
                 final_checkpoint=final_path,
                 best_checkpoint=best_ckpt_path if os.path.exists(best_ckpt_path) else final_path,
                 tokens_processed=tokens_processed,
+                total_duration_seconds=total_elapsed,
             )
             print(f"[HistoryManager] Archived completed run summary to '{archive_path}'")
 
         # Compute tokens/sec
-        elapsed = 1.0
-        if self.manifest_generator.training_start_time:
-            import time as _time
-            elapsed = max(1.0, _time.time() - self.manifest_generator.training_start_time)
-        tokens_per_sec = tokens_processed / elapsed if elapsed > 0 else 0.0
+        tokens_per_sec = tokens_processed / total_elapsed if total_elapsed > 0 else 0.0
 
         # Compute best eval perplexity
         best_eval_ppl = math.exp(self.best_eval_loss) if self.best_eval_loss != float("inf") else None
@@ -675,6 +697,7 @@ class GPTTrainer:
                 tokens_per_sec=tokens_per_sec,
                 best_checkpoint_path=best_ckpt_path if os.path.exists(best_ckpt_path) else final_path,
                 final_checkpoint_path=final_path,
+                total_duration_seconds=total_elapsed,
             )
 
         cleanup_distributed()

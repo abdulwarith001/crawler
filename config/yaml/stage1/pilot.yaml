@@ -1,0 +1,69 @@
+# ==============================================================================
+# 🚀 STAGE 1 PILOT: 2-HOUR H100 SXM5 BENCHMARK & CALIBRATION (3.5B Tokens)
+# ==============================================================================
+# Model Target: Nylon 1.35B Foundation (L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
+# Objective: Empirical throughput & loss calibration on 8x H100 SXM5 cluster.
+# Batch & Hyperparameter Invariant: 100% identical to stage1/train.yaml
+# Total Steps: ~1,670 steps @ 2,097,152 tokens/step (~1 hr 50 mins on 8x H100)
+# ==============================================================================
+
+preset: 1b
+version: v3_pilot
+checkpoint_dir: checkpoints/v3_pilot
+tokenizer_path: models/v3/tokenizer
+
+# Target Corpus Accounting
+target_tokens: 3500000000           # 3.5 Billion Tokens (2-hour target)
+min_tokens_required: 3000000000     # 3.0B Minimum Tokens Floor
+
+# Sequence & Model Hyperparameters (100% Invariant with Full 120B Run)
+context_length: 4096
+vocab_size: 65536                   # Exact 16-bit unsigned integer boundary (0..65535)
+
+# Architecture Definition (Nylon 1.35B: L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
+num_layers: 24
+embedding_dim: 2048
+mlp_hidden_dim: 5632
+num_heads: 16
+num_kv_heads: 4                     # 4x GQA for fast inference KV cache
+norm_type: rmsnorm
+rotary_embeddings: true
+rope_theta: 1000000.0
+activation: swiglu
+dropout: 0.0                        # Zero dropout for optimal pre-training efficiency
+
+# Dataset & Sharding Engine
+dataset_dir: data/shards/pilot
+manifest_path: data/shards/pilot/corpus_manifest.json
+
+# Batch Invariant Configuration (100% Invariant with Full 120B Run)
+# - batch_size: 8 per GPU
+# - global_batch_size: 512 sequences * 4096 = 2,097,152 tokens/step
+# - gradient_accumulation_steps = 512 / (8 GPUs * 8 batch_size) = 8 steps
+batch_size: 8
+global_batch_size: 512
+
+# Optimization & Warmup Schedule
+learning_rate: 3e-4
+min_learning_rate: 3e-5
+weight_decay: 0.1
+scheduler: cosine
+warmup_steps: 200                   # Scaled warmup for pilot run
+epochs: 1
+seed: 42
+
+# Regularization & Stability (Prevents Loss Spikes)
+z_loss_weight: 1e-4                 # Auxiliary logit penalty preventing drift in BF16
+label_smoothing: 0.0
+
+# Hardware & Distributed Acceleration
+mixed_precision: bf16
+compile: false
+use_fsdp: false
+activation_checkpointing: false     # 1.35B fits comfortably in 80GB VRAM (+28.5% throughput boost)
+
+# Checkpointing & Logging Intervals
+max_checkpoints: 5
+log_interval: 1                     # Print loss every single optimizer step
+eval_interval: 200                  # Evaluate every 200 steps
+checkpoint_interval: 250            # Save checkpoint every 250 steps (~15 mins)

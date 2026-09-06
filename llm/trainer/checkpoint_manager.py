@@ -71,6 +71,8 @@ class CheckpointManager:
         tokenizer_sha256: Optional[str] = None,
         device: Optional[torch.device] = None,
         dataset_state: Optional[Dict[str, Any]] = None,
+        dataset_states: Optional[Dict[str, Any]] = None,
+        cumulative_training_seconds: float = 0.0,
     ) -> Optional[str]:
         """
         Save complete training checkpoint to disk atomically.
@@ -113,6 +115,8 @@ class CheckpointManager:
             "dataset_sha256": dataset_sha256,
             "tokenizer_sha256": tokenizer_sha256,
             "dataset_state": dataset_state,
+            "dataset_states": dataset_states or ({"rank_0": dataset_state} if dataset_state else None),
+            "cumulative_training_seconds": float(cumulative_training_seconds),
         }
 
         # 1. Atomic Save: Save to temporary file then replace target file
@@ -205,6 +209,17 @@ class CheckpointManager:
         elif "torch_seed" in checkpoint.get("rng_states", {}):
             torch.set_rng_state(checkpoint["rng_states"]["torch_seed"])
 
+        # Strict Topology Lock: Enforce exact world_size matching
+        ckpt_world_size = checkpoint.get("world_size")
+        current_world_size = get_world_size()
+        if ckpt_world_size is not None and ckpt_world_size != current_world_size and not force_resume:
+            raise CheckpointError(
+                f"\n❌ [Topology Mismatch Error] Cannot resume training:\n"
+                f"Checkpoint was saved with world_size={ckpt_world_size} GPU(s), but current environment has world_size={current_world_size} GPU(s).\n"
+                f"Strict Topology Lock is active to prevent shard assignment collisions and token drift.\n"
+                f"Please launch your training run on exactly {ckpt_world_size} GPU(s) (e.g. torchrun --nproc_per_node={ckpt_world_size})."
+            )
+
         return {
             "step": checkpoint.get("step", 0),
             "epoch": checkpoint.get("epoch", 0),
@@ -225,4 +240,6 @@ class CheckpointManager:
             "dataset_sha256": checkpoint.get("dataset_sha256"),
             "tokenizer_sha256": checkpoint.get("tokenizer_sha256"),
             "dataset_state": checkpoint.get("dataset_state"),
+            "dataset_states": checkpoint.get("dataset_states"),
+            "cumulative_training_seconds": checkpoint.get("cumulative_training_seconds", 0.0),
         }

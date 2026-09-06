@@ -1,0 +1,120 @@
+# ==============================================================================
+# 🚀 STAGE 1 PILOT: DATA PIPELINE CONFIGURATION (3.5B Tokens)
+# ==============================================================================
+# Model Target: Nylon 1.35B Foundation
+# Objective: Generate 70 binary shards (50M tokens/shard) for 2-hour pilot test.
+# Total Target: 3.5 Billion Tokens (~7.0 GB binary token storage)
+# ==============================================================================
+
+corpus:
+  name: "stage1_pilot_3.5b"
+  target_tokens: 3500000000            # 3.5 Billion tokens
+  min_tokens_required: 3000000000      # 3.0B minimum progress threshold
+
+quality_policy:
+  never_pad_with_low_quality_data: true
+  allow_underfill: true
+  report_actual_tokens: true
+
+split:
+  train: 0.9800                        # 98.0% for pre-training (3.43B tokens)
+  val: 0.0100                          # 1.0% for validation (35M tokens)
+  test: 0.0100                         # 1.0% for evaluation (35M tokens)
+
+tokenizer:
+  path: "models/v3/tokenizer"
+  vocab_size: 65536                    # 16-bit unsigned integer boundary
+  dtype: "uint16"                      # Compact 16-bit integer tokens
+  special_tokens:
+    - "<pad>"
+    - "<unk>"
+    - "<bos>"
+    - "<eos>"
+    - "<|im_start|>"
+    - "<|im_end|>"
+    - "<|tool_call|>"
+    - "<|/tool_call|>"
+    - "<|tool_response|>"
+    - "<|/tool_response|>"
+    - "<think>"
+    - "</think>"
+    - "<solution>"
+    - "</solution>"
+  split_digits: true
+  code_indentation_runs: true
+
+prefetch:
+  max_memory_mb: 8192                  # 8GB RAM buffer
+  max_docs: 50000
+  num_workers: 8
+
+sharding:
+  tokens_per_shard: 50000000           # 50M tokens per binary shard (~100MB each)
+  max_shards: 70                       # Exactly 70 shards (3.5B tokens)
+  output_base_dir: "data/shards/pilot"
+  num_workers: 8
+
+deduplication:
+  exact_hash: true
+  minhash_lsh: false                   # Fast streaming deduplication for pilot
+  minhash_threshold: 0.85
+
+decontamination:
+  check_contamination: false
+
+sources:
+  knowledge_pool:
+    domain: "text"
+    mixture_weight: 0.3000             # ~1.05B tokens
+    sub_sources:
+      - name: "fineweb-edu"
+        dataset: "HuggingFaceFW/fineweb-edu"
+        weight: 0.6000
+        filters: { min_edu_score: 4.0 }
+      - name: "cosmopedia-v2"
+        dataset: "HuggingFaceTB/cosmopedia-v2"
+        subset: "cosmopedia-v2"
+        weight: 0.4000
+
+  general_pool:
+    domain: "text"
+    mixture_weight: 0.1000             # ~0.35B tokens
+    sub_sources:
+      - name: "repository-markdown"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "Markdown"
+        weight: 1.0000
+
+  code_pool:
+    domain: "code"
+    mixture_weight: 0.3000             # ~1.05B tokens
+    sub_sources:
+      - name: "stack-python"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "Python"
+        weight: 0.5000
+      - name: "stack-typescript"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "TypeScript"
+        weight: 0.3000
+      - name: "stack-json-yaml"
+        dataset: "bigcode/the-stack-dedup"
+        subset: "JSON"
+        weight: 0.2000
+
+  dialogue_foundation_pool:
+    domain: "text"
+    mixture_weight: 0.1500             # ~0.525B tokens
+    sub_sources:
+      - name: "conversational-dialogue-web"
+        dataset: "allenai/c4"
+        subset: "realnewslike"
+        weight: 1.0000
+
+  math_pool:
+    domain: "math"
+    mixture_weight: 0.1500             # ~0.525B tokens
+    sub_sources:
+      - name: "open-web-math"
+        dataset: "open-web-math/open-web-math"
+        weight: 1.0000

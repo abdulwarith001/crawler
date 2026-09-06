@@ -1,0 +1,160 @@
+# 💰 Budget-Chunked Pre-Training & Graceful Resumption Runbook
+
+This guide details how to train **Nylon 1.35B** intermittently in modular budget chunks ($100–$250) without losing training progress, skipping data, or duplicating tokens.
+
+---
+
+## 🧭 Overview & Core Architecture
+
+In modern pre-training, calendar time does not affect model convergence. Training for 10 hours today, pausing, and resuming for 8 hours next week from an exact checkpoint is **100% mathematically equivalent** to training 18 hours continuously.
+
+Your codebase tracks the training universe across 5 critical dimensions:
+1. **Model Weights** (`model_state_dict`): Float32/BFloat16 neural network parameters.
+2. **Optimizer Moments** (`optimizer_state_dict`): AdamW first ($m_t$) and second ($v_t$) momentum buffers so gradient momentum does not stutter or reset.
+3. **Learning Rate Curve** (`scheduler_state_dict`): Cosine schedule step position so LR does not re-warm up.
+4. **Multi-Rank RNG** (`rng_states`): Multi-GPU seed state for deterministic data sampling.
+5. **Dataset Streaming Cursor** (`dataset_state`):
+   - `epoch`: Active epoch.
+   - `shard_idx`: Active binary shard file (e.g. Shard 142 of 2400).
+   - `token_offset`: Exact byte/token offset inside that file (e.g. token 31,457,280).
+   - `samples_yielded`: Total mini-batches consumed.
+
+---
+
+## 🛠️ Phase 1: Pre-Sharding on Cheap CPU / Storage (~$15 – $20)
+
+> [!IMPORTANT]
+> **Never pay $22/hr GPU rates to tokenize text.** Always generate your `.bin` shards on a cheap CPU instance or a low-cost pod ($0.20–$0.29/hr), then upload them to permanent storage.
+
+### 1. Generate Shards
+```bash
+# Option A: 3.5B Token Pilot (70 shards @ 50M tokens/shard)
+PYTHONPATH=. python3 cli/data/tokenize_shards.py --config config/yaml/stage1/data_pipeline_pilot.yaml
+
+# Option B: Full 120B Stage 1 Dataset (2,400 shards @ 50M tokens/shard)
+PYTHONPATH=. python3 cli/data/tokenize_shards.py --config config/yaml/stage1/data_pipeline.yaml
+```
+
+### 2. Backup Shards to Hugging Face Hub (Private Dataset)
+Once shards are created in `data/shards/`, push them to Hugging Face so they are safe forever:
+
+```bash
+# 1. Login to Hugging Face CLI (requires your HF write token)
+huggingface-cli login
+
+# 2. Upload shards to a private Hugging Face dataset repo
+huggingface-cli upload <your-hf-username>/nylon-shards ./data/shards/ --repo-type=dataset --private
+```
+
+---
+
+## 🛑 Phase 2: How to Stop a GPU Run Before Your Balance Runs Out
+
+When you rent an 8x H100 or 8x RTX 4090 node and your balance is getting low, **never abruptly terminate the instance or pull the plug**. Abrupt termination corrupts `.pt` files.
+
+Use one of these **3 graceful stop mechanisms**:
+
+### Method 1: File-Based Stop Trigger (Recommended — Clean & Hands-Off)
+While training is running in the background or in `tmux`, open a second terminal or run:
+
+```bash
+touch training/STOP
+```
+*(or `touch checkpoints/v1/STOP`)*
+
+**What the Trainer does immediately**:
+- Detects the `STOP` file at the end of the current micro-step.
+- Finishes the active gradient accumulation step.
+- Saves an emergency checkpoint: `checkpoints/v1/checkpoint_nylon-1.35b_emergency_step_<step>.pt`.
+- Flushes the exact `dataset_state` (`shard_idx`, `token_offset`) to disk.
+- Removes the `STOP` file and exits cleanly.
+
+### Method 2: Keyboard Interrupt (`Ctrl + C`)
+If you are running the process interactively in your foreground shell:
+- Press **`Ctrl + C`** once.
+- The built-in signal handler catches `SIGINT`:
+  ```text
+  [Trainer] SIGINT received — graceful shutdown requested. Pressing Ctrl+C again will be ignored until checkpointing completes.
+  [Trainer] Reached safe optimizer step 1520. Saving emergency checkpoint...
+  ```
+- It finishes the step, writes the emergency checkpoint, and shuts down safely.
+
+### Method 3: Pre-set Step Limit (`max_steps` — Set and Sleep)
+If you deposit $250 and know you have exactly 11 hours of compute:
+- 11 hours on 8x H100 $\approx$ **8,500 optimizer steps**.
+- Open `config/yaml/stage1/train.yaml` and set:
+  ```yaml
+  max_steps: 8500
+  ```
+- The trainer automatically stops and saves the checkpoint when step 8,500 is reached.
+
+---
+
+## ☁️ Phase 3: Sync Checkpoints to Hugging Face Before Deleting the Pod
+
+Before you destroy or terminate the rented GPU instance, push the saved checkpoint to your private Hugging Face model repository:
+
+```bash
+# Upload versioned checkpoints to your private model repo
+huggingface-cli upload <your-hf-username>/nylon-1.35b-checkpoints ./checkpoints/v1/ --repo-type=model --private
+```
+
+Once the upload completes, **terminate the GPU pod**. Your spending drops to **$0.00** while you prepare for your next fundraising round.
+
+---
+
+## 🔄 Phase 4: Resuming in Your Next Sprint ($100–$250)
+
+When you raise your next batch of funds and launch a fresh GPU pod:
+
+### 1. Pull Shards & Checkpoint
+```bash
+# Pull dataset shards
+huggingface-cli download <your-hf-username>/nylon-shards --local-dir ./data/shards/ --repo-type=dataset
+
+# Pull latest checkpoint
+huggingface-cli download <your-hf-username>/nylon-1.35b-checkpoints --local-dir ./checkpoints/v1/ --repo-type=model
+```
+
+### 2. Point `train.yaml` to the Checkpoint
+Edit `config/yaml/stage1/train.yaml`:
+```yaml
+resume_checkpoint: "checkpoints/v1/checkpoint_nylon-1.35b_emergency_step_1520.pt"
+```
+
+### 3. Launch Training
+```bash
+# Auto-detects GPU count and launches torchrun (8 GPUs) or single-GPU:
+bash bin/train_ddp.sh config/yaml/stage1/train.yaml
+
+# Or explicitly via torchrun:
+PYTHONPATH=. torchrun --standalone --nproc_per_node=8 cli/pretraining/train.py --config config/yaml/stage1/train.yaml
+```
+
+### 4. Verification of Resumption & Strict Topology Lock
+In the training logs, look for:
+```text
+[Trainer] Resuming from checkpoint: checkpoints/v1/checkpoint_nylon-1.35b_emergency_step_1520.pt
+[Dataset Rank 0] Resumed streaming pointer at Shard 18, Token Offset 14,285,120.
+[Dataset Rank 1] Resumed streaming pointer at Shard 18, Token Offset 14,285,120.
+...
+[Trainer] Resumed cumulative active training duration: 11.25 hours (40,500.0s)
+```
+
+> [!IMPORTANT]
+> **Strict Topology Lock Policy**:
+> Resuming requires the **exact same GPU count** (`world_size = 8`).
+> - `8x H100` $\rightarrow$ `8x H100` : **Allowed** ✅
+> - `8x H100` $\rightarrow$ `8x A100` : **Allowed** ✅
+> - `8x H100` $\rightarrow$ `8x RTX 5090` : **Allowed** ✅
+> - `8x H100` $\rightarrow$ `4x / 2x / 1x GPU` : **Strictly Rejected with CheckpointError** ❌
+> This guarantees that shard partitioning across ranks remains 100% invariant without a single token of drift.
+
+> [!IMPORTANT]
+> **Shard Immutability Lock**:
+> Resuming validates that the underlying shard manifest on disk is identical to the run that created the checkpoint.
+> - Checkpoints store `shard_count` and a SHA-256 `shard_fingerprint` of all sorted shard filenames.
+> - If any shard file is missing, extra, renamed, or replaced, resumption halts immediately with `DatasetError`.
+> - This prevents round-robin index desynchronization (`i % world_size`) across multi-GPU nodes.
+
+

@@ -340,3 +340,50 @@ def restore_rng_states(rng_checkpoint: Dict[str, Any], rank: int, device: torch.
             torch.set_rng_state(state["torch_cpu"])
         if "torch_cuda" in state and state["torch_cuda"] is not None and device.type == "cuda":
             torch.cuda.set_rng_state(state["torch_cuda"], device)
+
+
+def gather_dataset_states(dataset: Any) -> Dict[str, Any]:
+    """
+    Capture local streaming dataset state across all ranks.
+    If distributed, Rank 0 gathers dataset cursors from all ranks via dist.gather_object.
+    """
+    local_state = dataset.state_dict() if (dataset is not None and hasattr(dataset, "state_dict")) else None
+    local_payload = {"rank": get_rank(), "state": local_state}
+
+    if not is_distributed():
+        return {"rank_0": local_state} if local_state is not None else {}
+
+    world_size = get_world_size()
+    gathered_states = [None for _ in range(world_size)] if is_rank_0() else None
+    dist.gather_object(
+        obj=local_payload,
+        object_gather_list=gathered_states if is_rank_0() else None,
+        dst=0,
+    )
+
+    if is_rank_0() and gathered_states is not None:
+        return {f"rank_{s['rank']}": s["state"] for s in gathered_states if s is not None and s.get("state") is not None}
+    return {}
+
+
+def restore_dataset_state(dataset: Any, dataset_states: Any, rank: int) -> bool:
+    """
+    Restore rank-specific streaming dataset cursor from multi-rank dataset states dict.
+    Returns True if successfully restored, False otherwise.
+    """
+    if dataset is None or not hasattr(dataset, "load_state_dict") or not dataset_states:
+        return False
+
+    target_state = None
+    rank_key = f"rank_{rank}"
+    if isinstance(dataset_states, dict) and rank_key in dataset_states:
+        target_state = dataset_states[rank_key]
+    elif isinstance(dataset_states, dict) and "shard_idx" in dataset_states and rank == 0:
+        # Fallback for single-rank legacy checkpoints
+        target_state = dataset_states
+
+    if target_state is not None:
+        dataset.load_state_dict(target_state)
+        return True
+    return False
+

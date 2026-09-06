@@ -243,6 +243,7 @@ class ManifestGenerator:
         training_results: Optional[Dict[str, Any]] = None,
         test_evaluation: Optional[Dict[str, Any]] = None,
         resolved_config: Optional[Dict[str, Any]] = None,
+        total_duration_seconds: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
         Build the complete model manifest dictionary.
@@ -280,7 +281,9 @@ class ManifestGenerator:
         # Training timing
         training_end_time = datetime.now(timezone.utc).isoformat()
         duration_seconds = 0.0
-        if self.training_start_time:
+        if total_duration_seconds is not None:
+            duration_seconds = round(float(total_duration_seconds), 2)
+        elif self.training_start_time:
             duration_seconds = round(time.time() - self.training_start_time, 2)
 
         self.update_peak_memory()
@@ -467,6 +470,7 @@ class ManifestGenerator:
         tokens_per_sec: float = 0.0,
         best_checkpoint_path: str = "",
         final_checkpoint_path: str = "",
+        total_duration_seconds: Optional[float] = None,
     ) -> str:
         """
         Build and save the complete manifest after training finishes.
@@ -499,6 +503,7 @@ class ManifestGenerator:
             version_str=version_str,
             dataset_dir=dataset_dir,
             training_results=training_results,
+            total_duration_seconds=total_duration_seconds,
         )
 
         path = self.save_manifest(manifest)
