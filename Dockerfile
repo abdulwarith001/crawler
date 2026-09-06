@@ -9,17 +9,20 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONPATH=/workspace/crawler \
     HF_HUB_ENABLE_HF_TRANSFER=1
 
-WORKDIR /workspace/crawler
+WORKDIR /opt/crawler
 
 # Install Python ML & Data Pipeline dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy complete project source code, models, and configurations
+# Copy complete project source code, models, and configurations to permanent container path
 COPY . .
 
 # Build-time verification
 RUN python3 -c "import torch; import yaml; import tokenizers; import datasets; import llm; print('✅ PyTorch & Project Modules Verified Successfully!')"
+
+# Seed default /workspace/crawler directory
+RUN mkdir -p /workspace && cp -r /opt/crawler /workspace/crawler
 
 # Install container entrypoint to unconditionally launch JupyterLab on boot
 COPY bin/entrypoint.sh /entrypoint.sh
