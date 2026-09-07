@@ -164,7 +164,35 @@ class HuggingFaceStreamIngestor:
                         raise e
 
                 if self.skip_docs > 0:
-                    ds = ds.skip(self.skip_docs)
+                    import time
+                    ds_name_display = f"{self.dataset_name}/{self.subset}" if self.subset else self.dataset_name
+                    print(f"  ⏭️ [{ds_name_display}] Fast-forwarding {self.skip_docs:,} documents...", flush=True)
+                    skipped = 0
+                    t0 = time.time()
+                    last_log = t0
+                    ds_iter = iter(ds)
+                    while skipped < self.skip_docs:
+                        try:
+                            next(ds_iter)
+                            skipped += 1
+                        except StopIteration:
+                            print(f"  ⚠️ [{ds_name_display}] Reached end of dataset while fast-forwarding ({skipped:,} docs skipped).", flush=True)
+                            return
+                        
+                        now = time.time()
+                        if skipped % 50000 == 0 or (now - last_log >= 3.0) or skipped == self.skip_docs:
+                            elapsed = max(1e-4, now - t0)
+                            rate = skipped / elapsed
+                            pct = (skipped / self.skip_docs) * 100
+                            eta_sec = int((self.skip_docs - skipped) / max(1.0, rate))
+                            print(
+                                f"  ⏭️ [{ds_name_display}] Fast-forwarded {skipped:,}/{self.skip_docs:,} ({pct:.1f}%) | "
+                                f"{rate:,.0f} docs/sec | ETA: {eta_sec}s",
+                                flush=True
+                            )
+                            last_log = now
+                    print(f"  ✅ [{ds_name_display}] Fast-forward complete ({self.skip_docs:,} docs skipped in {time.time() - t0:.1f}s). Starting ingestion...", flush=True)
+                    ds = ds_iter
 
             for item in ds:
                 text = ""
