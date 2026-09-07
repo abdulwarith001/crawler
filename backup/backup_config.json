@@ -76,7 +76,7 @@
     "binary_data": {
       "enabled": false,
       "description": "Pre-tokenized binary dataset streams and shards (data/shards/**, corpus_manifest.json)",
-      "paths": ["data/shards", "data"]
+      "paths": ["data/shards"]
     },
     "evaluations": {
       "enabled": false,

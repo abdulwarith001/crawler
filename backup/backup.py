@@ -293,6 +293,18 @@ def upload_to_huggingface(
             for attempt in range(1, max_retries + 1):
                 try:
                     print(f"[Backup Engine] Launching resumable chunked folder upload (Attempt {attempt}/{max_retries})...")
+                    if hasattr(api, "upload_large_folder"):
+                        try:
+                            print("  🚀 Leveraging HfApi.upload_large_folder (multi-worker parallel LFS streaming)...")
+                            api.upload_large_folder(
+                                repo_id=repo_id,
+                                folder_path=staging_dir,
+                                repo_type="dataset",
+                            )
+                            folder_upload_success = True
+                            break
+                        except Exception as elarge:
+                            print(f"  ⚠️ upload_large_folder note: {elarge}. Attempting api.upload_folder...")
                     api.upload_folder(
                         folder_path=staging_dir,
                         repo_id=repo_id,
@@ -341,6 +353,7 @@ def main(args_list: Optional[List[str]] = None) -> int:
     load_dotenv_fallback()
     parser = argparse.ArgumentParser(description="Master Hugging Face Backup Utility")
     parser.add_argument("--repo", "-r", type=str, default=None, help="Hugging Face Dataset repo ID (e.g. username/crawler-backup)")
+    parser.add_argument("--paths", "-p", nargs="+", default=None, help="Directly specify paths or files to back up")
     parser.add_argument("--only", "--stage", dest="only", nargs="+", default=None, help="Backup specific stage names")
     parser.add_argument("--private", action="store_true", default=False, help="Set repository to private")
     parser.add_argument("--public", action="store_true", default=False, help="Explicitly set repository to public")
@@ -352,7 +365,13 @@ def main(args_list: Optional[List[str]] = None) -> int:
     args = parser.parse_args(args_list)
 
     config = load_backup_config()
-    paths = resolve_backup_paths(config, only=args.only)
+    if args.paths:
+        paths = [p for p in args.paths if os.path.exists(p)]
+        if not paths:
+            print(f"❌ Error: None of the specified paths exist: {args.paths}")
+            return 1
+    else:
+        paths = resolve_backup_paths(config, only=args.only)
 
     print("=" * 70)
     print("🔄 HUGGING FACE BACKUP SYSTEM")
