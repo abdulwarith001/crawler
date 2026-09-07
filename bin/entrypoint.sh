@@ -18,6 +18,18 @@ if [ -d "/opt/crawler" ] && [ ! -f "/workspace/crawler/README.md" ]; then
 fi
 mkdir -p /workspace/crawler
 
+# Auto-restore binary datasets, models, and checkpoints from Hugging Face if missing
+if [ "${AUTO_RESTORE:-1}" = "1" ]; then
+  if [ ! -f "/workspace/crawler/data/shards/stage1/corpus_manifest.json" ]; then
+    echo "📥 Fresh pod detected: Auto-restoring binary_data, models, and checkpoints from cloud..."
+    cd /workspace/crawler
+    nohup python3 backup/restore.py --only binary_data models checkpoints > /workspace/crawler/auto_restore.log 2>&1 &
+    echo "🚀 Auto-restore launched in background (tail /workspace/crawler/auto_restore.log to view progress)."
+  else
+    echo "✅ Existing dataset shards detected. Skipping auto-restore."
+  fi
+fi
+
 nohup jupyter lab \
   --ip=0.0.0.0 \
   --port=8888 \
