@@ -63,13 +63,16 @@ def inspect_manifest(manifest_path: str, tokenizer_path: str = "models/v3/tokeni
         manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
         
         for d_name in data.get("domains", {}).keys():
-            # Check train shard first
-            shard_candidate = os.path.join(manifest_dir, d_name, "train", "shard_00000.bin")
-            if not os.path.exists(shard_candidate):
-                shard_candidate = os.path.join(manifest_dir, d_name, "shard_00000.bin")
+            import glob
+            candidates = sorted(glob.glob(os.path.join(manifest_dir, d_name, "train", "shard_*.bin")))
+            if not candidates:
+                candidates = sorted(glob.glob(os.path.join(manifest_dir, d_name, "**", "shard_*.bin"), recursive=True))
             
-            if os.path.exists(shard_candidate):
-                arr = np.fromfile(shard_candidate, dtype=np.uint32, count=num_samples)
+            if candidates:
+                shard_candidate = candidates[0]
+                dtype_name = data.get("tokenizer", {}).get("dtype", "uint16")
+                np_dtype = np.uint16 if dtype_name == "uint16" else np.uint32
+                arr = np.fromfile(shard_candidate, dtype=np_dtype, count=num_samples)
                 decoded_text = tok.decode(arr.tolist()).strip()
                 # Clean up display text
                 clean_text = decoded_text.replace("Ġ", " ").replace("Ċ", "\n")

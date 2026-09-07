@@ -107,14 +107,8 @@ class CorpusManifestGenerator:
                 existing_shards = existing_entry.get("shard_files", [])
                 merged_shards = list(dict.fromkeys(existing_shards + new_shard_paths))
 
-                # Double-counting protection on rerun
-                if len(merged_shards) > len(existing_shards):
-                    if not existing_shards:
-                        domains_summary[d_name]["total_tokens"] = new_tokens
-                    else:
-                        domains_summary[d_name]["total_tokens"] = existing_entry.get("total_tokens", 0) + new_tokens
-                elif not existing_shards:
-                    domains_summary[d_name]["total_tokens"] = new_tokens
+                # Update cumulative total tokens for domain (never double-add already cumulative engine tokens)
+                domains_summary[d_name]["total_tokens"] = max(existing_entry.get("total_tokens", 0), new_tokens)
 
                 domains_summary[d_name]["num_shards"] = len(merged_shards)
                 domains_summary[d_name]["documents_kept"] = existing_entry.get("documents_kept", 0) + new_docs_kept
