@@ -384,6 +384,8 @@ class ParallelShardingEngine:
                                 "last_shard": shard_name,
                                 "updated_at": time.time(),
                             }
+                            for s_k in sources.keys():
+                                current_state[s_k] = current_state[dom_name]
                             tmp_state = state_file + ".tmp"
                             with open(tmp_state, "w") as f:
                                 json.dump(current_state, f, indent=2)

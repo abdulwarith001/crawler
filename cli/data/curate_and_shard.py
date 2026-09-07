@@ -56,6 +56,8 @@ def main():
     parser.add_argument("--source", type=str, default=None, help="Execute specific source only")
     parser.add_argument("--tokens-per-shard", type=int, default=None, help="Override tokens per shard")
     parser.add_argument("--max-shards", type=int, default=None, help="Max number of binary shards to generate per source")
+    parser.add_argument("--target-tokens", type=int, default=None, help="Explicit target token ceiling for the domain")
+    parser.add_argument("--incremental-tokens", type=int, default=None, help="Stream this exact number of fresh tokens on top of existing shards")
     parser.add_argument("--workers", type=int, default=None, help="Number of parallel worker processes (overrides YAML)")
     parser.add_argument("--output-dir", type=str, default=None, help="Override output base dir")
 
@@ -120,15 +122,27 @@ def main():
             continue
 
         s_cfg = config.sources[s_name]
-        skip_docs_count = stream_state.get(s_name, {}).get("docs_consumed", 0)
+        state_entry = stream_state.get(s_name) or stream_state.get(s_cfg.domain, {})
+        skip_docs_count = state_entry.get("docs_consumed", 0)
         if skip_docs_count > 0:
             print(f"  ⏭️ Fast-forwarding '{s_name}' by skipping {skip_docs_count:,} previously sharded documents.")
 
         # Calculate target tokens
-        source_target_tokens = None
-        if hasattr(config, "corpus") and hasattr(config.corpus, "target_tokens") and config.corpus.target_tokens:
+        existing_bins = glob.glob(os.path.join(output_base_dir, s_cfg.domain, "**", "*.bin"), recursive=True)
+        dtype_sz = 2 if config.tokenizer.dtype == "uint16" else 4
+        existing_tokens = sum(os.path.getsize(b) // dtype_sz for b in existing_bins)
+
+        if args.incremental_tokens:
+            domain_targets[s_cfg.domain] = existing_tokens + args.incremental_tokens
+        elif args.target_tokens:
+            domain_targets[s_cfg.domain] = args.target_tokens
+        elif hasattr(config, "corpus") and hasattr(config.corpus, "target_tokens") and config.corpus.target_tokens:
             source_target_tokens = int(config.corpus.target_tokens * s_cfg.mixture_weight)
-            domain_targets[s_cfg.domain] = domain_targets.get(s_cfg.domain, 0) + source_target_tokens
+            if len(sources_to_run) == 1:
+                # If running a single source on top of existing shards, make target incremental
+                domain_targets[s_cfg.domain] = existing_tokens + source_target_tokens
+            else:
+                domain_targets[s_cfg.domain] = domain_targets.get(s_cfg.domain, 0) + source_target_tokens
 
         # 1. Ingest Stream
         if s_cfg.sub_sources:

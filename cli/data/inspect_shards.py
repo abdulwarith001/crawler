@@ -81,20 +81,24 @@ def inspect_manifest(manifest_path: str, tokenizer_path: str = "models/v3/tokeni
         print("=" * 80)
 
 
-def inspect_shard_file(shard_path: str, num_tokens: int = 150, tokenizer_path: str = "models/v3/tokenizer"):
+def inspect_shard_file(shard_path: str, num_tokens: int = 150, tokenizer_path: str = "models/v3/tokenizer", dtype: str = "uint16"):
     if not os.path.exists(shard_path):
         print(f"❌ Shard file not found at '{shard_path}'")
         return
 
-    # Check file size & load uint32 memmap
+    np_dtype = np.uint16 if dtype == "uint16" else np.uint32
+    dtype_size = 2 if dtype == "uint16" else 4
+
+    # Check file size & load memmap
     file_size = os.path.getsize(shard_path)
-    total_tokens = file_size // 4  # uint32 = 4 bytes
-    tokens = np.fromfile(shard_path, dtype=np.uint32, count=num_tokens)
+    total_tokens = file_size // dtype_size
+    tokens = np.fromfile(shard_path, dtype=np_dtype, count=num_tokens)
 
     print("=" * 80)
     print(f"  📦 SHARD FILE: {os.path.basename(shard_path)}")
     print("=" * 80)
     print(f"  Path              : {shard_path}")
+    print(f"  Data Type         : {dtype} ({dtype_size} bytes/token)")
     print(f"  Size              : {file_size:,} bytes ({file_size / (1024*1024):.2f} MB)")
     print(f"  Total Tokens      : {total_tokens:,}")
     print(f"  Sample Tokens     : {tokens[:15].tolist()} ...")
@@ -119,6 +123,7 @@ def main():
     parser.add_argument("--manifest", type=str, default=None, help="Path to corpus_manifest.json")
     parser.add_argument("--shard-file", type=str, default=None, help="Path to a single .bin shard file")
     parser.add_argument("--num-tokens", type=int, default=150, help="Number of sample tokens to inspect")
+    parser.add_argument("--dtype", type=str, default="uint16", choices=["uint16", "uint32"], help="Token integer datatype (default: uint16)")
     parser.add_argument("--tokenizer", type=str, default="models/v3/tokenizer", help="Tokenizer path")
 
     args = parser.parse_args()
@@ -126,7 +131,7 @@ def main():
     if args.manifest:
         inspect_manifest(args.manifest, tokenizer_path=args.tokenizer, num_samples=args.num_tokens)
     elif args.shard_file:
-        inspect_shard_file(args.shard_file, num_tokens=args.num_tokens, tokenizer_path=args.tokenizer)
+        inspect_shard_file(args.shard_file, num_tokens=args.num_tokens, tokenizer_path=args.tokenizer, dtype=args.dtype)
     else:
         if os.path.exists("data/shards/corpus_manifest.json"):
             inspect_manifest("data/shards/corpus_manifest.json", tokenizer_path=args.tokenizer, num_samples=args.num_tokens)
