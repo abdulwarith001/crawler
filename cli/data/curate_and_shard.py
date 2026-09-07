@@ -122,7 +122,7 @@ def main():
             continue
 
         s_cfg = config.sources[s_name]
-        state_entry = stream_state.get(s_name) or stream_state.get(s_cfg.domain, {})
+        state_entry = stream_state.get(s_name, {})
         skip_docs_count = state_entry.get("docs_consumed", 0)
         if skip_docs_count > 0:
             print(f"  ⏭️ Fast-forwarding '{s_name}' by skipping {skip_docs_count:,} previously sharded documents.")
