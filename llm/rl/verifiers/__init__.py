@@ -8,6 +8,8 @@ from .coding import CodingVerifier
 from .math import MathVerifier
 from .algorithms import AlgorithmVerifier
 from .reward import RewardEngine, RewardConfig
+from .prm_model import ProcessRewardModel, StepRewardAggregator, PRMConfig
+from .prm_data_generator import PRMPerturbationEngine, PRMStep, PRMTrajectory
 
 __all__ = [
     "Verifier",
@@ -19,4 +21,10 @@ __all__ = [
     "AlgorithmVerifier",
     "RewardEngine",
     "RewardConfig",
+    "ProcessRewardModel",
+    "StepRewardAggregator",
+    "PRMConfig",
+    "PRMPerturbationEngine",
+    "PRMStep",
+    "PRMTrajectory",
 ]

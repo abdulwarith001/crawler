@@ -29,6 +29,7 @@ from llm.config.defaults import get_preset
 from llm.evaluation.generation_diagnostics import generate_tokens_with_diagnostics
 from llm.gpt.model import GPTModel, ModelConfig
 from llm.tokenizer.tokenizer import Tokenizer
+from llm.rl.trajectory import BudgetConfig, BudgetController
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -112,6 +113,24 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=42,
         help="Deterministic random seed",
+    )
+    parser.add_argument(
+        "--thinking-budget",
+        type=int,
+        default=None,
+        help="Maximum deliberation tokens allowed inside <think>...</think> (e.g. 512, 1024)",
+    )
+    parser.add_argument(
+        "--include-reasoning-metrics",
+        action="store_true",
+        default=False,
+        help="Display token consumption and budget metrics for deliberation reasoning",
+    )
+    parser.add_argument(
+        "--show-thoughts",
+        action="store_true",
+        default=False,
+        help="Show raw internal <think> deliberation in output (default: False, cleans thoughts)",
     )
     return parser
 
@@ -200,6 +219,24 @@ def main(args_list: Optional[List[str]] = None) -> int:
     print(f"Rep Penalty   : {args.repetition_penalty}")
     print("================================================================\n")
 
+    def display_completion(raw_text: str):
+        if args.thinking_budget or "<think>" in raw_text:
+            controller = BudgetController(BudgetConfig(
+                thinking_budget=args.thinking_budget or 1024,
+                strip_thoughts_for_user=not args.show_thoughts,
+            ))
+            reasoning_res = controller.process_completion(raw_text, tokenizer=tokenizer)
+            print("\nAI:")
+            print(reasoning_res.clean_solution, flush=True)
+            if args.include_reasoning_metrics or args.thinking_budget:
+                print(f"🧠 [Reasoning Tokens: {reasoning_res.reasoning_tokens_used} | Total Tokens: {reasoning_res.total_tokens_used}]")
+                if reasoning_res.budget_exceeded:
+                    print("⚠️  [Budget Exceeded: Deliberation forced to close]")
+        else:
+            print("\nAI:")
+            print(raw_text, flush=True)
+        print()
+
     if args.prompt:
         print(f"Prompt> {args.prompt}")
         res = generate_tokens_with_diagnostics(
@@ -213,9 +250,7 @@ def main(args_list: Optional[List[str]] = None) -> int:
             repetition_penalty=args.repetition_penalty,
             device=str(device),
         )
-        print("\nAI:")
-        print(res["generated_text_only"], flush=True)
-        print()
+        display_completion(res["generated_text_only"])
         return 0
 
     print("Type a prompt and press Enter to generate text (type 'exit' to quit):\n")
@@ -243,9 +278,8 @@ def main(args_list: Optional[List[str]] = None) -> int:
             repetition_penalty=args.repetition_penalty,
             device=str(device),
         )
-        print("\nAI:")
-        print(res["generated_text_only"], flush=True)
-        print()
+        display_completion(res["generated_text_only"])
+
 
     return 0
 

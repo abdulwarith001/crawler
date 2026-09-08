@@ -1,63 +1,202 @@
-# Production Stage 1 Pre-training Configuration for Modern Frontier GPT Foundation Model
-# Specialized Nylon-1.35B Conversational, Instruction Following & Tool-Calling Foundation
+# ==============================================================================
+# 🚀 NYLON PRE-TRAINING CONFIGURATION SPECIFICATION
+# ==============================================================================
+# Target: Nylon 1B Foundation Model (Conversational, Reasoning & Tool-Use)
+# Architecture: Locked in preset code (SwiGLU, RMSNorm, RoPE, GQA)
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. RUN METADATA & ARTIFACT LOCATIONS
+# ------------------------------------------------------------------------------
+# preset: Base model sizing template defined in llm/config/defaults.py.
+#   Locks architectural invariants (layers, embedding_dim, heads, SwiGLU, RMSNorm, RoPE).
+#   Allowed: ["tiny", "small", "medium", "base", "large", "500m", "1b", "3b", "5b"]
 preset: 1b
+
+# version: Experiment / run version identifier (creates subdirectory in checkpoint_dir).
+#   Allowed: Any string (e.g. "v1", "v2", "v3", "pilot_run")
 version: v3
+
+# checkpoint_dir: Root directory where model checkpoints (.pt) and state are saved.
+#   Allowed: Any valid relative or absolute filesystem directory path
 checkpoint_dir: checkpoints
+
+# tokenizer_path: Path to tokenizer directory containing vocab.json / merges.txt / tokenizer.json.
+#   Allowed: Any valid directory path containing tokenizer artifacts
 tokenizer_path: models/v3/tokenizer
 
-# Target Corpus Accounting
-target_tokens: 150000000000        # 150 Billion Tokens Target
-min_tokens_required: 50000000000   # 50B Minimum Tokens to Start
 
-# Sequence & Model Hyperparameters
+# ------------------------------------------------------------------------------
+# 2. TARGET CORPUS ACCOUNTING & TOKEN BUDGETS
+# ------------------------------------------------------------------------------
+# target_tokens: Total tokens to train on across the entire training run.
+#   Allowed: Integer > 0 (e.g. 150_000_000_000 for 150B tokens)
+target_tokens: 150000000000
+
+# min_tokens_required: Minimum pre-tokenized tokens required to exist before training begins.
+#   Allowed: Integer >= 0 (e.g. 50_000_000_000 for 50B token safety floor)
+min_tokens_required: 50000000000
+
+
+# ------------------------------------------------------------------------------
+# 3. SEQUENCE & VOCABULARY HYPERPARAMETERS
+# ------------------------------------------------------------------------------
+# context_length: Maximum sequence length / attention window size (T).
+#   Allowed: Integer >= 64, powers of 2 recommended (e.g. 2048, 4096, 8192)
 context_length: 4096
-vocab_size: 65536                  # Exact 16-bit unsigned integer boundary (0..65535)
 
-# Architecture Customization (Nylon 1.35B: L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
-num_layers: 24
-embedding_dim: 2048
-mlp_hidden_dim: 5632
-num_heads: 16
-num_kv_heads: 4                    # 4x GQA for lightning-fast inference KV cache
-norm_type: rmsnorm
-rotary_embeddings: true
-rope_theta: 1000000.0
-activation: swiglu
-dropout: 0.0                       # Zero dropout for optimal 150B pre-training efficiency
+# vocab_size: Total vocabulary size.
+#   Allowed: Integer > 0 (e.g. 65536 fits 16-bit uint boundary; 32000, 50257, 128256)
+vocab_size: 65536
 
-# Dataset & Sharding Engine
+# dropout: Dropout probability applied throughout transformer layers.
+#   Allowed: Float in [0.0, 1.0) (0.0 recommended for pre-training efficiency on large corpora)
+dropout: 0.0
+
+
+# ------------------------------------------------------------------------------
+# 4. MIXTURE-OF-EXPERTS (MoE) CONFIGURATION (DISABLED FOR BASE PRE-TRAINING)
+# ------------------------------------------------------------------------------
+# use_moe: Enable Sparse Mixture-of-Experts layers in place of dense MLPs.
+#   Allowed: [true, false] (Keep false for base dense training run)
+use_moe: false
+
+# num_experts: Total number of expert networks per MoE layer (N).
+#   Allowed: Integer >= 1 (e.g. 4, 8, 16, 64; 8 is standard for Top-2 routing)
+num_experts: 8
+
+# top_k_experts: Number of active experts selected per token (k).
+#   Allowed: Integer in [1, num_experts] (e.g. 2 for Mixtral/Nylon standard)
+top_k_experts: 2
+
+# moe_capacity_factor: Buffer scaling factor limiting max tokens routed to each expert.
+#   Allowed: Float >= 1.0 or null (e.g. 1.25 to 1.5; null for dynamic unbuffered routing)
+moe_capacity_factor: 1.25
+
+# moe_aux_loss_coef: Load-balancing auxiliary loss coefficient to prevent expert starvation.
+#   Allowed: Float >= 0.0 (e.g. 0.01 to 0.05)
+moe_aux_loss_coef: 0.01
+
+# moe_router_z_loss_coef: Router z-loss penalty preventing logit explosion in BF16.
+#   Allowed: Float >= 0.0 (e.g. 0.001)
+moe_router_z_loss_coef: 0.001
+
+# moe_every_n_layers: Placement frequency of MoE layers (1 = every layer, 2 = every other layer).
+#   Allowed: Integer >= 1 (e.g. 2 places MoE on layers 0, 2, 4, ...; 1 places on all layers)
+moe_every_n_layers: 2
+
+
+# ------------------------------------------------------------------------------
+# 5. DATASET & SHARDING ENGINE
+# ------------------------------------------------------------------------------
+# dataset_dir: Directory containing tokenized memory-mapped shard files (*.bin).
+#   Allowed: Any valid directory path (e.g. "data/shards", "data/v3")
 dataset_dir: data/shards
+
+# manifest_path: Optional JSON manifest tracking shard boundaries and token counts.
+#   Allowed: Any valid file path or null
 manifest_path: data/shards/corpus_manifest.json
 
-# Batch Invariant Configuration
-# - batch_size: per-GPU micro-batch size (8 on 80GB A100 / H100)
-# - global_batch_size: 512 sequences * 4096 = 2,097,152 tokens/step
-# - gradient_accumulation_steps = 512 // (8 * 2) = 32 steps (71,526 Total Steps)
+
+# ------------------------------------------------------------------------------
+# 6. BATCH & DISTRIBUTED SCALE
+# ------------------------------------------------------------------------------
+# batch_size: Per-GPU micro-batch size (number of sequences per forward/backward pass).
+#   Allowed: Integer >= 1 (e.g. 4 or 8 depending on VRAM capacity)
 batch_size: 8
+
+# global_batch_size: Target global effective batch size in total sequences across all GPUs.
+#   Allowed: Integer >= batch_size.
+#   Formula: gradient_accumulation_steps = global_batch_size // (batch_size * num_gpus)
+#   Example: 512 sequences * 4096 tokens = 2,097,152 tokens per optimizer step (~2.1M tokens/step)
 global_batch_size: 512
 
-# Optimization & Warmup-Stable-Decay (WSD) Schedule
+
+# ------------------------------------------------------------------------------
+# 7. OPTIMIZER & LEARNING RATE SCHEDULE
+# ------------------------------------------------------------------------------
+# learning_rate: Peak maximum learning rate (eta_max).
+#   Allowed: Float > 0.0 (e.g. 3e-4 for ~1B models, 1.5e-4 for ~7B models)
 learning_rate: 3e-4
+
+# min_learning_rate: Floor learning rate at the end of the cosine decay schedule (eta_min).
+#   Allowed: Float >= 0.0, must be < learning_rate (typically 10% of peak LR: 3e-5)
 min_learning_rate: 3e-5
+
+# weight_decay: AdamW decoupled weight decay coefficient.
+#   Allowed: Float >= 0.0 (typically 0.1 for modern LLMs)
 weight_decay: 0.1
+
+# scheduler: Learning rate decay schedule type.
+#   Allowed: ["wsd", "cosine", "linear", "constant"]
+#   - "wsd": Warmup-Stable-Decay (recommended; holds flat peak LR until decay_ratio)
+#   - "cosine": Standard Chinchilla cosine annealing from start to finish
 scheduler: wsd
+
+# warmup_steps: Number of initial linear warmup steps from 0 to peak learning rate.
+#   Allowed: Integer >= 0 (e.g. 1000 to 2500 steps)
 warmup_steps: 1500
-decay_ratio: 0.15                  # 15% 1-cosine decay at the end of training
+
+# decay_ratio: Fraction of total training steps dedicated to the final cosine cooldown in WSD.
+#   Allowed: Float in [0.0, 1.0) (0.15 = last 15% of steps decay from peak to min_lr)
+decay_ratio: 0.15
+
+# epochs: Number of passes over the dataset.
+#   Allowed: Integer >= 1 (typically 1 for large web-scale pre-training)
 epochs: 1
+
+# seed: Random seed for PyTorch, NumPy, and random number generators for reproducibility.
+#   Allowed: Integer >= 0 (e.g. 42)
 seed: 42
 
-# Regularization & Stability
-z_loss_weight: 1e-4                # Auxiliary logit penalty preventing drift in BF16
+
+# ------------------------------------------------------------------------------
+# 8. REGULARIZATION & NUMERICAL STABILITY
+# ------------------------------------------------------------------------------
+# z_loss_weight: Logit z-loss penalty (loss += z_loss_weight * log^2(sum(exp(logits))))
+#   Allowed: Float >= 0.0 (1e-4 prevents softmax logit drift and FP16/BF16 underflow/overflow)
+z_loss_weight: 1e-4
+
+# label_smoothing: Cross-entropy label smoothing epsilon.
+#   Allowed: Float in [0.0, 1.0) (0.0 for standard language modeling)
 label_smoothing: 0.0
 
-# Hardware & Distributed Acceleration
-mixed_precision: bf16
-compile: false
-use_fsdp: false
-activation_checkpointing: false    # Disabled: 1.35B uses only ~40GB VRAM on 80GB GPUs (+28.5% throughput boost)
 
-# Checkpointing & Intervals
+# ------------------------------------------------------------------------------
+# 9. HARDWARE & DISTRIBUTED ACCELERATION
+# ------------------------------------------------------------------------------
+# mixed_precision: PyTorch Automatic Mixed Precision (AMP) computation precision.
+#   Allowed: ["bf16", "fp16", "no"] ("bf16" is standard for Ampere/Hopper GPUs like A100/H100)
+mixed_precision: bf16
+
+# compile: Enable PyTorch 2.0 graph compilation (torch.compile).
+#   Allowed: [true, false] (true gives ~15-25% speedup on static shapes; false avoids compile latency)
+compile: false
+
+# use_fsdp: Enable PyTorch Fully Sharded Data Parallel across multiple nodes/GPUs.
+#   Allowed: [true, false] (Set true for multi-node training when model > single GPU VRAM)
+use_fsdp: false
+
+# activation_checkpointing: Recompute activations during backward pass to save VRAM.
+#   Allowed: [true, false] (false gives +28% speedup if model already fits into VRAM)
+activation_checkpointing: false
+
+
+# ------------------------------------------------------------------------------
+# 10. TELEMETRY, LOGGING & CHECKPOINTING
+# ------------------------------------------------------------------------------
+# max_checkpoints: Number of latest periodic checkpoint snapshots to retain on disk.
+#   Allowed: Integer >= 1 (older snapshots automatically pruned to conserve SSD storage)
 max_checkpoints: 5
-log_interval: 1                    # Print metrics every single optimizer step for real-time telemetry
-eval_interval: 500                 # Evaluate every N steps
-checkpoint_interval: 1000          # Save periodic checkpoint every N steps
+
+# log_interval: Number of optimizer steps between stdout / logging emissions.
+#   Allowed: Integer >= 1 (1 = real-time step telemetry; 10 = cleaner logs)
+log_interval: 1
+
+# eval_interval: Number of optimizer steps between running validation loss evaluation.
+#   Allowed: Integer >= 1 (e.g. 250, 500, 1000)
+eval_interval: 500
+
+# checkpoint_interval: Number of optimizer steps between saving full model checkpoints.
+#   Allowed: Integer >= 1 (e.g. 500, 1000, 2000)
+checkpoint_interval: 1000

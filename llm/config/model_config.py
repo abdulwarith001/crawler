@@ -5,7 +5,7 @@ ModelConfig module defining central GPT model architecture configuration, serial
 import json
 import os
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from .exceptions import InvalidModelConfigError, SerializationError
 
 
@@ -39,6 +39,15 @@ class ModelConfig:
         rope_theta: Base frequency for RoPE (default: 1,000,000.0).
         flash_attention: Flag enabling PyTorch Scaled Dot Product / FlashAttention (default: True).
         gradient_checkpointing: Flag enabling gradient checkpointing for VRAM savings (default: False).
+        use_moe: Flag enabling Sparse Mixture-of-Experts (default: False).
+        num_experts: Total number of experts N (default: 8).
+        top_k_experts: Active experts routed per token k (default: 2).
+        moe_capacity_factor: Expert capacity scale factor (default: 1.25).
+        moe_aux_loss_coef: Auxiliary load balancing loss coefficient (default: 0.01).
+        moe_router_z_loss_coef: Router z-loss coefficient for numerical stability (default: 0.001).
+        moe_router_jitter: Multiplicative router jitter magnitude (default: 0.0).
+        moe_every_n_layers: Interval for placing MoE layers (default: 2 -> every other layer).
+        moe_layers: Optional explicit list of 0-indexed layers to use MoE (default: None).
         device: Hardware device target ('auto', 'cuda', 'mps', 'cpu') (default: 'auto').
         dtype: Data type string ('float32', 'float16', 'bfloat16') (default: 'float32').
         seed: Random seed integer (default: 42).
@@ -61,6 +70,15 @@ class ModelConfig:
     rope_theta: float = 1000000.0
     flash_attention: bool = True
     gradient_checkpointing: bool = False
+    use_moe: bool = False
+    num_experts: int = 8
+    top_k_experts: int = 2
+    moe_capacity_factor: float = 1.25
+    moe_aux_loss_coef: float = 0.01
+    moe_router_z_loss_coef: float = 0.001
+    moe_router_jitter: float = 0.0
+    moe_every_n_layers: int = 2
+    moe_layers: Optional[List[int]] = None
     device: str = "auto"
     dtype: str = "float32"
     seed: int = 42
@@ -105,6 +123,18 @@ class ModelConfig:
             else:
                 self.mlp_hidden_dim = 4 * self.embedding_dim
 
+        if self.use_moe:
+            if self.num_experts < 1:
+                raise InvalidModelConfigError(f"num_experts must be >= 1, got {self.num_experts}")
+            if not (1 <= self.top_k_experts <= self.num_experts):
+                raise InvalidModelConfigError(
+                    f"top_k_experts must be in [1, num_experts ({self.num_experts})], got {self.top_k_experts}"
+                )
+            if self.moe_capacity_factor is not None and self.moe_capacity_factor <= 0:
+                raise InvalidModelConfigError(
+                    f"moe_capacity_factor must be > 0 or None, got {self.moe_capacity_factor}"
+                )
+
     @property
     def head_dim(self) -> int:
         """Return individual attention head dimension size d_k = embedding_dim / num_heads."""
@@ -114,6 +144,19 @@ class ModelConfig:
     def is_gqa(self) -> bool:
         """Return whether Grouped-Query Attention is active."""
         return (self.num_kv_heads or self.num_heads) < self.num_heads
+
+    def is_moe_layer(self, layer_idx: int) -> bool:
+        """
+        Return whether the given 0-indexed transformer layer should use MoE.
+        """
+        if not self.use_moe:
+            return False
+        if self.moe_layers is not None:
+            return layer_idx in self.moe_layers
+        if self.moe_every_n_layers > 0:
+            return (layer_idx % self.moe_every_n_layers) == 0
+        return True
+
 
     def estimate_parameters(self) -> Dict[str, int]:
         """

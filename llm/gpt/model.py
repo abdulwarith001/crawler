@@ -3,7 +3,7 @@ GPTModel module implementing the complete decoder-only GPT Language Model.
 """
 
 import os
-from typing import Optional, Tuple, Union
+from typing import Dict, Optional, Tuple, Union
 import torch
 import torch.nn as nn
 
@@ -159,6 +159,44 @@ class GPTModel(nn.Module):
         if return_trace:
             return logits, trace
         return logits
+
+    def get_moe_losses(self) -> Dict[str, torch.Tensor]:
+        """
+        Collect and sum auxiliary loss and router z-loss across all MoE blocks.
+        
+        Returns:
+            Dictionary with 'aux_loss', 'z_loss', 'total_moe_loss', and telemetry averages.
+        """
+        aux_losses = []
+        z_losses = []
+        entropies = []
+        overflow_rates = []
+
+        for block in self.blocks:
+            if getattr(block, "is_moe", False) and hasattr(block, "router_metrics"):
+                metrics = block.router_metrics
+                if "aux_loss" in metrics:
+                    aux_losses.append(metrics["aux_loss"])
+                if "z_loss" in metrics:
+                    z_losses.append(metrics["z_loss"])
+                if "routing_entropy" in metrics:
+                    entropies.append(metrics["routing_entropy"])
+                if "overflow_rate" in metrics:
+                    overflow_rates.append(metrics["overflow_rate"])
+
+        device = next(self.parameters()).device
+        total_aux = torch.stack(aux_losses).sum() if aux_losses else torch.tensor(0.0, device=device)
+        total_z = torch.stack(z_losses).sum() if z_losses else torch.tensor(0.0, device=device)
+        avg_entropy = torch.stack(entropies).mean() if entropies else torch.tensor(0.0, device=device)
+        avg_overflow = torch.stack(overflow_rates).mean() if overflow_rates else torch.tensor(0.0, device=device)
+
+        return {
+            "aux_loss": total_aux,
+            "z_loss": total_z,
+            "total_moe_loss": total_aux + total_z,
+            "routing_entropy": avg_entropy,
+            "overflow_rate": avg_overflow,
+        }
 
     def save_weights(self, file_path: str) -> None:
         """Save complete GPT model state_dict weights to file."""

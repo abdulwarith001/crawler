@@ -10,7 +10,7 @@ import torch.nn as nn
 
 from llm.attention import CausalSelfAttention
 from llm.config.model_config import ModelConfig
-from llm.feedforward import GPTFeedForward
+from llm.feedforward import GPTFeedForward, MoEFeedForward
 from llm.normalization import GPTLayerNorm
 from .config import TransformerBlockConfig
 from .exceptions import InvalidBlockError
@@ -89,8 +89,14 @@ class GPTTransformerBlock(nn.Module):
         # 4. Pre-MLP Normalization Layer
         self.ln_2 = GPTLayerNorm(self.model_config)
 
-        # 5. Feed Forward Network (MLP) Layer
-        self.mlp = GPTFeedForward(self.model_config, seed=seed)
+        # 5. Feed Forward Network (Dense MLP or Sparse MoE) Layer
+        is_moe = getattr(self.model_config, "is_moe_layer", lambda idx: False)(block_idx)
+        if is_moe:
+            self.mlp = MoEFeedForward(self.model_config, seed=seed)
+            self.is_moe = True
+        else:
+            self.mlp = GPTFeedForward(self.model_config, seed=seed)
+            self.is_moe = False
 
         # 6. Second Residual Connection
         self.residual_2 = ResidualConnection()
@@ -106,7 +112,16 @@ class GPTTransformerBlock(nn.Module):
             scale_factor = 1.0 / math.sqrt(2.0 * num_layers)
             with torch.no_grad():
                 self.attn.c_proj.weight.mul_(scale_factor)
-                self.mlp.c_proj.weight.mul_(scale_factor)
+                if hasattr(self.mlp, "apply_residual_scaling"):
+                    self.mlp.apply_residual_scaling(scale_factor)
+                else:
+                    self.mlp.c_proj.weight.mul_(scale_factor)
+
+    @property
+    def router_metrics(self) -> dict:
+        """Return router metrics if this block uses MoE, else empty dict."""
+        return getattr(self.mlp, "last_metrics", {})
+
 
     def forward(
         self,
