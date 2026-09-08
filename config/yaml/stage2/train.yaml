@@ -4,7 +4,7 @@
 # Model Target: Nylon 1.35B Foundation (L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
 # Objective: Anneal base checkpoint with saturated tool-calling schemas, structured
 #            instructions, multi-turn dialogues, and code/math/knowledge replay anchors.
-# Schedule: WSD Anneal / Cooldown Phase (Cosine decay 1.5e-4 -> 1e-5 across 10B tokens)
+# Schedule: WSD Anneal / Cooldown Phase (Cosine decay 1.5e-4 -> 1e-5 across 7.43B tokens)
 # ==============================================================================
 
 preset: 1b
@@ -14,8 +14,8 @@ resume_checkpoint: checkpoints/v3_base/latest.pt
 tokenizer_path: models/v3/tokenizer
 
 # Target Corpus Accounting
-target_tokens: 10000000000           # 10 Billion Tokens Specialist Annealing Hard Ceiling
-min_tokens_required: 8000000000      # 8B Minimum Tokens Floor (80%)
+target_tokens: 7430000000            # 7.43 Billion Tokens Specialist Annealing Target
+min_tokens_required: 6500000000      # 6.5B Minimum Tokens Floor
 
 # Sequence & Model Hyperparameters (100% Invariant with Stage 1)
 context_length: 4096
@@ -49,7 +49,7 @@ min_learning_rate: 1e-5
 weight_decay: 0.1
 scheduler: cosine                    # Smooth continuous 1-cosine cooldown
 warmup_steps: 100                    # Gentle warmup for momentum buffer alignment
-decay_ratio: 1.0                     # Continuous decay through the entire 10B token budget
+decay_ratio: 1.0                     # Continuous decay through the entire 7.43B token budget
 epochs: 1
 seed: 42
 
