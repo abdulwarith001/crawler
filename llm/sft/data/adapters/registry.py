@@ -7,12 +7,15 @@ from llm.sft.data.adapters.base import BaseSourceAdapter
 from llm.sft.data.adapters.alpaca import AlpacaAdapter
 from llm.sft.data.adapters.sharegpt import ShareGPTAdapter
 from llm.sft.data.adapters.messages import MessagesAdapter
+from llm.sft.data.adapters.tools import ToolCallingAdapter
 
 
 _ADAPTER_REGISTRY: Dict[str, Type[BaseSourceAdapter]] = {
     "alpaca": AlpacaAdapter,
     "sharegpt": ShareGPTAdapter,
     "messages": MessagesAdapter,
+    "tool_calling": ToolCallingAdapter,
+    "tools": ToolCallingAdapter,
 }
 
 

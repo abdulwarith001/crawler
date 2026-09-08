@@ -11,10 +11,10 @@
 # ==============================================================================
 
 # ─── 1. Model & Checkpoint Paths ──────────────────────────────────────────────
-checkpoint: checkpoints/v2/best_checkpoint_medium.pt               # Pretrained Stage 1 base model weights
-preset: medium                                                     # Model preset architecture ('tiny', 'small', 'medium', 'large')
-tokenizer: models/v2/tokenizer                                     # Path to trained tokenizer directory
-context_length: 2048                                               # Maximum token context window size
+checkpoint: checkpoints/best_checkpoint.pt                          # Pretrained Stage 1 base model weights
+preset: 1b                                                         # Model preset architecture ('tiny', 'small', 'base', '1b', '3b')
+tokenizer: models/v3/tokenizer                                     # Path to trained tokenizer directory
+context_length: 4096                                               # Maximum token context window size (matches pre-training)
 
 # ─── 2. SFT Datasets ──────────────────────────────────────────────────────────
 dataset: output/sft/final/train.jsonl                              # 47,500 curated SFT training records
@@ -31,6 +31,8 @@ gradient_clipping: 1.0                                             # Max gradien
 batch_size: 2                                                      # Micro-batch size per GPU (low VRAM footprint)
 gradient_accumulation_steps: 16                                    # Effective Batch Size = 2 * N_GPUs * 16 (e.g. 32 on 1 GPU, 128 on 4 GPUs)
 gradient_checkpointing: true                                       # Reduces activation VRAM by ~60%
+packing: true                                                      # Document-isolated sequence packing (eliminates zero-padding waste)
+neftune_alpha: 5.0                                                 # NEFTune noisy embedding regularizer (improves generalization)
 
 # ─── 5. Training Intervals & Lifecycle ────────────────────────────────────────
 epochs: 3                                                          # Recommended 2-3 epochs for 50k dataset

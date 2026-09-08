@@ -103,7 +103,39 @@ class Tokenizer:
     def load(cls, path: str) -> "Tokenizer":
         """
         Load tokenizer state and artifacts from disk.
+        Supports both custom format (metadata.json + vocab.json) and unified HF tokenizer.json.
         """
+        import os
+        tok_json = os.path.join(path, "tokenizer.json") if os.path.isdir(path) else path
+        meta_json = os.path.join(path, "metadata.json") if os.path.isdir(path) else ""
+
+        # Fast unified tokenizer.json loading
+        if os.path.exists(tok_json) and not os.path.exists(meta_json):
+            try:
+                from tokenizers import Tokenizer as HFTokenizer, decoders, pre_tokenizers
+                hf_tok = HFTokenizer.from_file(tok_json)
+                
+                # Ensure ByteLevel decoder is active for proper space/UTF-8 decoding
+                if hf_tok.decoder is None:
+                    hf_tok.decoder = decoders.ByteLevel()
+                # Ensure add_prefix_space=False to match cli/pretraining/train_tokenizer.py and prevent header token mismatch
+                hf_tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False, use_regex=True)
+                
+                # Construct Tokenizer instance wrapping HF backend
+                instance = cls()
+                instance._hf_tok = hf_tok
+                vocab_dict = hf_tok.get_vocab()
+                instance.vocab = Vocabulary(special_tokens=[])
+                instance.vocab._token_to_id = vocab_dict
+                instance.vocab._id_to_token = {v: k.encode("utf-8") for k, v in vocab_dict.items()}
+                
+                # Override encode/decode to use fast HF backend
+                instance.encode = lambda text, allowed_special=True: hf_tok.encode(text).ids
+                instance.decode = lambda ids, skip_special_tokens=False: hf_tok.decode(ids, skip_special_tokens=skip_special_tokens)
+                return instance
+            except Exception:
+                pass
+
         # pyrefly: ignore [missing-import]
         from .serializer import TokenizerSerializer
         serializer = TokenizerSerializer()

@@ -65,10 +65,9 @@ def test_adversarial_masking_tokens(tokenizer):
     user_text = SFTFormatter.format_message("user", "Ping")
     user_tokens = tokenizer.encode(user_text, allowed_special=True)
 
-    header_tokens = tokenizer.encode(f"{SFTFormatter.ASSISTANT_HEADER} X", allowed_special=True)[:-1]
+    header_tokens = tokenizer.encode(f"{SFTFormatter.ASSISTANT_HEADER} ", allowed_special=True)
     header_len = len(header_tokens)
     user_len = len(user_tokens)
-    header_len = len(header_tokens)
 
     sys_len = len(sys_tokens)
 

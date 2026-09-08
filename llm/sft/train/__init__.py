@@ -6,6 +6,7 @@ from .formatting import SFTFormatter, SYSTEM_HEADER, USER_HEADER, ASSISTANT_HEAD
 from .masking import SFTMaskingEngine
 from .collate import sft_collate_fn
 from .dataset import SFTDataset
+from .packing import PackedSFTDataset, build_document_causal_mask
 
 __all__ = [
     "SFTFormatter",
@@ -16,4 +17,6 @@ __all__ = [
     "SFTMaskingEngine",
     "sft_collate_fn",
     "SFTDataset",
+    "PackedSFTDataset",
+    "build_document_causal_mask",
 ]

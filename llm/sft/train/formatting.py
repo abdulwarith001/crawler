@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 SYSTEM_HEADER = "System:"
 USER_HEADER = "User:"
 ASSISTANT_HEADER = "Assistant:"
+TOOL_HEADER = "Tool:"
 EOS_TOKEN = "<eos>"
 
 
@@ -22,6 +23,7 @@ class SFTFormatter:
     SYSTEM_HEADER = SYSTEM_HEADER
     USER_HEADER = USER_HEADER
     ASSISTANT_HEADER = ASSISTANT_HEADER
+    TOOL_HEADER = TOOL_HEADER
     EOS_TOKEN = EOS_TOKEN
 
     def __init__(self, tokenizer: Optional[Any] = None) -> None:
@@ -48,6 +50,8 @@ class SFTFormatter:
             return f"{USER_HEADER} {clean_content}\n\n"
         elif clean_role == "assistant":
             return f"{ASSISTANT_HEADER} {clean_content}{EOS_TOKEN}\n\n"
+        elif clean_role == "tool":
+            return f"{TOOL_HEADER} {clean_content}\n\n"
         else:
             raise ValueError(f"Unsupported message role: '{role}'")
 
@@ -104,6 +108,8 @@ class SFTFormatter:
                 formatted_parts.append(f"{USER_HEADER} {content}\n\n")
             elif role == "assistant":
                 formatted_parts.append(f"{ASSISTANT_HEADER} {content}{EOS_TOKEN}\n\n")
+            elif role == "tool":
+                formatted_parts.append(f"{TOOL_HEADER} {content}\n\n")
 
         # Append trailing Assistant header for continuation
         formatted_parts.append(f"{ASSISTANT_HEADER} ")

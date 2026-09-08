@@ -61,6 +61,7 @@ class ModelConfig:
     rope_theta: float = 1000000.0
     flash_attention: bool = True
     gradient_checkpointing: bool = False
+    neftune_alpha: float = 0.0
     device: str = "auto"
     dtype: str = "float32"
     seed: int = 42

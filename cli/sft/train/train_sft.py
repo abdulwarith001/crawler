@@ -24,6 +24,7 @@ from llm.optimizer.adamw import GPTAdamW
 from llm.scheduler.scheduler_factory import SchedulerFactory
 from llm.sft.train.collate import sft_collate_fn
 from llm.sft.train.dataset import SFTDataset
+from llm.sft.train.packing import PackedSFTDataset
 from llm.tokenizer.tokenizer import Tokenizer
 from llm.trainer.checkpoint_manager import CheckpointManager
 from llm.trainer.config import TrainerConfig
@@ -90,6 +91,8 @@ def run_sft_training(
     output_dir: str = "checkpoints",
     version: str = "v1_sft",
     seed: int = 42,
+    packing: bool = False,
+    neftune_alpha: float = 0.0,
     resolved_config: dict = None,
 ) -> None:
     # 1. Initialize Distributed DDP Process Group if in multi-GPU environment
@@ -130,7 +133,14 @@ def run_sft_training(
         raise FileNotFoundError(f"Stage 1 Checkpoint not found: '{checkpoint_path}'")
 
     model_config = get_preset(preset_name, vocab_size=len(tokenizer.vocab), context_length=context_length)
+    if neftune_alpha > 0.0:
+        model_config.neftune_alpha = neftune_alpha
+
     model = GPTModel(model_config)
+    if neftune_alpha > 0.0:
+        model.embedding_stack.config.neftune_alpha = neftune_alpha
+        if is_rank_0():
+            print(f"[TrainSFT] NEFTune regularizer active (alpha={neftune_alpha:.1f}).")
 
     ckpt_manager = CheckpointManager(output_dir=output_dir)
     ckpt_meta = ckpt_manager.load_checkpoint(checkpoint_path, model=model)
@@ -142,6 +152,18 @@ def run_sft_training(
     train_dataset = SFTDataset(json_or_jsonl_path=dataset_path, tokenizer=tokenizer, max_context_length=context_length)
     if is_rank_0():
         print(f"[TrainSFT] Training dataset loaded: {len(train_dataset):,} conversation samples.")
+
+    if packing:
+        if is_rank_0():
+            print(f"[TrainSFT] Sequence packing enabled. Packing conversations into {context_length}-token windows with document isolation...")
+        train_dataset = PackedSFTDataset(
+            train_dataset,
+            max_seq_len=context_length,
+            pad_token_id=getattr(tokenizer, "pad_token_id", 0) or 0,
+            ignore_index=-100,
+        )
+        if is_rank_0():
+            print(f"[TrainSFT] Sequence packing complete: {len(train_dataset):,} packed sequences ready for training.")
 
     # Multi-GPU Distributed Sharding Sampler
     train_sampler = None
@@ -169,6 +191,13 @@ def run_sft_training(
         if is_rank_0():
             print(f"[TrainSFT] Loading SFT validation dataset from '{val_dataset_path}'...")
         val_dataset = SFTDataset(json_or_jsonl_path=val_dataset_path, tokenizer=tokenizer, max_context_length=context_length)
+        if packing:
+            val_dataset = PackedSFTDataset(
+                val_dataset,
+                max_seq_len=context_length,
+                pad_token_id=getattr(tokenizer, "pad_token_id", 0) or 0,
+                ignore_index=-100,
+            )
         
         val_sampler = None
         if is_distributed():
@@ -266,6 +295,8 @@ def main(args_list: List[str] = None) -> int:
     parser.add_argument("--context-length", "-l", type=int, default=None, help="Context length")
     parser.add_argument("--version", "-v", type=str, default=None, help="Target model version directory")
     parser.add_argument("--output-dir", type=str, default=None, help="Output base checkpoint directory")
+    parser.add_argument("--packing", action="store_true", default=None, help="Enable document-isolated sequence packing")
+    parser.add_argument("--neftune-alpha", type=float, default=None, help="NEFTune embedding noise scale alpha")
 
     args = parser.parse_args(args_list)
 
@@ -297,6 +328,13 @@ def main(args_list: List[str] = None) -> int:
     version = resolved.get("version", "v1_sft")
     output_dir = resolved.get("output_dir", "checkpoints")
 
+    raw_packing = resolved.get("packing", False)
+    if isinstance(raw_packing, str):
+        packing = raw_packing.lower() in ("true", "1", "yes")
+    else:
+        packing = bool(raw_packing)
+    neftune_alpha = float(resolved.get("neftune_alpha", 0.0))
+
     run_sft_training(
         checkpoint_path=checkpoint_path,
         dataset_path=dataset_path,
@@ -311,6 +349,8 @@ def main(args_list: List[str] = None) -> int:
         context_length=ctx_len,
         output_dir=output_dir,
         version=version,
+        packing=packing,
+        neftune_alpha=neftune_alpha,
         resolved_config=resolved,
     )
     return 0

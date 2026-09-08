@@ -2,6 +2,7 @@
 EmbeddingStack module combining Token Embeddings and Learned Positional Embeddings.
 """
 
+import math
 from typing import Union
 import torch
 import torch.nn as nn
@@ -112,6 +113,15 @@ class EmbeddingStack(nn.Module):
 
         # 1. Lookup semantic token embeddings: (B, L) -> (B, L, d_model)
         tok_embeddings = self.tok_emb(input_ids)
+
+        # NEFTune: Noisy Embedding Fine-Tuning (ICLR 2024 Spotlight)
+        # Applied exclusively during training to prevent sequence memorization
+        neftune_alpha = getattr(self.model_config, "neftune_alpha", 0.0)
+        if self.training and neftune_alpha > 0.0:
+            b_sz, s_len, d_dim = tok_embeddings.shape
+            scale = neftune_alpha / math.sqrt(s_len * d_dim)
+            noise = torch.empty_like(tok_embeddings).uniform_(-1.0, 1.0) * scale
+            tok_embeddings = tok_embeddings + noise
 
         if self.use_rotary or self.pos_emb is None:
             # RoPE handles relative positional encodings in the attention blocks

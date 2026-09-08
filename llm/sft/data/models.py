@@ -11,8 +11,8 @@ import json
 from typing import Any, Dict, List, Literal, Optional
 
 
-PillarType = Literal["code", "reasoning", "conversation", "constraints"]
-RoleType = Literal["system", "user", "assistant"]
+PillarType = Literal["code", "reasoning", "conversation", "constraints", "tools"]
+RoleType = Literal["system", "user", "assistant", "tool"]
 
 
 @dataclass(frozen=True)

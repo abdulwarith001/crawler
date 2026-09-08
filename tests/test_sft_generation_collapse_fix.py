@@ -210,8 +210,8 @@ class TestSFTGenerationCollapseFix(unittest.TestCase):
         train_input_ids = training_tensors["input_ids"]
         train_target_ids = training_tensors["target_ids"]
 
-        # Header tokens in context: f"{ASSISTANT_HEADER} X"
-        asst_header_tokens = tokenizer.encode(f"{SFTFormatter.ASSISTANT_HEADER} X", allowed_special=True)[:-1]
+        # Header tokens with trailing space
+        asst_header_tokens = tokenizer.encode(f"{SFTFormatter.ASSISTANT_HEADER} ", allowed_special=True)
         user_turn_text = SFTFormatter.format_message("user", messages[0]["content"])
         user_turn_tokens = tokenizer.encode(user_turn_text, allowed_special=True)
 

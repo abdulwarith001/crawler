@@ -136,7 +136,7 @@ class SFTDataPipelineConfig:
                     name=s_data["name"],
                     adapter=s_data.get("adapter", "messages"),
                     url=s_data.get("url"),
-                    file_path=s_data.get("file_path"),
+                    file_path=s_data.get("file_path") or s_data.get("path"),
                     generator=s_data.get("generator"),
                     format=s_data.get("format", "jsonl"),
                     max_quota=int(s_data.get("max_quota", 25000)),

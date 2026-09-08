@@ -8,64 +8,20 @@
 # ==============================================================================
 
 # ─── 1. General Dataset Targets & Directories ─────────────────────────────────
-version: "1.0.0"
-target_examples: 50000 # Target total curated samples in final dataset
-validation_split: 0.05 # 5% for validation loss tracking (e.g. 2,500 samples)
+version: "2.0.0"
+target_examples: 60000 # Target total curated samples in final dataset
+validation_split: 0.05 # 5% for validation loss tracking (3,000 samples)
 seed: 42 # Deterministic PRNG seed for shuffling & sampling
 cache_dir: "output/sft/raw_cache" # Raw ingested data directory
 curated_dir: "output/sft/curated" # Persistent candidate pools directory
 output_dir: "output/sft/final" # Final train.jsonl, validation.jsonl & manifest.json
-tokenizer_path: "models/v2/tokenizer" # Real BPE Tokenizer for accurate token accounting
+tokenizer_path: "models/v3/tokenizer" # Real 65k BPE Tokenizer with tool and reasoning special tokens
 
-# ─── 2. The 4 Gold-Standard SFT Mixture Pillars ───────────────────────────────
+# ─── 2. The 5 Gold-Standard SFT Mixture Pillars ───────────────────────────────
+# Behavior-Optimized Split: 35% Conversation, 25% Tools, 15% Reasoning, 15% Code, 10% Constraints
 pillars:
-  code:
-    weight: 0.35 # 35% Code & Software Engineering (17,500 samples)
-    sources:
-      - name: "magicoder"
-        adapter: "alpaca"
-        url: "https://huggingface.co/datasets/ise-uiuc/Magicoder-Evol-Instruct-110K/resolve/main/data-evol_instruct-decontaminated.jsonl"
-        format: "jsonl"
-        max_quota: 25000
-        pillar: "code"
-        capabilities:
-          ["code_generation", "algorithms", "debugging", "code_review"]
-      - name: "code_alpaca"
-        adapter: "alpaca"
-        url: "https://huggingface.co/datasets/sahil2801/CodeAlpaca-20k/resolve/main/code_alpaca_20k.json"
-        format: "json"
-        max_quota: 15000
-        pillar: "code"
-        capabilities:
-          ["code_explanation", "scripting", "refactoring", "syntax_translation"]
-
-  reasoning:
-    weight: 0.30 # 30% Multi-Step Technical Reasoning & Math (15,000 samples)
-    sources:
-      - name: "open_orca"
-        adapter: "alpaca"
-        url: "https://huggingface.co/datasets/Open-Orca/OpenOrca/resolve/main/1M-GPT4-Augmented.parquet"
-        format: "parquet"
-        max_quota: 20000
-        pillar: "reasoning"
-        capabilities:
-          ["logical_reasoning", "problem_solving", "derivation", "explanation"]
-      - name: "numina_math"
-        adapter: "alpaca"
-        url: "https://huggingface.co/datasets/AI-MO/NuminaMath-CoT/resolve/main/data/train-00000-of-00005.parquet"
-        format: "parquet"
-        max_quota: 15000
-        pillar: "reasoning"
-        capabilities:
-          [
-            "mathematical_reasoning",
-            "word_problems",
-            "verification",
-            "step_by_step_proofs",
-          ]
-
   conversation:
-    weight: 0.25 # 25% Multi-Turn General Instruction Chat (12,500 samples)
+    weight: 0.35 # 35% Multi-Turn General Instruction & Conversational Dynamics (21,000 samples)
     sources:
       - name: "ultrachat"
         adapter: "messages"
@@ -74,13 +30,13 @@ pillars:
         max_quota: 20000
         pillar: "conversation"
         capabilities:
-          ["multi_turn_chat", "editing", "summarization", "structured_dialogue"]
+          ["multi_turn_chat", "editing", "summarization", "structured_dialogue", "clarification"]
 
       - name: "communication_behavior"
         adapter: "messages"
         generator: "communication_behavior"
         format: "jsonl"
-        max_quota: 400
+        max_quota: 1000
         pillar: "conversation"
         capabilities:
           [
@@ -91,14 +47,72 @@ pillars:
             "contextual_restraint",
           ]
 
+  tools:
+    weight: 0.25 # 25% Tool & Function Calling Trajectories (15,000 samples)
+    sources:
+      - name: "custom_verified_tools"
+        adapter: "tool_calling"
+        file_path: "output/custom_tools/anneal.jsonl"
+        format: "jsonl"
+        max_quota: 18000
+        pillar: "tools"
+        capabilities:
+          [
+            "single_call",
+            "parallel_calls",
+            "sequential_chain",
+            "failure_recovery",
+            "hard_negative",
+            "clarification",
+            "interactive_dialogue",
+          ]
+
+  reasoning:
+    weight: 0.15 # 15% Multi-Step Technical Reasoning & Math (9,000 samples)
+    sources:
+      - name: "numina_math"
+        adapter: "alpaca"
+        url: "https://huggingface.co/datasets/AI-MO/NuminaMath-CoT/resolve/main/data/train-00000-of-00005.parquet"
+        format: "parquet"
+        max_quota: 10000
+        pillar: "reasoning"
+        capabilities:
+          [
+            "mathematical_reasoning",
+            "word_problems",
+            "verification",
+            "step_by_step_proofs",
+            "deliberation",
+          ]
+      - name: "open_orca"
+        adapter: "alpaca"
+        url: "https://huggingface.co/datasets/Open-Orca/OpenOrca/resolve/main/1M-GPT4-Augmented.parquet"
+        format: "parquet"
+        max_quota: 10000
+        pillar: "reasoning"
+        capabilities:
+          ["logical_reasoning", "problem_solving", "derivation", "explanation"]
+
+  code:
+    weight: 0.15 # 15% High-Density Production Code (9,000 samples)
+    sources:
+      - name: "magicoder"
+        adapter: "alpaca"
+        url: "https://huggingface.co/datasets/ise-uiuc/Magicoder-Evol-Instruct-110K/resolve/main/data-evol_instruct-decontaminated.jsonl"
+        format: "jsonl"
+        max_quota: 15000
+        pillar: "code"
+        capabilities:
+          ["code_generation", "algorithms", "debugging", "code_review"]
+
   constraints:
-    weight: 0.10 # 10% Instruction Following & Constraint Compliance (5,000 samples)
+    weight: 0.10 # 10% Instruction Following & Constraint Compliance (6,000 samples)
     sources:
       - name: "custom_identity"
         adapter: "messages"
         generator: "nylon_identity"
         format: "jsonl"
-        max_quota: 500 # Reduced to avoid identity overfitting
+        max_quota: 500 # Identity and attribution
         pillar: "constraints"
         capabilities:
           [
@@ -111,7 +125,7 @@ pillars:
         adapter: "messages"
         generator: "synthetic_constraints"
         format: "jsonl"
-        max_quota: 4500
+        max_quota: 5500
         pillar: "constraints"
         capabilities:
           [

@@ -16,7 +16,7 @@ class MessagesAdapter(BaseSourceAdapter):
 
     adapter_name = "messages"
 
-    VALID_ROLES = {"system", "user", "assistant"}
+    VALID_ROLES = {"system", "user", "assistant", "tool"}
 
     def adapt_record(
         self,
@@ -31,8 +31,8 @@ class MessagesAdapter(BaseSourceAdapter):
         if not isinstance(raw_record, dict):
             return None
 
-        # Check for messages key, or fallback to prompt/response
-        raw_msgs = raw_record.get("messages")
+        # Check for messages/turns key, or fallback to prompt/response
+        raw_msgs = raw_record.get("messages") or raw_record.get("turns")
         if raw_msgs is None and "instruction" in raw_record and "response" in raw_record:
             raw_msgs = [
                 {"role": "user", "content": raw_record["instruction"]},

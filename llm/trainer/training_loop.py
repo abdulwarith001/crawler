@@ -61,10 +61,13 @@ class TrainingLoop:
             targets = input_ids.clone()
 
         model_mask = None
-        if attn_mask is not None and (attn_mask == 0).any():
-            seq_len = input_ids.shape[1]
-            causal_2d = torch.tril(torch.ones(seq_len, seq_len, dtype=torch.bool, device=self.device))
-            model_mask = causal_2d.unsqueeze(0).unsqueeze(0) & (attn_mask != 0).unsqueeze(1).unsqueeze(2)
+        if attn_mask is not None:
+            if attn_mask.dim() == 4:
+                model_mask = attn_mask.to(torch.bool)
+            elif (attn_mask == 0).any():
+                seq_len = input_ids.shape[1]
+                causal_2d = torch.tril(torch.ones(seq_len, seq_len, dtype=torch.bool, device=self.device))
+                model_mask = causal_2d.unsqueeze(0).unsqueeze(0) & (attn_mask != 0).unsqueeze(1).unsqueeze(2)
 
         return input_ids, targets, model_mask
 

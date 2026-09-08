@@ -51,26 +51,17 @@ class SFTMaskingEngine:
             role = msg.get("role", "").lower().strip()
             content = msg.get("content", "").strip()
 
-            turn_text = formatter.format_message(role, content)
-            turn_tokens = tokenizer.encode(turn_text, allowed_special=True)
-
-            input_ids.extend(turn_tokens)
-
             if role == "assistant":
-                # Compute header length in context (with dummy trailing token) so trailing space is preserved
-                header_tokens_in_ctx = tokenizer.encode(f"{formatter.ASSISTANT_HEADER} X", allowed_special=True)[:-1]
-                header_len = len(header_tokens_in_ctx)
+                header_tokens = tokenizer.encode(f"{formatter.ASSISTANT_HEADER} ", allowed_special=True)
+                resp_tokens = tokenizer.encode(f"{content}{formatter.EOS_TOKEN}\n\n", allowed_special=True)
 
-                # Header tokens get -100 ignore mask
-                asst_targets = [cls.IGNORE_INDEX] * header_len
-
-                # Response content tokens get actual target token IDs
-                response_tokens = turn_tokens[header_len:]
-                asst_targets.extend(response_tokens)
-
-                target_ids.extend(asst_targets)
+                input_ids.extend(header_tokens + resp_tokens)
+                target_ids.extend([cls.IGNORE_INDEX] * len(header_tokens) + resp_tokens)
             else:
-                # System and User turns get -100 ignore mask for all tokens
+                turn_text = formatter.format_message(role, content)
+                turn_tokens = tokenizer.encode(turn_text, allowed_special=True)
+
+                input_ids.extend(turn_tokens)
                 target_ids.extend([cls.IGNORE_INDEX] * len(turn_tokens))
 
         if len(input_ids) > max_context_length:
