@@ -18,6 +18,37 @@ if [ -d "/opt/crawler" ] && [ ! -f "/workspace/crawler/README.md" ]; then
 fi
 mkdir -p /workspace/crawler
 
+# Auto-initialize Git repository if .git directory is missing
+if [ ! -d "/workspace/crawler/.git" ]; then
+  echo "🔧 Initializing git repository at /workspace/crawler..."
+  cd /workspace/crawler
+  git init
+  # Mark directory as safe to prevent git 'dubious ownership' warnings in containers
+  git config --global --add safe.directory /workspace/crawler
+  git remote add origin https://github.com/abdulwarith001/crawler.git
+
+  # Auto-detect GITHUB_TOKEN from env or .env file if available
+  if [ -z "$GITHUB_TOKEN" ] && [ -f "/workspace/.env" ]; then
+    export $(grep -E '^GITHUB_TOKEN=' /workspace/.env | xargs 2>/dev/null) || true
+  elif [ -z "$GITHUB_TOKEN" ] && [ -f "/workspace/crawler/.env" ]; then
+    export $(grep -E '^GITHUB_TOKEN=' /workspace/crawler/.env | xargs 2>/dev/null) || true
+  fi
+
+  if [ -n "$GITHUB_TOKEN" ]; then
+    git remote set-url origin https://${GITHUB_TOKEN}@github.com/abdulwarith001/crawler.git
+  fi
+
+  # Attempt fetch and alignment (guarded against exit-on-error)
+  if git fetch origin main --depth=50 2>/dev/null || git fetch origin 2>/dev/null; then
+    git branch -M main
+    git reset origin/main
+    git branch --set-upstream-to=origin/main main 2>/dev/null || true
+    echo "✅ Git repository initialized and aligned with origin/main."
+  else
+    echo "⚠️ Git fetch failed (offline or auth required); git repository initialized locally."
+  fi
+fi
+
 # Auto-restore binary datasets, models, and checkpoints from Hugging Face if missing
 if [ "${AUTO_RESTORE:-1}" = "1" ]; then
   if [ ! -f "/workspace/crawler/data/shards/stage1/corpus_manifest.json" ]; then

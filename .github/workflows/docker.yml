@@ -11,6 +11,7 @@ on:
       - 'cli/**'
       - 'config/**'
       - 'models/**'
+      - 'bin/**'
   workflow_dispatch:
 
 permissions:
