@@ -20,7 +20,7 @@ if REPO_ROOT not in sys.path:
 from llm.tokenizer import Tokenizer
 
 
-def inspect_manifest(manifest_path: str, tokenizer_path: str = "models/v3/tokenizer", num_samples: int = 150):
+def inspect_manifest(manifest_path: str, tokenizer_path: str = "models/v3/tokenizer", num_samples: int = 150, random_sample: bool = False):
     if not os.path.exists(manifest_path):
         print(f"❌ Manifest not found at '{manifest_path}'")
         return
@@ -58,25 +58,36 @@ def inspect_manifest(manifest_path: str, tokenizer_path: str = "models/v3/tokeni
 
     if tok:
         print("\n" + "=" * 80)
-        print("  🔍 LIVE DECODED TEXT PREVIEW ACROSS ACTIVE DOMAIN SHARDS")
+        mode_str = " (RANDOM SHARD & OFFSET MODE)" if random_sample else ""
+        print(f"  🔍 LIVE DECODED TEXT PREVIEW ACROSS ACTIVE DOMAIN SHARDS{mode_str}")
         print("=" * 80)
         manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
         
         for d_name in data.get("domains", {}).keys():
             import glob
+            import random
             candidates = sorted(glob.glob(os.path.join(manifest_dir, d_name, "train", "shard_*.bin")))
             if not candidates:
                 candidates = sorted(glob.glob(os.path.join(manifest_dir, d_name, "**", "shard_*.bin"), recursive=True))
             
             if candidates:
-                shard_candidate = candidates[0]
+                shard_candidate = random.choice(candidates) if random_sample else candidates[0]
                 dtype_name = data.get("tokenizer", {}).get("dtype", "uint16")
                 np_dtype = np.uint16 if dtype_name == "uint16" else np.uint32
-                arr = np.fromfile(shard_candidate, dtype=np_dtype, count=num_samples)
+                dtype_size = 2 if dtype_name == "uint16" else 4
+
+                file_size = os.path.getsize(shard_candidate)
+                total_file_tokens = file_size // dtype_size
+                token_offset = 0
+                if random_sample and total_file_tokens > num_samples:
+                    token_offset = random.randint(0, total_file_tokens - num_samples)
+
+                arr = np.fromfile(shard_candidate, dtype=np_dtype, count=num_samples, offset=token_offset * dtype_size)
                 decoded_text = tok.decode(arr.tolist()).strip()
                 # Clean up display text
                 clean_text = decoded_text.replace("Ġ", " ").replace("Ċ", "\n")
-                print(f"\n🏷️  DOMAIN: [{d_name.upper()}] (From {os.path.relpath(shard_candidate, manifest_dir)})")
+                offset_str = f" @ token offset {token_offset:,}" if token_offset > 0 else ""
+                print(f"\n🏷️  DOMAIN: [{d_name.upper()}] (From {os.path.relpath(shard_candidate, manifest_dir)}{offset_str})")
                 print("-" * 80)
                 preview = clean_text[:400] + ("..." if len(clean_text) > 400 else "")
                 print(preview)
@@ -84,21 +95,27 @@ def inspect_manifest(manifest_path: str, tokenizer_path: str = "models/v3/tokeni
         print("=" * 80)
 
 
-def inspect_shard_file(shard_path: str, num_tokens: int = 150, tokenizer_path: str = "models/v3/tokenizer", dtype: str = "uint16"):
+def inspect_shard_file(shard_path: str, num_tokens: int = 150, tokenizer_path: str = "models/v3/tokenizer", dtype: str = "uint16", random_sample: bool = False):
     if not os.path.exists(shard_path):
         print(f"❌ Shard file not found at '{shard_path}'")
         return
 
+    import random
     np_dtype = np.uint16 if dtype == "uint16" else np.uint32
     dtype_size = 2 if dtype == "uint16" else 4
 
     # Check file size & load memmap
     file_size = os.path.getsize(shard_path)
     total_tokens = file_size // dtype_size
-    tokens = np.fromfile(shard_path, dtype=np_dtype, count=num_tokens)
+    token_offset = 0
+    if random_sample and total_tokens > num_tokens:
+        token_offset = random.randint(0, total_tokens - num_tokens)
 
+    tokens = np.fromfile(shard_path, dtype=np_dtype, count=num_tokens, offset=token_offset * dtype_size)
+
+    offset_str = f" (Sampled at token offset {token_offset:,})" if token_offset > 0 else ""
     print("=" * 80)
-    print(f"  📦 SHARD FILE: {os.path.basename(shard_path)}")
+    print(f"  📦 SHARD FILE: {os.path.basename(shard_path)}{offset_str}")
     print("=" * 80)
     print(f"  Path              : {shard_path}")
     print(f"  Data Type         : {dtype} ({dtype_size} bytes/token)")
@@ -128,16 +145,17 @@ def main():
     parser.add_argument("--num-tokens", type=int, default=150, help="Number of sample tokens to inspect")
     parser.add_argument("--dtype", type=str, default="uint16", choices=["uint16", "uint32"], help="Token integer datatype (default: uint16)")
     parser.add_argument("--tokenizer", type=str, default="models/v3/tokenizer", help="Tokenizer path")
+    parser.add_argument("--random", action="store_true", help="Randomly select shards and offsets for diverse inspection")
 
     args = parser.parse_args()
 
     if args.manifest:
-        inspect_manifest(args.manifest, tokenizer_path=args.tokenizer, num_samples=args.num_tokens)
+        inspect_manifest(args.manifest, tokenizer_path=args.tokenizer, num_samples=args.num_tokens, random_sample=args.random)
     elif args.shard_file:
-        inspect_shard_file(args.shard_file, num_tokens=args.num_tokens, tokenizer_path=args.tokenizer, dtype=args.dtype)
+        inspect_shard_file(args.shard_file, num_tokens=args.num_tokens, tokenizer_path=args.tokenizer, dtype=args.dtype, random_sample=args.random)
     else:
         if os.path.exists("data/shards/corpus_manifest.json"):
-            inspect_manifest("data/shards/corpus_manifest.json", tokenizer_path=args.tokenizer, num_samples=args.num_tokens)
+            inspect_manifest("data/shards/corpus_manifest.json", tokenizer_path=args.tokenizer, num_samples=args.num_tokens, random_sample=args.random)
         else:
             parser.print_help()
 
