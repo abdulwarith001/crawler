@@ -37,6 +37,42 @@ def compute_file_sha256(filepath: str, block_size: int = 65536) -> str:
     return sha.hexdigest()
 
 
+def load_dotenv_fallback():
+    """Auto-load .env file if present and not already in environment."""
+    for env_path in [
+        os.path.join(os.getcwd(), ".env"),
+        os.path.join(os.getcwd(), "crawler", ".env"),
+        "/workspace/.env",
+        "/workspace/crawler/.env",
+    ]:
+        if os.path.exists(env_path):
+            try:
+                with open(env_path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if line and not line.startswith("#") and "=" in line:
+                            k, v = line.split("=", 1)
+                            k = k.strip()
+                            v = v.strip().strip("'\"")
+                            if k not in os.environ:
+                                os.environ[k] = v
+            except Exception:
+                pass
+    # Also check HF token cache
+    for token_path in [
+        os.path.expanduser("~/.cache/huggingface/token"),
+        "/root/.cache/huggingface/token",
+    ]:
+        if "HF_TOKEN" not in os.environ and os.path.exists(token_path):
+            try:
+                with open(token_path, "r", encoding="utf-8") as f:
+                    tok = f.read().strip()
+                    if tok:
+                        os.environ["HF_TOKEN"] = tok
+            except Exception:
+                pass
+
+
 def load_restore_config(config_path: Optional[str] = None) -> Dict[str, Any]:
     """
     Load restore configuration JSON.
@@ -207,20 +243,26 @@ def download_and_restore(
     print("🔄 RESTORING PIPELINE ARTIFACTS FROM HUGGING FACE")
     print(f"Repository      : {repo_id}")
     print(f"Revision / Tag  : {revision or 'latest (main)'}")
+    load_dotenv_fallback()
+    hf_token = token or os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_TOKEN")
+
     print(f"Destination     : {abs_target}")
     if allow_patterns:
         print(f"Allow Patterns  : {allow_patterns}")
     if ignore_patterns:
         print(f"Ignore Patterns : {ignore_patterns}")
+    if hf_token:
+        print(f"Authentication  : Authenticated (HF_TOKEN detected: {hf_token[:4]}...{hf_token[-4:] if len(hf_token) > 8 else ''})")
+    else:
+        print("Authentication  : Anonymous / Unauthenticated (Set HF_TOKEN for prioritized speed)")
     print("=" * 70)
-
-    hf_token = token or os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_TOKEN")
 
     kwargs: Dict[str, Any] = {
         "repo_id": repo_id,
         "repo_type": "dataset",
         "revision": revision,
         "local_dir": abs_target,
+        "max_workers": 32,
     }
     if hf_token:
         kwargs["token"] = hf_token
