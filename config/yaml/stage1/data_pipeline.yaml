@@ -167,3 +167,14 @@ sources:
         dataset: "math-ai/AutoMathText"
         subset: "code-python-0.50-to-1.00"
         weight: 0.1500                 # Symbolic & numerical mathematical Python code
+
+  # ----------------------------------------------------------------------------
+  # POOL 6: OpenWebMath Scientific & Technical Reasoning (Top-Up to 120B)
+  # ----------------------------------------------------------------------------
+  open_web_math_pool:
+    domain: "math"
+    mixture_weight: 0.0250             # ~3.0B tokens top-up
+    sub_sources:
+      - name: "open-web-math"
+        dataset: "open-web-math/open-web-math"
+        weight: 1.0000                 # Real-world mathematical, physics & STEM discussions
