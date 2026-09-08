@@ -36,12 +36,14 @@ class LocalCorpusIngestor:
             return text if isinstance(text, str) else str(text)
 
         # Multi-turn conversational format (custom tool trajectories, chat datasets)
-        turns = data.get("turns") or data.get("messages") or data.get("conversations")
+        turns = data.get("turns") or data.get("messages") or data.get("conversations") or data.get("conversation")
         if isinstance(turns, list) and turns:
             parts = []
+            role_map = {"human": "user", "gpt": "assistant", "system": "system", "user": "user", "assistant": "assistant", "tool": "tool"}
             for turn in turns:
                 if isinstance(turn, dict):
-                    role = turn.get("role") or turn.get("from") or "user"
+                    raw_role = turn.get("role") or turn.get("from") or "user"
+                    role = role_map.get(str(raw_role).lower(), str(raw_role))
                     cnt = turn.get("content") or turn.get("value") or ""
                     parts.append(f"<|im_start|>{role}\n{cnt}<|im_end|>")
             if parts:
@@ -221,18 +223,24 @@ class HuggingFaceStreamIngestor:
                 elif "messages" in item and isinstance(item["messages"], list):
                     # ChatML format
                     parts = []
+                    role_map = {"human": "user", "gpt": "assistant", "system": "system", "user": "user", "assistant": "assistant", "tool": "tool"}
                     for msg in item["messages"]:
-                        role = msg.get("role", "user")
+                        raw_role = msg.get("role", "user")
+                        role = role_map.get(str(raw_role).lower(), str(raw_role))
                         cnt = msg.get("content", "")
                         parts.append(f"<|im_start|>{role}\n{cnt}<|im_end|>")
                     text = "\n".join(parts)
-                elif "conversation" in item and isinstance(item["conversation"], list):
-                    parts = []
-                    for msg in item["conversation"]:
-                        role = msg.get("role", msg.get("from", "user"))
-                        cnt = msg.get("content", msg.get("value", ""))
-                        parts.append(f"<|im_start|>{role}\n{cnt}<|im_end|>")
-                    text = "\n".join(parts)
+                elif ("conversation" in item or "conversations" in item):
+                    conv_list = item.get("conversations") or item.get("conversation") or []
+                    if isinstance(conv_list, list):
+                        parts = []
+                        role_map = {"human": "user", "gpt": "assistant", "system": "system", "user": "user", "assistant": "assistant", "tool": "tool"}
+                        for msg in conv_list:
+                            raw_role = msg.get("role", msg.get("from", "user"))
+                            role = role_map.get(str(raw_role).lower(), str(raw_role))
+                            cnt = msg.get("content", msg.get("value", ""))
+                            parts.append(f"<|im_start|>{role}\n{cnt}<|im_end|>")
+                        text = "\n".join(parts)
                 elif "system" in item and "chat" in item and item["chat"]:
                     sys_txt = item.get("system") or ""
                     chat_txt = item.get("chat") or ""

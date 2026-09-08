@@ -85,6 +85,7 @@ class SubSourceConfig:
     dataset_name: Optional[str] = None
     subset: Optional[str] = None
     input_path: Optional[str] = None
+    split: Optional[str] = None
     weight: float = 1.0
 
 
@@ -225,6 +226,7 @@ class DataPipelineConfig:
                         dataset_name=sub_d.get("dataset") or sub_d.get("dataset_name"),
                         subset=sub_d.get("subset"),
                         input_path=sub_d.get("input_path"),
+                        split=sub_d.get("split"),
                         weight=float(sub_d.get("weight", 1.0)),
                     )
                 )

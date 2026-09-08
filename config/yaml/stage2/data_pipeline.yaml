@@ -89,9 +89,9 @@ sources:
       - name: "xlam-fc-curated"
         dataset: "Salesforce/xlam-function-calling-60k"
         weight: 0.2500                # ~0.75B tokens (Diverse enterprise API signatures)
-      - name: "toolbench-multi-turn"
-        dataset: "ToolBench/ToolBench"
-        weight: 0.3500                # ~1.05B tokens (Multi-step conversational tool trajectories)
+      - name: "hermes-fc-curated"
+        dataset: "NousResearch/hermes-function-calling-v1"
+        weight: 0.3500                # ~1.05B tokens (Multi-step conversational function calling & tool use)
       - name: "glaive-fc-v2-filtered"
         dataset: "glaiveai/glaive-function-calling-v2"
         weight: 0.3500                # ~1.05B tokens (High-volume tool invocation dialogues)

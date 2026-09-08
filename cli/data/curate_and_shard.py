@@ -156,6 +156,7 @@ def main():
                     sub_ingestor = HuggingFaceStreamIngestor(
                         dataset_name=sub.dataset_name,
                         subset=sub.subset,
+                        split=getattr(sub, "split", None) or "train",
                         skip_docs=per_sub_skip,
                     )
                     streams.append(sub_ingestor.stream_documents())
