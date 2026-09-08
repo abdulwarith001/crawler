@@ -188,6 +188,30 @@ def run_training(
         tokens_per_opt_step = batch_size * world_size * gradient_accumulation_steps * context_length
         calculated_max_steps = int(resolved_config["target_tokens"]) // max(1, tokens_per_opt_step)
 
+    # Automated Latest Checkpoint Detection & Auto-Resume
+    if resume_checkpoint and str(resume_checkpoint).lower() in ("none", "false", "fresh", "scratch", "null"):
+        resume_checkpoint = None
+        if is_rank_0():
+            print("\n[Resume Notice] Explicit fresh start requested ('scratch'/'none'). Auto-resume bypassed.\n")
+    elif not resume_checkpoint or str(resume_checkpoint).lower() in ("auto", "latest", "true"):
+        from llm.trainer.checkpoint_manager import CheckpointManager
+        detected_ckpt, detected_step = CheckpointManager.find_latest_checkpoint(
+            checkpoint_dir,
+            version=version,
+            expected_world_size=world_size,
+        )
+        if detected_ckpt and detected_step > 0:
+            resume_checkpoint = detected_ckpt
+            if is_rank_0():
+                print(f"\n[Auto-Resume] 🔍 Discovered latest valid checkpoint in '{checkpoint_dir}':")
+                print(f"              • File       : {os.path.basename(detected_ckpt)}")
+                print(f"              • Step       : {detected_step:,}")
+                print(f"              • World Size : {world_size}")
+                print(f"[Auto-Resume] 🚀 Automatically resuming training from Step {detected_step:,}!\n")
+    else:
+        if is_rank_0():
+            print(f"\n[Resume Notice] Explicit checkpoint specified: '{resume_checkpoint}' (Auto-discovery bypassed).\n")
+
     trainer_config = TrainerConfig(
         batch_size=batch_size,
         gradient_accumulation_steps=gradient_accumulation_steps,

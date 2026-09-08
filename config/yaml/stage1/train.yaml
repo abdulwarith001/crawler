@@ -1,7 +1,7 @@
 # ==============================================================================
 # 🚀 STAGE 1: FOUNDATION BASE PRE-TRAINING CONFIGURATION
 # ==============================================================================
-# Model Target: Nylon 1.35B Foundation (L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
+# Model Target: Nylon 1.06B Foundation (L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
 # Objective: Build broad reasoning, language fluency, code comprehension, and math logic.
 # Schedule: WSD (Warmup-Stable-Decay) - Stable Phase (Constant peak LR 3e-4)
 # ==============================================================================
@@ -19,7 +19,7 @@ min_tokens_required: 108000000000   # 108B Minimum Tokens Floor (90%)
 context_length: 4096
 vocab_size: 65536                  # Exact 16-bit unsigned integer boundary (0..65535)
 
-# Architecture Definition (Nylon 1.35B: L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
+# Architecture Definition (Nylon 1.06B: L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
 num_layers: 24
 embedding_dim: 2048
 mlp_hidden_dim: 5632
@@ -36,9 +36,9 @@ dataset_dir: data/shards/stage1
 manifest_path: data/shards/stage1/corpus_manifest.json
 
 # Batch Invariant Configuration
-# - batch_size: per-GPU micro-batch size (8 on 80GB A100 / H100)
+# - batch_size: per-GPU micro-batch size (4 for H100 / RTX 6000 Ada)
 # - global_batch_size: 512 sequences * 4096 = 2,097,152 tokens/step
-batch_size: 8
+batch_size: 4
 global_batch_size: 512
 
 # Optimization & Warmup-Stable-Decay (WSD) Schedule
@@ -59,7 +59,7 @@ label_smoothing: 0.0
 mixed_precision: bf16
 compile: false
 use_fsdp: false
-activation_checkpointing: false    # 1.35B uses ~40GB VRAM on 80GB GPUs (+28.5% throughput boost)
+activation_checkpointing: false    # 1.06B uses ~38GB VRAM on 80GB GPUs (+28.5% throughput boost)
 
 # Checkpointing & Intervals
 max_checkpoints: 5

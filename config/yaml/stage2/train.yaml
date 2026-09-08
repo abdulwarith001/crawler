@@ -1,7 +1,7 @@
 # ==============================================================================
 # 🚀 STAGE 2: SPECIALIST ANNEALING BASE PRE-TRAINING CONFIGURATION
 # ==============================================================================
-# Model Target: Nylon 1.35B Foundation (L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
+# Model Target: Nylon 1.06B Foundation (L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
 # Objective: Anneal base checkpoint with saturated tool-calling schemas, structured
 #            instructions, multi-turn dialogues, and code/math/knowledge replay anchors.
 # Schedule: WSD Anneal / Cooldown Phase (Cosine decay 1.5e-4 -> 1e-5 across 7.43B tokens)
@@ -21,7 +21,7 @@ min_tokens_required: 6500000000      # 6.5B Minimum Tokens Floor
 context_length: 4096
 vocab_size: 65536                    # Exact 16-bit unsigned integer boundary (0..65535)
 
-# Architecture Definition (Nylon 1.35B: L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
+# Architecture Definition (Nylon 1.06B: L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
 num_layers: 24
 embedding_dim: 2048
 mlp_hidden_dim: 5632
@@ -61,7 +61,7 @@ label_smoothing: 0.0
 mixed_precision: bf16
 compile: false
 use_fsdp: false
-activation_checkpointing: false      # 1.35B uses ~40GB VRAM on 80GB GPUs (+28.5% throughput boost)
+activation_checkpointing: false      # 1.06B uses ~38GB VRAM on 80GB GPUs (+28.5% throughput boost)
 
 # Checkpointing & Intervals
 max_checkpoints: 5

@@ -243,3 +243,132 @@ class CheckpointManager:
             "dataset_states": checkpoint.get("dataset_states"),
             "cumulative_training_seconds": checkpoint.get("cumulative_training_seconds", 0.0),
         }
+
+    @classmethod
+    def find_latest_checkpoint(
+        cls,
+        checkpoint_dir: str,
+        version: Optional[str] = None,
+        expected_world_size: Optional[int] = None,
+    ) -> Tuple[Optional[str], int]:
+        """
+        Scan checkpoint directory and subdirectories to automatically detect the latest
+        valid resumable checkpoint across all naming conventions:
+        - Periodic step checkpoints: checkpoint_*_step_1000.pt
+        - Emergency / Ctrl+C checkpoints: checkpoint_*_emergency_step_1520.pt
+        - Best loss checkpoints: best_checkpoint_*.pt
+        - Final checkpoints: checkpoint_*_final.pt
+        - Standard aliases: latest.pt, checkpoint_step_*.pt, etc.
+
+        Robustness Guarantees:
+        1. Metadata-First Validation: Reads embedded metadata rather than trusting filename sorting.
+        2. Corruption Resilience: Zero-byte or corrupt/truncated files are caught and skipped,
+           automatically falling back to the highest valid checkpoint.
+        3. Strict Topology Enforcement: If expected_world_size is provided, checkpoints saved
+           with a conflicting world_size are skipped so they don't violate topology locks.
+        4. Semantics & Priority: Selects the highest valid training-progress step. If a standard
+           training checkpoint and a best_checkpoint have the same step, the standard training
+           checkpoint is preferred.
+
+        Returns:
+            (checkpoint_filepath, highest_global_step) or (None, 0) if no valid checkpoint exists.
+        """
+        if not checkpoint_dir:
+            return None, 0
+
+        candidate_dirs = [checkpoint_dir]
+        if version:
+            candidate_dirs.append(os.path.join(checkpoint_dir, version))
+            clean_ver = f"v{version.lstrip('v')}" if not version.startswith("v") else version
+            candidate_dirs.append(os.path.join(checkpoint_dir, clean_ver))
+
+        all_pt_files = []
+        seen_paths = set()
+
+        for c_dir in candidate_dirs:
+            if not os.path.exists(c_dir):
+                continue
+            for root, _, filenames in os.walk(c_dir):
+                for fname in filenames:
+                    if fname.endswith(".pt") and not fname.endswith(".tmp"):
+                        full_p = os.path.abspath(os.path.join(root, fname))
+                        if full_p not in seen_paths:
+                            seen_paths.add(full_p)
+                            all_pt_files.append(full_p)
+
+        if not all_pt_files:
+            return None, 0
+
+        step_regex = re.compile(r"(?:emergency_)?step_(\d+)", re.IGNORECASE)
+
+        candidates = []
+        for p in all_pt_files:
+            fname = os.path.basename(p)
+
+            # 1. Skip 0-byte or inaccessible files
+            try:
+                if os.path.getsize(p) == 0:
+                    continue
+            except OSError:
+                continue
+
+            # 2. Safely load checkpoint metadata
+            try:
+                meta = torch.load(p, map_location="cpu", weights_only=False)
+            except Exception as err:
+                if is_rank_0():
+                    print(f"[Auto-Resume Warning] Skipping corrupt or unreadable checkpoint '{fname}': {err}")
+                continue
+
+            # 3. Validate resumable payload structure
+            if not isinstance(meta, dict) or "model_state_dict" not in meta:
+                continue
+
+            # 4. Filter by expected_world_size if specified
+            if expected_world_size is not None:
+                ckpt_ws = meta.get("world_size")
+                if ckpt_ws is not None and ckpt_ws != expected_world_size:
+                    if is_rank_0():
+                        print(
+                            f"[Auto-Resume Info] Skipping checkpoint '{fname}': world_size={ckpt_ws} "
+                            f"conflicts with current environment world_size={expected_world_size}."
+                        )
+                    continue
+
+            # 5. Extract embedded global training step
+            step_num = meta.get("step") or meta.get("optimizer_steps") or meta.get("global_step")
+            if step_num is None:
+                match = step_regex.search(fname)
+                if match:
+                    try:
+                        step_num = int(match.group(1))
+                    except (ValueError, TypeError):
+                        step_num = 0
+                else:
+                    step_num = 0
+
+            # 6. Tie-breaker preference: prefer standard training checkpoint over best_checkpoint
+            is_best = fname.startswith("best_")
+            preference = 0 if is_best else 1
+
+            try:
+                mtime = os.path.getmtime(p)
+            except OSError:
+                mtime = 0.0
+
+            candidates.append({
+                "path": p,
+                "filename": fname,
+                "step": int(step_num),
+                "preference": preference,
+                "mtime": mtime,
+            })
+
+        if not candidates:
+            return None, 0
+
+        # Sort by step descending, then standard vs best preference descending, then mtime descending
+        candidates.sort(key=lambda x: (x["step"], x["preference"], x["mtime"]), reverse=True)
+
+        best = candidates[0]
+        return best["path"], best["step"]

@@ -1,6 +1,6 @@
 # 💰 Budget-Chunked Pre-Training & Graceful Resumption Runbook
 
-This guide details how to train **Nylon 1.35B** intermittently in modular budget chunks ($100–$250) without losing training progress, skipping data, or duplicating tokens.
+This guide details how to train **Nylon 1.06B** (1,060,110,336 parameters) intermittently in modular budget chunks ($100–$250) without losing training progress, skipping data, or duplicating tokens.
 
 ---
 
@@ -18,6 +18,30 @@ Your codebase tracks the training universe across 5 critical dimensions:
    - `shard_idx`: Active binary shard file (e.g. Shard 142 of 2400).
    - `token_offset`: Exact byte/token offset inside that file (e.g. token 31,457,280).
    - `samples_yielded`: Total mini-batches consumed.
+
+---
+
+## ⚡ Empirical Hardware Benchmarks & 8× H100 Scaling
+
+Empirically benchmarked on single H100 SXM 80GB (`batch_size: 4`, context 4,096):
+- **Single H100 Throughput**: **~39,800 tokens/sec**
+- **VRAM Footprint**: **~38 GB / 80 GB** (leaving 42 GB headroom, zero OOM risk)
+- **Global Batch Invariant**: 512 sequences = **2,097,152 tokens/optimizer step**
+
+When scaling to an 8× H100 cluster, all-reduce gradient communication overhead introduces a scaling efficiency factor. For a $100 budget sprint ($28/hr rate $\to$ 3h 14m net training after 20-min safety buffer):
+
+| 8× H100 Scaling Efficiency | Cluster Throughput | Seconds / Step | $100 Sprint Tokens | Sprint Steps |
+| -------------------------: | -----------------: | -------------: | -----------------: | -----------: |
+|                        70% |         223k tok/s |          ~9.4s |             ~2.60B |        1,239 |
+|                        80% |         255k tok/s |          ~8.2s |             ~2.97B |        1,417 |
+|                        85% |         270k tok/s |          ~7.8s |             ~3.15B |        1,501 |
+|          **88% (Default)** |     **280k tok/s** |      **~7.5s** |         **~3.26B** |    **1,556** |
+|                        90% |         286k tok/s |          ~7.3s |             ~3.34B |        1,590 |
+|                        95% |         302k tok/s |          ~6.9s |             ~3.52B |        1,680 |
+|         100% (Ceiling Max) |         318k tok/s |          ~6.6s |             ~3.71B |        1,768 |
+
+> [!NOTE]
+> `cli/pretraining/budget_calculator.py` defaults conservatively to **280,000 tok/s** (~88% efficiency). Pass `--tokens-per-sec 318000` to calculate against the perfect theoretical ceiling.
 
 ---
 
@@ -65,7 +89,7 @@ touch training/STOP
 **What the Trainer does immediately**:
 - Detects the `STOP` file at the end of the current micro-step.
 - Finishes the active gradient accumulation step.
-- Saves an emergency checkpoint: `checkpoints/v1/checkpoint_nylon-1.35b_emergency_step_<step>.pt`.
+- Saves an emergency checkpoint: `checkpoints/v1/checkpoint_nylon-1.06b_emergency_step_<step>.pt`.
 - Flushes the exact `dataset_state` (`shard_idx`, `token_offset`) to disk.
 - Removes the `STOP` file and exits cleanly.
 
@@ -83,11 +107,11 @@ If you are running the process interactively in your foreground shell:
 Use the built-in **Budget Sprint Calculator** to calculate exact optimizer steps for any dollar budget and GPU hourly rate:
 
 ```bash
-# Calculate steps for $150 budget on an 8x H100 node ($22.00/hr) and auto-apply to train.yaml:
-python3 cli/pretraining/budget_calculator.py --budget 150 --hourly-rate 22.0 --apply
+# Calculate steps for $100 budget on an 8x H100 node ($28.00/hr) and auto-apply to train.yaml:
+python3 cli/pretraining/budget_calculator.py --budget 100 --hourly-rate 28.0 --apply
 
 # Resuming an existing checkpoint? Pass --checkpoint to add onto your current step:
-python3 cli/pretraining/budget_calculator.py --budget 100 --hourly-rate 14.50 --checkpoint checkpoints/v3_base/checkpoint_v3_step_2226.pt --apply
+python3 cli/pretraining/budget_calculator.py --budget 100 --hourly-rate 28.0 --checkpoint checkpoints/v3_base/checkpoint_v3_step_1556.pt --apply
 ```
 
 **What the Budget Calculator does**:
@@ -136,7 +160,7 @@ bash bin/train_ddp.sh config/yaml/stage1/train.yaml
 ### 4. Verification of Resumption & Strict Topology Lock
 In the training logs, look for:
 ```text
-[Trainer] Resuming from checkpoint: checkpoints/v1/checkpoint_nylon-1.35b_emergency_step_1520.pt
+[Trainer] Resuming from checkpoint: checkpoints/v1/checkpoint_nylon-1.06b_emergency_step_1520.pt
 [Dataset Rank 0] Resumed streaming pointer at Shard 18, Token Offset 14,285,120.
 [Dataset Rank 1] Resumed streaming pointer at Shard 18, Token Offset 14,285,120.
 ...

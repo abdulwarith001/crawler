@@ -142,7 +142,7 @@ def calculate_budget(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="💰 Budget-Chunked Pre-Training Step Calculator for Nylon 1.35B",
+        description="💰 Budget-Chunked Pre-Training Step Calculator for Nylon 1.06B",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("--budget", "-b", type=float, required=True, help="Total dollar budget for this training sprint (e.g. 150)")
@@ -150,7 +150,7 @@ def main():
     parser.add_argument("--config", "-c", type=str, default="config/yaml/stage1/train.yaml", help="Path to Stage 1 training YAML config")
     parser.add_argument("--checkpoint", "-ckpt", type=str, default=None, help="Optional checkpoint path to resume from (reads current step)")
     parser.add_argument("--safety-buffer", type=float, default=20.0, help="Safety shutdown buffer in minutes reserved for final checkpoint & HF upload")
-    parser.add_argument("--tokens-per-sec", type=float, default=200_000.0, help="Estimated cluster throughput in tokens/second (default: 200,000 for 8x H100)")
+    parser.add_argument("--tokens-per-sec", type=float, default=280_000.0, help="Estimated cluster throughput in tokens/second (default: 280,000 for 8x H100 @ ~88%% efficiency; 318,000 ceiling)")
     parser.add_argument("--apply", action="store_true", default=False, help="Automatically update max_steps in the specified YAML config file")
 
     args = parser.parse_args()
@@ -175,7 +175,7 @@ def main():
     net_m = int((res["net_training_hours"] - net_h) * 60)
 
     print("\n" + "=" * 70)
-    print("💰 NYLON 1.35B BUDGET SPRINT CALCULATOR")
+    print("💰 NYLON 1.06B BUDGET SPRINT CALCULATOR")
     print("=" * 70)
     print(f"Config File       : {res['config_path']}")
     print(f"Sprint Budget     : ${res['budget']:.2f}")
