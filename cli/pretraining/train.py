@@ -374,7 +374,10 @@ def run_training(
             from llm.dataset.data_mixer import WeightedDataMixer
             val_sources = {}
             for d_name, d_bin_list in domain_val_map.items():
-                d_weight = custom_weights.get(d_name, DEFAULT_DOMAIN_WEIGHTS.get(d_name, 1.0 / len(domain_val_map)))
+                if custom_weights and d_name in custom_weights:
+                    d_weight = float(custom_weights[d_name])
+                else:
+                    d_weight = 1.0 / max(1, len(domain_val_map))
                 sub_val_ds = ShardedGPTDataset(
                     shard_paths=d_bin_list,
                     context_length=context_length,
