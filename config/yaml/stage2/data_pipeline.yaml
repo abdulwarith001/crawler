@@ -105,6 +105,7 @@ sources:
     sub_sources:
       - name: "strict-constraints-ifeval"
         dataset: "HuggingFaceH4/instruction-dataset"
+        split: "test"
         weight: 0.4500                # ~1.2B tokens (Negative constraints, word limits, JSON-only format)
       - name: "open-orca-reasoning"
         dataset: "Open-Orca/OpenOrca"
@@ -121,12 +122,9 @@ sources:
     domain: "text"
     mixture_weight: 0.2800
     sub_sources:
-      - name: "lmsys-chat"
-        dataset: "lmsys/lmsys-chat-1m"
-        weight: 0.5500                # ~1.54B tokens (Human-assistant multi-turn conversations)
       - name: "wildchat-filtered"
         dataset: "allenai/WildChat-1M"
-        weight: 0.4500                # ~1.26B tokens (Real-world user queries & follow-ups)
+        weight: 1.0000                # ~2.80B tokens (Real-world user queries & follow-ups, 100% public & ungated)
 
   # ----------------------------------------------------------------------------
   # POOL 4: Replay Anchors / Anti-Forgetting (1.5B tokens / 15.0%)

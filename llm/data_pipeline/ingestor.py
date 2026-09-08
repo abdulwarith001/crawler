@@ -157,11 +157,30 @@ class HuggingFaceStreamIngestor:
                 except Exception as e:
                     err_msg = str(e)
                     if "Bad split" in err_msg or "Unknown split" in err_msg or "Available splits" in err_msg:
-                        for fallback_split in ("train_sft", "train_gen", "train", "default", "data"):
-                            if fallback_split in err_msg:
-                                kwargs["split"] = fallback_split
-                                ds = load_dataset(self.dataset_name, **kwargs)
+                        import ast
+                        match = re.search(r"Available splits:\s*(\[[^\]]+\])", err_msg)
+                        avail = []
+                        if match:
+                            try:
+                                avail = ast.literal_eval(match.group(1))
+                            except Exception:
+                                pass
+                        candidate_splits = ("train_sft", "train_gen", "train", "default", "data", "test")
+                        found_split = None
+                        for sp in candidate_splits:
+                            if sp in avail:
+                                found_split = sp
                                 break
+                        if not found_split and avail:
+                            found_split = avail[0]
+                        if not found_split:
+                            for sp in candidate_splits:
+                                if sp in err_msg:
+                                    found_split = sp
+                                    break
+                        if found_split:
+                            kwargs["split"] = found_split
+                            ds = load_dataset(self.dataset_name, **kwargs)
                     if ds is None:
                         raise e
 
@@ -254,6 +273,8 @@ class HuggingFaceStreamIngestor:
                     text = f"<|im_start|>system\n{sys_txt}<|im_end|>\n{chat_formatted}<|im_end|>" if sys_txt else f"{chat_formatted}<|im_end|>"
                 elif "prompt" in item and "response" in item:
                     text = f"<|im_start|>user\n{item['prompt']}<|im_end|>\n<|im_start|>assistant\n{item['response']}<|im_end|>"
+                elif "prompt" in item and "completion" in item:
+                    text = f"<|im_start|>user\n{item['prompt']}<|im_end|>\n<|im_start|>assistant\n{item['completion']}<|im_end|>"
                 elif "question" in item and "response" in item:
                     text = f"<|im_start|>user\n{item['question']}<|im_end|>\n<|im_start|>assistant\n{item['response']}<|im_end|>"
                 elif "problem" in item and "solution" in item:
@@ -318,7 +339,12 @@ class ConcurrentPrefetchStream:
 
         completed_workers = 0
         while completed_workers < active_workers:
-            item, item_bytes = doc_queue.get(block=True)
+            try:
+                item, item_bytes = doc_queue.get(block=True, timeout=1.0)
+            except queue.Empty:
+                if worker_error is not None:
+                    break
+                continue
             if item is sentinel:
                 completed_workers += 1
             else:
