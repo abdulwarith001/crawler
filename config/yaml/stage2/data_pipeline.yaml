@@ -162,3 +162,20 @@ sources:
         dataset: "HuggingFaceFW/fineweb-edu"
         weight: 1.0000                # ~0.40B tokens (Anti-forgetting anchor)
         filters: { min_edu_score: 4.5 }
+
+  # ----------------------------------------------------------------------------
+  # POOL 5: Advanced Agentic Reasoning & CoT (2.94B tokens / Top-up to 10B)
+  # ----------------------------------------------------------------------------
+  reasoning_pool:
+    domain: "text"
+    mixture_weight: 0.2939            # ~2.94B tokens top-up
+    sub_sources:
+      - name: "open-hermes-cot"
+        dataset: "teknium/OpenHermes-2.5"
+        weight: 0.5000                # ~1.47B tokens (GPT-4 multi-turn reasoning, code & constraints)
+      - name: "magpie-reasoning"
+        dataset: "Magpie-Align/Magpie-Reasoning-150K"
+        weight: 0.3000                # ~0.88B tokens (Deep step-by-step reasoning trajectories)
+      - name: "math-instruct-cot"
+        dataset: "TIGER-Lab/MathInstruct"
+        weight: 0.2000                # ~0.59B tokens (Chain-of-thought mathematical solutions)

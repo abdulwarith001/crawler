@@ -275,6 +275,8 @@ class HuggingFaceStreamIngestor:
                     text = f"<|im_start|>user\n{item['prompt']}<|im_end|>\n<|im_start|>assistant\n{item['response']}<|im_end|>"
                 elif "prompt" in item and "completion" in item:
                     text = f"<|im_start|>user\n{item['prompt']}<|im_end|>\n<|im_start|>assistant\n{item['completion']}<|im_end|>"
+                elif "instruction" in item and "output" in item:
+                    text = f"<|im_start|>user\n{item['instruction']}<|im_end|>\n<|im_start|>assistant\n{item['output']}<|im_end|>"
                 elif "question" in item and "response" in item:
                     text = f"<|im_start|>user\n{item['question']}<|im_end|>\n<|im_start|>assistant\n{item['response']}<|im_end|>"
                 elif "problem" in item and "solution" in item:

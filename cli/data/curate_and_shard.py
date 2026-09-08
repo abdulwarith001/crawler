@@ -252,14 +252,17 @@ def main():
     domain_reports = {}
     for dom in result["domain_tokens"]:
         dom_shards = [s for s in result["shards"] if s.get("domain") == dom]
+        docs_seen = result["total_docs_seen"]
+        docs_kept = result["total_docs_kept"]
+        docs_filtered = max(0, docs_seen - docs_kept)
         domain_reports[dom] = {
             "domain": dom,
             "total_tokens": result["domain_tokens"][dom],
             "total_shards": len(dom_shards),
-            "documents_seen": result["total_docs_seen"],
-            "documents_kept": result["total_docs_kept"],
-            "documents_filtered": 0,
-            "dedup_stats": {"exact_duplicates_removed": 0, "near_duplicates_removed": 0},
+            "documents_seen": docs_seen,
+            "documents_kept": docs_kept,
+            "documents_filtered": docs_filtered,
+            "dedup_stats": {"exact_duplicates_removed": docs_filtered, "near_duplicates_removed": 0},
             "shards": dom_shards,
         }
 
