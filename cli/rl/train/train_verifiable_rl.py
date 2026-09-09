@@ -3,8 +3,8 @@
 CLI Tool: Stage 4 Verifiable Reasoning Reinforcement Learning (VRRL) Trainer.
 
 Usage:
-    PYTHONPATH=. python3 cli/rl/train/train_verifiable_rl.py --config config/yaml/verifiable_rl.yaml
-    PYTHONPATH=. python3 -m cli.rl.train.train_verifiable_rl --config config/yaml/verifiable_rl.yaml --dry_run
+    PYTHONPATH=. python3 cli/rl/train/train_verifiable_rl.py --config config/yaml/rl/rl.yaml
+    PYTHONPATH=. python3 -m cli.rl.train.train_verifiable_rl --config config/yaml/rl/rl.yaml --dry_run
 """
 
 import argparse
@@ -43,7 +43,7 @@ from llm.rl.trainer.trainer import VerifiableRLTrainer
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Stage 4: Verifiable Reasoning Reinforcement Learning (VRRL)")
-    parser.add_argument("--config", type=str, default="config/yaml/verifiable_rl.yaml", help="Path to VRRL YAML config")
+    parser.add_argument("--config", type=str, default="config/yaml/rl/rl.yaml", help="Path to RL YAML config")
     parser.add_argument("--checkpoint", type=str, default=None, help="Override starting policy model checkpoint")
     parser.add_argument("--reference_checkpoint", type=str, default=None, help="Override reference model checkpoint")
     parser.add_argument("--dataset_path", type=str, default=None, help="Override path to train_problems.jsonl")
@@ -51,7 +51,7 @@ def parse_args():
     parser.add_argument("--max_steps", type=int, default=None, help="Override maximum steps safety cap")
     parser.add_argument("--lr", "--learning_rate", type=float, dest="learning_rate", default=None, help="Override learning rate")
     parser.add_argument("--batch_size", type=int, default=None, help="Batch size for updates")
-    parser.add_argument("--algorithm", type=str, default=None, choices=["reinforce", "ppo"], help="RL algorithm")
+    parser.add_argument("--algorithm", type=str, default=None, choices=["reinforce", "ppo", "grpo"], help="RL algorithm")
     parser.add_argument("--dry_run", action="store_true", help="Run 3 steps of synthetic training for verification")
     return parser.parse_args()
 
@@ -113,11 +113,14 @@ def main():
                 cfg[k] = v
 
     model_cfg = cfg.get("model", {})
-    tokenizer_dir = model_cfg.get("tokenizer_dir", "models/tokenizer")
-    if os.path.exists(tokenizer_dir):
-        tokenizer = Tokenizer.load(tokenizer_dir)
-    else:
-        tokenizer = Tokenizer()
+    tokenizer_dir = model_cfg.get("tokenizer_dir", "models/v3/tokenizer")
+    if not os.path.exists(tokenizer_dir):
+        for fallback in ["models/v3/tokenizer", "models/tokenizer"]:
+            if os.path.exists(fallback):
+                tokenizer_dir = fallback
+                break
+    tokenizer = Tokenizer.load(tokenizer_dir) if os.path.exists(tokenizer_dir) else Tokenizer()
+
 
     starting_ckpt = args.checkpoint or model_cfg.get("checkpoint", "checkpoints/dpo/final.pt")
     ref_ckpt = args.reference_checkpoint or model_cfg.get("reference_checkpoint", starting_ckpt)

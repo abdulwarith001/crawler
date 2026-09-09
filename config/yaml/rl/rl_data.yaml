@@ -1,0 +1,59 @@
+# ==============================================================================
+# ✨ Production Verifiable RL Multi-Pillar Problem Dataset Configuration (Nylon)
+# ==============================================================================
+#
+# Usage:
+#   PYTHONPATH=. python3 cli/rl/data/build_rl_dataset.py --config config/yaml/rl/rl_data.yaml
+#   PYTHONPATH=. python3 cli/rl/data/build_rl_dataset.py --config config/yaml/rl/rl_data.yaml --target 5000
+# ==============================================================================
+
+# ─── 1. General Dataset Targets & Output Directories ─────────────────────────
+version: "1.1.0"
+target_examples: 1000        # Target total compiled verifiable problems
+val_ratio: 0.10              # 10% for validation tracking
+test_ratio: 0.05             # 5% for held-out evaluation
+seed: 42                     # Deterministic PRNG seed for shuffling & sampling
+output_dir: "output/rl"      # Output directory for train_problems.jsonl, val_problems.jsonl, test_problems.jsonl
+cache_dir: "output/rl/cache" # Cache directory for downloaded open-source datasets
+
+# ─── 2. The 4 Verifiable RL Mixture Pillars ──────────────────────────────────
+# Target Distribution: 35% Tools, 25% Constraints, 20% Coding, 20% Mathematics
+pillars:
+  tools:
+    weight: 0.35             # 35% Tool & Function Calling Trajectories
+    source_path: "output/custom_tools/anneal.jsonl"
+    capabilities:
+      - "single_call"
+      - "parallel_calls"
+      - "hard_negatives_prohibited"
+      - "failure_recovery"
+      - "sequential_chain"
+
+  constraints:
+    weight: 0.25             # 25% Instruction Following & Structural Constraints
+    source_path: "output/sft/raw_cache/synthetic_constraints.jsonl"
+    capabilities:
+      - "negative_constraints"
+      - "exact_bullet_points"
+      - "word_limits"
+      - "strict_json_formatting"
+      - "required_terms"
+
+  coding:
+    weight: 0.20             # 20% MBPP Python Code Generation with Unit Tests
+    source_url: "https://raw.githubusercontent.com/google-research/google-research/master/mbpp/mbpp.jsonl"
+    cache_path: "output/rl/cache/mbpp.jsonl"
+    capabilities:
+      - "python_functions"
+      - "data_structures"
+      - "unit_test_assertions"
+      - "edge_cases"
+
+  mathematics:
+    weight: 0.20             # 20% GSM8K Multi-Step Mathematical Word Problems
+    source_url: "https://raw.githubusercontent.com/openai/grade-school-math/master/grade_school_math/data/train.jsonl"
+    cache_path: "output/rl/cache/gsm8k.jsonl"
+    capabilities:
+      - "multi_step_word_problems"
+      - "arithmetic_reasoning"
+      - "exact_numeric_ground_truth"

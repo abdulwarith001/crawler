@@ -537,23 +537,26 @@ NODE_OPTIONS="--max-old-space-size=40960" npm run transform:github
 Post-training stage that trains the DPO/SFT model checkpoint via verifiable problem-solving experience (Math, Coding, Algorithms).
 
 ```bash
-# 1. Interactive probe of a single problem
-python3 -m cli.rl.tools.run_problem --problem data/rl/test_problems.jsonl --max_attempts 3
+# 1. Compile 4-pillar verifiable dataset (Tools, Constraints, Coding, Math)
+PYTHONPATH=. python3 cli/rl/data/build_rl_dataset.py --config config/yaml/rl/rl_data.yaml
 
-# 2. Run Stage 4 training
-python3 -m cli.rl.train.train_verifiable_rl --config config/yaml/verifiable_rl.yaml
+# 2. Interactive probe of a single problem
+python3 -m cli.rl.tools.run_problem --problem output/rl/test_problems.jsonl --max_attempts 3
 
-# 3. Quick dry-run (test execution pipeline)
-python3 -m cli.rl.train.train_verifiable_rl --config config/yaml/verifiable_rl.yaml --dry_run
+# 3. Run Stage 4 RL training (GRPO)
+python3 -m cli.rl.train.train_verifiable_rl --config config/yaml/rl/rl.yaml
 
-# 4. Held-out benchmark evaluation
+# 4. Quick dry-run (test execution pipeline)
+python3 -m cli.rl.train.train_verifiable_rl --config config/yaml/rl/rl.yaml --dry_run
+
+# 5. Held-out benchmark evaluation
 python3 -m cli.rl.evaluate.evaluate_verifiable_rl \
     --checkpoint checkpoints/rl/best.pt \
     --baseline_checkpoint checkpoints/dpo/final.pt \
-    --dataset_path data/rl/test_problems.jsonl
+    --dataset_path output/rl/test_problems.jsonl
 
-# 5. Run scientific ablation studies
-python3 -m cli.rl.experiments.run_ablation --config config/yaml/verifiable_rl.yaml
+# 6. Run scientific ablation studies
+python3 -m cli.rl.experiments.run_ablation --config config/yaml/rl/rl.yaml
 ```
 
 ---

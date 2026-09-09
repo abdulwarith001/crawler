@@ -18,6 +18,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy complete project source code, models, and configurations to permanent container path
 COPY . .
 
+# Initialize git repository with origin remote at build time
+RUN git config --global --add safe.directory /workspace/crawler && \
+    git config --global --add safe.directory /opt/crawler && \
+    git init -b main && \
+    git remote add origin https://github.com/abdulwarith001/crawler.git
+
 # Build-time verification
 RUN python3 -c "import torch; import yaml; import tokenizers; import datasets; import llm; print('✅ PyTorch & Project Modules Verified Successfully!')"
 

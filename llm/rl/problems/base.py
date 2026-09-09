@@ -11,6 +11,9 @@ class Domain(str, Enum):
     MATHEMATICS = "mathematics"
     CODING = "coding"
     ALGORITHMS = "algorithms"
+    TOOLS = "tools"
+    CONSTRAINTS = "constraints"
+    CHAT = "chat"
 
 
 @dataclass

@@ -3,7 +3,7 @@
 CLI Tool: Run controlled ablation studies for Stage 4 Verifiable Reasoning RL.
 
 Usage:
-    PYTHONPATH=. python3 -m cli.rl.experiments.run_ablation --config config/yaml/verifiable_rl.yaml --dry_run
+    PYTHONPATH=. python3 -m cli.rl.experiments.run_ablation --config config/yaml/rl/rl.yaml --dry_run
 """
 
 import argparse
@@ -28,7 +28,7 @@ from llm.rl.experiments.ablation import AblationRunner
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Run Stage 4 Ablation Studies")
-    parser.add_argument("--config", type=str, default="config/yaml/verifiable_rl.yaml", help="Base config")
+    parser.add_argument("--config", type=str, default="config/yaml/rl/rl.yaml", help="Base config")
     parser.add_argument("--dataset_path", type=str, default="data/rl/train_problems.jsonl", help="Dataset path")
     parser.add_argument("--eval_dataset_path", type=str, default="data/rl/test_problems.jsonl", help="Eval dataset")
     parser.add_argument("--max_steps_per_ablation", type=int, default=3, help="Steps per ablation run")

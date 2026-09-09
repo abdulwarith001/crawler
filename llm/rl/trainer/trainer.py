@@ -35,12 +35,15 @@ from ..verifiers.base import Verifier
 from ..verifiers.coding import CodingVerifier
 from ..verifiers.math import MathVerifier
 from ..verifiers.algorithms import AlgorithmVerifier
+from ..verifiers.tools import ToolCallingVerifier
+from ..verifiers.constraints import ConstraintVerifier
 from ..verifiers.reward import RewardEngine, RewardConfig
 from ..policy.policy_wrapper import VerifiableRLPolicy
 from ..trajectory.trajectory import Trajectory, StepAttempt, RetryController
 from ..algorithms.base import RLAlgorithm
 from ..algorithms.reinforce import REINFORCEAlgorithm
 from ..algorithms.ppo import PPOAlgorithm
+from ..algorithms.grpo import GRPOAlgorithm
 from ..algorithms.kl import SampledKLEstimator
 from ..algorithms.loss import VRRLLoss
 from ..replay.buffer import ExperienceBuffer
@@ -111,6 +114,9 @@ class VerifiableRLTrainer:
             "mathematics": MathVerifier(),
             "coding": CodingVerifier(timeout_seconds=timeout, memory_limit_mb=mem_mb, network_enabled=net_on),
             "algorithms": AlgorithmVerifier(timeout_seconds=timeout, memory_limit_mb=mem_mb),
+            "tools": ToolCallingVerifier(),
+            "constraints": ConstraintVerifier(thought_stripping=True),
+            "chat": ConstraintVerifier(thought_stripping=True),
         }
 
         # 4. Reward Engine
@@ -169,7 +175,14 @@ class VerifiableRLTrainer:
 
         # 7. RL Algorithm & Loss
         algo_name = getattr(rl_cfg, "algorithm", "reinforce").lower()
-        if algo_name == "ppo":
+        if algo_name == "grpo":
+            self.algorithm: RLAlgorithm = GRPOAlgorithm(
+                group_size=getattr(rl_cfg, "group_size", 4),
+                clip_range=getattr(rl_cfg, "clip_range", 0.2),
+                kl_weight=getattr(rl_cfg, "kl_weight", 0.04),
+                entropy_coef=getattr(rl_cfg, "entropy_coef", 0.001),
+            )
+        elif algo_name == "ppo":
             self.algorithm: RLAlgorithm = PPOAlgorithm(
                 clip_range=getattr(rl_cfg, "clip_range", 0.2),
                 entropy_coef=getattr(rl_cfg, "entropy_coef", 0.01),
@@ -178,6 +191,7 @@ class VerifiableRLTrainer:
             self.algorithm = REINFORCEAlgorithm(
                 entropy_coef=getattr(rl_cfg, "entropy_coef", 0.01),
             )
+
 
         self.kl_estimator = SampledKLEstimator(reference_model=self.reference_model)
 

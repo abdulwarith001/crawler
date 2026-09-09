@@ -18,14 +18,17 @@ if [ -d "/opt/crawler" ] && [ ! -f "/workspace/crawler/README.md" ]; then
 fi
 mkdir -p /workspace/crawler
 
+# Configure Git safe directory unconditionally to prevent dubious ownership errors
+git config --global --add safe.directory /workspace/crawler 2>/dev/null || true
+git config --global --add safe.directory /opt/crawler 2>/dev/null || true
+
 # Auto-initialize Git repository if .git directory is missing
 if [ ! -d "/workspace/crawler/.git" ]; then
   echo "🔧 Initializing git repository at /workspace/crawler..."
   cd /workspace/crawler
-  git init
-  # Mark directory as safe to prevent git 'dubious ownership' warnings in containers
-  git config --global --add safe.directory /workspace/crawler
-  git remote add origin https://github.com/abdulwarith001/crawler.git
+  git init -b main 2>/dev/null || git init
+  git branch -M main 2>/dev/null || true
+  git remote add origin https://github.com/abdulwarith001/crawler.git 2>/dev/null || git remote set-url origin https://github.com/abdulwarith001/crawler.git
 
   # Auto-detect GITHUB_TOKEN from env or .env file if available
   if [ -z "$GITHUB_TOKEN" ] && [ -f "/workspace/.env" ]; then
@@ -40,7 +43,6 @@ if [ ! -d "/workspace/crawler/.git" ]; then
 
   # Attempt fetch and alignment (guarded against exit-on-error)
   if git fetch origin main --depth=50 2>/dev/null || git fetch origin 2>/dev/null; then
-    git branch -M main
     git reset origin/main
     git branch --set-upstream-to=origin/main main 2>/dev/null || true
     echo "✅ Git repository initialized and aligned with origin/main."

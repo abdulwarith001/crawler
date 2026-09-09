@@ -52,18 +52,22 @@ Following the repository's convention:
 ## 3. Quickstart Commands
 
 ```bash
-# 1. Test a single problem interactively
-python3 -m cli.rl.tools.run_problem --problem data/rl/test_problems.jsonl --max_attempts 3
+# 1. Compile 4-pillar verifiable dataset (Tools, Constraints, Coding, Math)
+PYTHONPATH=. python3 cli/rl/data/build_rl_dataset.py --config config/yaml/rl/rl_data.yaml
 
-# 2. Run Stage 4 VRRL training
-python3 -m cli.rl.train.train_verifiable_rl --config config/yaml/verifiable_rl.yaml
+# 2. Test a single problem interactively
+python3 -m cli.rl.tools.run_problem --problem output/rl/test_problems.jsonl --max_attempts 3
 
-# 3. Evaluate checkpoint against baseline on held-out tests
+# 3. Run Stage 4 RL training (GRPO)
+python3 -m cli.rl.train.train_verifiable_rl --config config/yaml/rl/rl.yaml
+
+# 4. Evaluate checkpoint against baseline on held-out tests
 python3 -m cli.rl.evaluate.evaluate_verifiable_rl \
     --checkpoint checkpoints/rl/best.pt \
     --baseline_checkpoint checkpoints/dpo/final.pt \
-    --dataset_path data/rl/test_problems.jsonl
+    --dataset_path output/rl/test_problems.jsonl
 
-# 4. Run automated ablation experiments
-python3 -m cli.rl.experiments.run_ablation --config config/yaml/verifiable_rl.yaml
+# 5. Run automated ablation experiments
+python3 -m cli.rl.experiments.run_ablation --config config/yaml/rl/rl.yaml
 ```
+

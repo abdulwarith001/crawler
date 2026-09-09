@@ -2,15 +2,15 @@ output_dir: runs/rl
 checkpoint_dir: checkpoints/rl
 
 data:
-  train_path: data/rl/train_problems.jsonl
-  val_path: data/rl/val_problems.jsonl
-  test_path: data/rl/test_problems.jsonl
+  train_path: output/rl/train_problems.jsonl
+  val_path: output/rl/val_problems.jsonl
+  test_path: output/rl/test_problems.jsonl
   transfer_path: data/rl/transfer_problems.jsonl
 
 model:
-  checkpoint: checkpoints/dpo/best_checkpoint_medium_dpo.pt
-  reference_checkpoint: checkpoints/dpo/best_checkpoint_medium_dpo.pt
-  tokenizer_dir: models/v2/tokenizer
+  checkpoint: checkpoints/sft/best_checkpoint_medium.pt
+  reference_checkpoint: checkpoints/sft/best_checkpoint_medium.pt
+  tokenizer_dir: models/v3/tokenizer
   context_length: 2048
 
 training:
@@ -27,14 +27,14 @@ training:
   save_best: true
 
 rl:
-  algorithm: reinforce
+  algorithm: grpo
+  group_size: 4
+  clip_range: 0.2
+  kl_weight: 0.04
+  entropy_coef: 0.001
   train_reasoning: true
   train_solution: true
-  clip_range: 0.2
-  gamma: 1.0
-  gae_lambda: 0.95
-  entropy_coef: 0.01
-  value_coef: 0.5
+
 
 attempts:
   enabled: true
@@ -85,6 +85,9 @@ curriculum:
 sampling:
   strategy: domain_balanced
   domain_weights:
-    mathematics: 0.34
-    coding: 0.33
-    algorithms: 0.33
+    tools: 0.30
+    constraints: 0.20
+    coding: 0.20
+    mathematics: 0.15
+    algorithms: 0.15
+
