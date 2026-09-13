@@ -87,6 +87,7 @@ class SubSourceConfig:
     input_path: Optional[str] = None
     split: Optional[str] = None
     weight: float = 1.0
+    filters: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -228,6 +229,7 @@ class DataPipelineConfig:
                         input_path=sub_d.get("input_path"),
                         split=sub_d.get("split"),
                         weight=float(sub_d.get("weight", 1.0)),
+                        filters=sub_d.get("filters", {}),
                     )
                 )
 

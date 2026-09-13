@@ -209,6 +209,8 @@ class GPTTrainer:
                 optimizer=self.optimizer,
                 scheduler=self.scheduler,
                 device=self.device,
+                weights_only=bool(self.config.weights_only),
+                target_model_config=self.model_config,
             )
             self.global_step = meta["step"]
             self.current_epoch = meta["epoch"]

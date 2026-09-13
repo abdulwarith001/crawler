@@ -165,7 +165,8 @@ class TestModernPresetsAndFullModel:
         p500m = get_preset("500m")
         p1b = get_preset("1b")
         assert 3.5e8 <= p500m.estimate_parameters()["total_parameters"] <= 6.0e8
-        assert 9.0e8 <= p1b.estimate_parameters()["total_parameters"] <= 1.3e9
+        assert 9.0e8 <= p1b.estimate_parameters()["total_parameters"] <= 1.4e9
+        assert p1b.estimate_parameters()["all_layers_total"] == 1082228736
 
     def test_5b_preset_parameter_count(self):
         p5b = get_preset("5b")

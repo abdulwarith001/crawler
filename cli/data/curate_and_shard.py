@@ -162,6 +162,7 @@ def main():
                         subset=sub.subset,
                         split=getattr(sub, "split", None) or "train",
                         skip_docs=per_sub_skip,
+                        filters=getattr(sub, "filters", {}),
                     )
                     streams.append(sub_ingestor.stream_documents())
 
@@ -178,6 +179,7 @@ def main():
                 dataset_name=s_cfg.fallback_dataset_name,
                 subset=s_cfg.subset,
                 skip_docs=skip_docs_count,
+                filters=getattr(s_cfg, "filters", {}),
             )
             doc_stream = ingestor.stream_documents()
         elif s_cfg.type in ("hf_stream", "hf_dataset") and s_cfg.dataset_name:
@@ -216,6 +218,7 @@ def main():
                     dataset_name=s_cfg.dataset_name,
                     subset=s_cfg.subset,
                     skip_docs=skip_docs_count,
+                    filters=getattr(s_cfg, "filters", {}),
                 )
                 doc_stream = ingestor.stream_documents()
         else:
@@ -259,6 +262,17 @@ def main():
         docs_seen = result["total_docs_seen"]
         docs_kept = result["total_docs_kept"]
         docs_filtered = max(0, docs_seen - docs_kept)
+        
+        # Collect applied filter provenance for this domain
+        applied_filters = {}
+        for s_k, s_v in config.sources.items():
+            if s_v.domain == dom:
+                if s_v.filters:
+                    applied_filters[s_k] = s_v.filters
+                for sub in s_v.sub_sources:
+                    if getattr(sub, "filters", None):
+                        applied_filters[sub.name] = sub.filters
+
         domain_reports[dom] = {
             "domain": dom,
             "total_tokens": result["domain_tokens"][dom],
@@ -266,6 +280,7 @@ def main():
             "documents_seen": docs_seen,
             "documents_kept": docs_kept,
             "documents_filtered": docs_filtered,
+            "applied_filters": applied_filters,
             "dedup_stats": {"exact_duplicates_removed": docs_filtered, "near_duplicates_removed": 0},
             "shards": dom_shards,
         }

@@ -85,15 +85,16 @@ def get_preset(name: str = "small", vocab_size: int = 32000, context_length: int
         )
     elif name_lower in ["1b", "1b_modern"]:
         ctx = context_length if context_length != 512 else 4096
-        vocab = vocab_size if vocab_size != 32000 else 48000
+        vocab = vocab_size if vocab_size != 32000 else 65536
         return ModelConfig(
             vocab_size=vocab,
             context_length=ctx,
-            embedding_dim=1536,
-            num_layers=28,
+            embedding_dim=2048,
+            num_layers=24,
             num_heads=16,
             num_kv_heads=4,
-            mlp_hidden_dim=5376,
+            mlp_hidden_dim=5632,
+            dropout=0.0,
             activation="swiglu",
             norm_type="rmsnorm",
             rotary_embeddings=True,

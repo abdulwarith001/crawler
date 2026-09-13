@@ -51,6 +51,7 @@ class TrainerConfig:
     seed: int = 42
     compile_model: bool = False
     resume_checkpoint: Optional[str] = None
+    weights_only: bool = False
     checkpoint_prefix: Optional[str] = None
     output_directory: str = "checkpoints"
     version: Optional[str] = None

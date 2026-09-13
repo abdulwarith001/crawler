@@ -101,6 +101,7 @@ def run_training(
     checkpoint_dir: str = "checkpoints",
     version: str = "v2",
     resume_checkpoint: str = None,
+    weights_only: bool = False,
     compile_model: bool = False,
     seed: int = 42,
     max_checkpoints_to_keep: int = 2,
@@ -144,9 +145,8 @@ def run_training(
         device=device,
     )
 
-    # 3. Resolve exact vocab_size and model config
+    # 3. Resolve exact vocab_size and canonical Model Architecture from Preset
     if vocab_size is None and tokenizer_path and os.path.exists(tokenizer_path):
-        import json
         vocab_file = os.path.join(tokenizer_path, "vocab.json")
         meta_file = os.path.join(tokenizer_path, "metadata.json")
         if os.path.exists(vocab_file):
@@ -164,16 +164,8 @@ def run_training(
     if vocab_size is None:
         vocab_size = int(resolved_config.get("vocab_size", 65536)) if resolved_config else 65536
 
+    # Preset is the single source of truth for model architecture
     model_config = get_preset(preset_name, vocab_size=vocab_size, context_length=context_length)
-    if resolved_config:
-        if "norm_type" in resolved_config:
-            model_config.norm_type = resolved_config["norm_type"]
-        if "rotary_embeddings" in resolved_config:
-            model_config.rotary_embeddings = bool(resolved_config["rotary_embeddings"])
-        if "activation" in resolved_config:
-            model_config.activation = resolved_config["activation"]
-        if "num_kv_heads" in resolved_config:
-            model_config.num_kv_heads = int(resolved_config["num_kv_heads"])
     
     cfg_log_interval = int(log_interval if log_interval is not None else (resolved_config.get("log_interval", 10) if resolved_config else 10))
     cfg_eval_interval = int(eval_interval if eval_interval is not None else (resolved_config.get("eval_interval", 500) if resolved_config else 500))
@@ -183,10 +175,14 @@ def run_training(
     act_ckpt = bool(resolved_config.get("activation_checkpointing", False)) if resolved_config else False
     scheduler_type = str(resolved_config.get("scheduler", "wsd")) if resolved_config else "wsd"
 
+    # Step budget calculation with ceiling to ensure token target is fully met
     calculated_max_steps = None
-    if resolved_config and "target_tokens" in resolved_config:
+    if resolved_config and "max_steps" in resolved_config and resolved_config["max_steps"] is not None:
+        calculated_max_steps = int(resolved_config["max_steps"])
+    elif resolved_config and "target_tokens" in resolved_config:
+        import math
         tokens_per_opt_step = batch_size * world_size * gradient_accumulation_steps * context_length
-        calculated_max_steps = int(resolved_config["target_tokens"]) // max(1, tokens_per_opt_step)
+        calculated_max_steps = math.ceil(int(resolved_config["target_tokens"]) / max(1, tokens_per_opt_step))
 
     # Automated Latest Checkpoint Detection & Auto-Resume
     if resume_checkpoint and str(resume_checkpoint).lower() in ("none", "false", "fresh", "scratch", "null"):
@@ -210,7 +206,8 @@ def run_training(
                 print(f"[Auto-Resume] 🚀 Automatically resuming training from Step {detected_step:,}!\n")
     else:
         if is_rank_0():
-            print(f"\n[Resume Notice] Explicit checkpoint specified: '{resume_checkpoint}' (Auto-discovery bypassed).\n")
+            mode_str = " (Weights-Only Transfer)" if weights_only else ""
+            print(f"\n[Resume Notice] Explicit checkpoint specified: '{resume_checkpoint}'{mode_str}.\n")
 
     trainer_config = TrainerConfig(
         batch_size=batch_size,
@@ -218,9 +215,14 @@ def run_training(
         epochs=epochs,
         max_steps=calculated_max_steps,
         learning_rate=learning_rate,
+        min_learning_rate=float(resolved_config.get("min_learning_rate", 3e-5)) if resolved_config else 3e-5,
+        weight_decay=float(resolved_config.get("weight_decay", 0.1)) if resolved_config else 0.1,
+        warmup_steps=int(resolved_config.get("warmup_steps", 1500)) if resolved_config else 1500,
+        mixed_precision=str(resolved_config.get("mixed_precision", "no")).lower() if resolved_config else "no",
         output_directory=checkpoint_dir,
         version=version,
         resume_checkpoint=resume_checkpoint,
+        weights_only=weights_only,
         compile_model=compile_model,
         seed=seed,
         max_checkpoints_to_keep=max_checkpoints_to_keep,
@@ -253,6 +255,19 @@ def run_training(
         if is_rank_0():
             print("[Optimization] Activation Checkpointing enabled for all GPTTransformerBlocks.")
 
+    # Wrap in FSDP if requested and running in distributed CUDA mode
+    if is_dist and use_fsdp and target_device.type == "cuda":
+        from llm.trainer.distributed import wrap_distributed_model
+        model = wrap_distributed_model(
+            model=model,
+            device=target_device,
+            use_fsdp=True,
+            mixed_precision=str(resolved_config.get("mixed_precision", "bf16")),
+            activation_checkpointing=act_ckpt,
+        )
+        if is_rank_0():
+            print("[Distributed] FSDP (Fully Sharded Data Parallel / ZeRO-3) wrapping applied.")
+
     # 4. Resolve Dataset (Sharded Shards or single train.bin)
     train_file = os.path.join(dataset_dir, "train.bin")
     shards = glob.glob(os.path.join(dataset_dir, "**", "*.bin"), recursive=True)
@@ -279,7 +294,7 @@ def run_training(
 
         if is_rank_0():
             print(f"[Dataset] Loading high-throughput zero-copy sharded stream ({shard_dtype.__name__}) from '{dataset_dir}' ({len(shards)} shards)...")
-        manifest_file = os.path.join(dataset_dir, "corpus_manifest.json")
+        manifest_file = resolved_config.get("manifest_path") if (resolved_config and resolved_config.get("manifest_path")) else os.path.join(dataset_dir, "corpus_manifest.json")
         if os.path.exists(manifest_file):
             try:
                 with open(manifest_file, "r", encoding="utf-8") as f:
@@ -453,13 +468,51 @@ def run_training(
             f"or pass '--demo' or '--synthetic' flag explicitly for synthetic smoke testing."
         )
 
-    if version and is_rank_0():
-        run_dir = os.path.join(checkpoint_dir, version)
-        save_resolved_config(resolved_config or {}, os.path.join(run_dir, "resolved_config.yaml"))
+    if is_rank_0():
+        param_est = model_config.estimate_parameters()
+        tokens_per_opt_step = batch_size * world_size * gradient_accumulation_steps * context_length
+        print()
+        print("=" * 80)
+        print("           🚀 NYLON PRE-TRAINING ENGINE (STAGE 1 & 2 RUNTIME)")
+        print("=" * 80)
+        print(f"  Preset Architecture      : {preset_name.upper()} ({model_config.num_layers}L, {model_config.embedding_dim}D, {model_config.num_heads}H, {model_config.num_kv_heads}KV)")
+        print(f"  Canonical Parameters     : {param_est.get('all_layers_total', 0):,} non-embed / {param_est.get('total_parameters', 0):,} total")
+        print(f"  Sequence / Vocab Bounds  : {context_length:,} tokens | {vocab_size:,} vocab")
+        print(f"  Effective Global Batch   : {global_batch_size:,} sequences ({tokens_per_opt_step:,} tokens/step)")
+        print(f"  Training Steps Target    : {calculated_max_steps:,} steps ({resolved_config.get('target_tokens', 0):,} tokens target)")
+        print(f"  Learning Rate & Schedule : {learning_rate} (min: {resolved_config.get('min_learning_rate', 3e-5)}) | {scheduler_type.upper()}")
+        print(f"  Precision Mode           : {resolved_config.get('mixed_precision', 'no').upper()}")
+        transfer_desc = "WEIGHTS_ONLY (Specialist Anneal Step 0)" if weights_only else ("FULL_RESUME" if resume_checkpoint else "SCRATCH")
+        print(f"  Transfer / Resume Mode   : {transfer_desc}")
+        print("=" * 80)
+        print()
 
-    # Loss function with Z-Loss regularization
+    if version and is_rank_0():
+        import hashlib
+        run_dir = os.path.join(checkpoint_dir, version)
+        os.makedirs(run_dir, exist_ok=True)
+        save_resolved_config(resolved_config or {}, os.path.join(run_dir, "resolved_config.yaml"))
+        config_str = json.dumps(resolved_config or {}, sort_keys=True)
+        arch_str = json.dumps(model_config.to_dict(), sort_keys=True)
+        fingerprint = {
+            "config_sha256": hashlib.sha256(config_str.encode("utf-8")).hexdigest(),
+            "architecture_sha256": hashlib.sha256(arch_str.encode("utf-8")).hexdigest(),
+            "preset": preset_name,
+            "weights_only": weights_only,
+            "target_tokens": resolved_config.get("target_tokens") if resolved_config else None,
+            "max_steps": calculated_max_steps,
+        }
+        with open(os.path.join(run_dir, "runtime_fingerprint.json"), "w", encoding="utf-8") as fp:
+            json.dump(fingerprint, fp, indent=2)
+
+    # Loss function with Z-Loss and Label Smoothing regularization
     from llm.loss import GPTCrossEntropyLoss
-    loss_fn = GPTCrossEntropyLoss(z_loss_weight=z_loss_weight, shift_labels=True)
+    label_smoothing = float(resolved_config.get("label_smoothing", 0.0)) if resolved_config else 0.0
+    loss_fn = GPTCrossEntropyLoss(
+        z_loss_weight=z_loss_weight,
+        label_smoothing=label_smoothing,
+        shift_labels=True,
+    )
 
     # Optimizer and WSD / Cosine Scheduler
     from llm.optimizer.adamw import GPTAdamW
@@ -553,6 +606,7 @@ def main(args_list=None) -> int:
     parser.add_argument("--checkpoint-dir", type=str, default=None, help="Output base checkpoint directory")
     parser.add_argument("--version", "-v", type=str, default=None, help="Run version directory name")
     parser.add_argument("--resume", "--resume-checkpoint", type=str, dest="resume_checkpoint", default=None, help="Path to checkpoint file to resume training from")
+    parser.add_argument("--weights-only", action="store_true", default=None, help="Load weights only without restoring optimizer/scheduler/step (Specialist Annealing)")
     parser.add_argument("--compile", action="store_true", default=None, help="Enable torch.compile()")
     parser.add_argument("--seed", type=int, default=None, help="Random seed for reproducibility")
     parser.add_argument("--log-interval", type=int, default=None, help="Logging step frequency")
@@ -593,6 +647,7 @@ def main(args_list=None) -> int:
             checkpoint_dir=merged_config.get("checkpoint_dir", "checkpoints"),
             version=merged_config.get("version", "v2"),
             resume_checkpoint=merged_config.get("resume_checkpoint"),
+            weights_only=bool(merged_config.get("weights_only", False)),
             compile_model=bool(merged_config.get("compile", False)),
             seed=int(merged_config.get("seed", 42)),
             max_checkpoints_to_keep=int(merged_config.get("max_checkpoints", 2)),

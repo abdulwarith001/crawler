@@ -69,6 +69,8 @@ class CheckpointManager:
         context_length: Optional[int] = None,
         dataset_sha256: Optional[str] = None,
         tokenizer_sha256: Optional[str] = None,
+        config_sha256: Optional[str] = None,
+        architecture_sha256: Optional[str] = None,
         device: Optional[torch.device] = None,
         dataset_state: Optional[Dict[str, Any]] = None,
         dataset_states: Optional[Dict[str, Any]] = None,
@@ -114,6 +116,8 @@ class CheckpointManager:
             "context_length": context_length,
             "dataset_sha256": dataset_sha256,
             "tokenizer_sha256": tokenizer_sha256,
+            "config_sha256": config_sha256,
+            "architecture_sha256": architecture_sha256,
             "dataset_state": dataset_state,
             "dataset_states": dataset_states or ({"rank_0": dataset_state} if dataset_state else None),
             "cumulative_training_seconds": float(cumulative_training_seconds),
@@ -129,7 +133,7 @@ class CheckpointManager:
                     os.remove(tmp_path)
                 except Exception:
                     pass
-            raise CheckpointError(f"Failed to save checkpoint atomically to '{checkpoint_path}': {e}") from e
+            raise CheckpointError(f"Failed to write atomic checkpoint '{checkpoint_path}': {e}")
         finally:
             if os.path.exists(tmp_path):
                 try:
@@ -137,8 +141,17 @@ class CheckpointManager:
                 except Exception:
                     pass
 
-        # 2. Rotate periodic step checkpoints ONLY after successful save
-        if (is_periodic or self.STEP_CHECKPOINT_REGEX.match(file_name)) and self.max_to_keep > 0:
+        # 2. Maintain latest symlink
+        latest_link = os.path.join(self.output_dir, "latest.pt")
+        try:
+            if os.path.islink(latest_link) or os.path.exists(latest_link):
+                os.remove(latest_link)
+            os.symlink(os.path.basename(checkpoint_path), latest_link)
+        except Exception:
+            pass
+
+        # 3. Rotate Old Periodic Checkpoints
+        if is_periodic or self.STEP_CHECKPOINT_REGEX.match(file_name):
             self._rotate_checkpoints()
 
         return checkpoint_path
@@ -171,6 +184,50 @@ class CheckpointManager:
                 except Exception as e:
                     print(f"[CheckpointManager Warning] Failed to delete old checkpoint '{filename}': {e}")
 
+    def _rotate_periodic_checkpoints(self) -> None:
+        self._rotate_checkpoints()
+
+    @staticmethod
+    def validate_architecture_compatibility(
+        checkpoint_cfg: Dict[str, Any],
+        target_cfg: ModelConfig,
+    ) -> None:
+        """
+        Strict field-by-field verification of model architecture compatibility.
+        Fails fast with detailed diff before PyTorch attempts weights loading.
+        """
+        critical_fields = [
+            "num_layers",
+            "embedding_dim",
+            "mlp_hidden_dim",
+            "num_heads",
+            "num_kv_heads",
+            "activation",
+            "norm_type",
+            "rotary_embeddings",
+            "tie_embeddings",
+            "vocab_size",
+        ]
+        mismatches = []
+        for fld in critical_fields:
+            if fld in checkpoint_cfg and hasattr(target_cfg, fld):
+                ckpt_val = checkpoint_cfg[fld]
+                target_val = getattr(target_cfg, fld)
+                # Normalize types for comparison (e.g. str vs lowercase)
+                if isinstance(ckpt_val, str) and isinstance(target_val, str):
+                    if ckpt_val.lower() != target_val.lower():
+                        mismatches.append(f"  • {fld}: Checkpoint='{ckpt_val}' vs Target='{target_val}'")
+                elif ckpt_val != target_val:
+                    mismatches.append(f"  • {fld}: Checkpoint={ckpt_val} vs Target={target_val}")
+
+        if mismatches:
+            err_msg = (
+                "\n❌ [Architecture Incompatibility Error] Checkpoint architecture does not match target model preset:\n"
+                + "\n".join(mismatches)
+                + "\n👉 Ensure the target preset architecture matches the checkpoint before resuming or annealing."
+            )
+            raise CheckpointError(err_msg)
+
     def load_checkpoint(
         self,
         checkpoint_path: str,
@@ -179,14 +236,24 @@ class CheckpointManager:
         scheduler: Optional[BaseScheduler] = None,
         device: Optional[torch.device] = None,
         force_resume: bool = False,
+        weights_only: bool = False,
+        target_model_config: Optional[ModelConfig] = None,
     ) -> Dict[str, Any]:
         """
         Load training checkpoint state into model, optimizer, and scheduler.
+        Supports weights_only transfer for specialist annealing stages.
         """
         if not os.path.exists(checkpoint_path):
             raise CheckpointError(f"Checkpoint file not found: '{checkpoint_path}'")
 
         checkpoint = torch.load(checkpoint_path, weights_only=False, map_location="cpu")
+
+        # 0. Architecture Compatibility Verification
+        ckpt_model_cfg = checkpoint.get("model_config")
+        if ckpt_model_cfg and isinstance(ckpt_model_cfg, dict):
+            resolved_target_cfg = target_model_config or getattr(model, "model_config", None)
+            if resolved_target_cfg:
+                self.validate_architecture_compatibility(ckpt_model_cfg, resolved_target_cfg)
 
         # 1. Restore Model Weights onto unwrapped model
         raw_model = unwrap_model(model)
@@ -194,15 +261,31 @@ class CheckpointManager:
         clean_state_dict = {k.replace("_orig_mod.", "").replace("module.", ""): v for k, v in state_dict.items()}
         raw_model.load_state_dict(clean_state_dict)
 
-        # 2. Restore Optimizer State if provided
+        # 2. Weights-Only Transfer (Specialist Annealing): Bypass optimizer/scheduler/step restore
+        if weights_only:
+            if is_rank_0():
+                print(f"[CheckpointManager] 🎯 Weights-only transfer initialized from '{checkpoint_path}'.")
+                print("                     Optimizer, scheduler, and step count reset for fresh annealing schedule (step = 0).")
+            return {
+                "step": 0,
+                "epoch": 0,
+                "sampler_epoch": 0,
+                "samples_consumed": 0,
+                "microsteps_consumed": 0,
+                "optimizer_steps": 0,
+                "best_loss": float("inf"),
+                "weights_only": True,
+            }
+
+        # 3. Restore Optimizer State if provided
         if optimizer is not None and "optimizer_state_dict" in checkpoint and checkpoint["optimizer_state_dict"] is not None:
             optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
 
-        # 3. Restore Scheduler State if provided
+        # 4. Restore Scheduler State if provided
         if scheduler is not None and "scheduler_state_dict" in checkpoint and checkpoint["scheduler_state_dict"] is not None:
             scheduler.load_state_dict(checkpoint["scheduler_state_dict"])
 
-        # 4. Restore Multi-Rank RNG States
+        # 5. Restore Multi-Rank RNG States
         target_device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
         if "rng_states" in checkpoint and checkpoint["rng_states"]:
             restore_rng_states(checkpoint["rng_states"], rank=get_rank(), device=target_device)
@@ -292,9 +375,11 @@ class CheckpointManager:
                 for fname in filenames:
                     if fname.endswith(".pt") and not fname.endswith(".tmp"):
                         full_p = os.path.abspath(os.path.join(root, fname))
-                        if full_p not in seen_paths:
-                            seen_paths.add(full_p)
-                            all_pt_files.append(full_p)
+                        real_p = os.path.realpath(full_p)
+                        target_p = real_p if os.path.exists(real_p) else full_p
+                        if target_p not in seen_paths:
+                            seen_paths.add(target_p)
+                            all_pt_files.append(target_p)
 
         if not all_pt_files:
             return None, 0
@@ -347,9 +432,10 @@ class CheckpointManager:
                 else:
                     step_num = 0
 
-            # 6. Tie-breaker preference: prefer standard training checkpoint over best_checkpoint
+            # 6. Tie-breaker preference: prefer standard training checkpoint over best_checkpoint or alias
             is_best = fname.startswith("best_")
-            preference = 0 if is_best else 1
+            is_alias = fname == "latest.pt" or os.path.islink(p)
+            preference = -1 if is_alias else (0 if is_best else 1)
 
             try:
                 mtime = os.path.getmtime(p)

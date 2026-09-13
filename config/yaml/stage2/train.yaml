@@ -10,27 +10,16 @@
 preset: 1b
 checkpoint_dir: checkpoints/v3_specialist
 resume_checkpoint: checkpoints/v3_base/latest.pt
+weights_only: true                    # Specialist Annealing: Initialize weights only, fresh optimizer & schedule
 tokenizer_path: models/v3/tokenizer
 
 # Target Corpus Accounting
 target_tokens: 7430000000            # 7.43 Billion Tokens Specialist Annealing Target
 min_tokens_required: 6500000000      # 6.5B Minimum Tokens Floor
 
-# Sequence & Model Hyperparameters (100% Invariant with Stage 1)
+# Sequence & Model Hyperparameters (Architecture defined by preset: 1b)
 context_length: 4096
 vocab_size: 65536                    # Exact 16-bit unsigned integer boundary (0..65535)
-
-# Architecture Definition (Nylon 1.06B: L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
-num_layers: 24
-embedding_dim: 2048
-mlp_hidden_dim: 5632
-num_heads: 16
-num_kv_heads: 4                      # 4x GQA for lightning-fast inference KV cache
-norm_type: rmsnorm
-rotary_embeddings: true
-rope_theta: 1000000.0
-activation: swiglu
-dropout: 0.0                         # Zero dropout for optimal pre-training efficiency
 
 # Dataset & Sharding Engine
 dataset_dir: data/shards/stage2
@@ -44,7 +33,7 @@ global_batch_size: 512
 
 # Optimization & Annealing Schedule
 learning_rate: 1.5e-4
-min_learning_rate: 1e-5
+min_learning_rate: 1.0e-5
 weight_decay: 0.1
 scheduler: cosine                    # Smooth continuous 1-cosine cooldown
 warmup_steps: 100                    # Gentle warmup for momentum buffer alignment
@@ -53,7 +42,7 @@ epochs: 1
 seed: 42
 
 # Regularization & Stability
-z_loss_weight: 1e-4                  # Auxiliary logit penalty preventing drift in BF16
+z_loss_weight: 1.0e-4                  # Auxiliary logit penalty preventing drift in BF16
 label_smoothing: 0.0
 
 # Hardware & Distributed Acceleration

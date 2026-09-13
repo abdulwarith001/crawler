@@ -34,6 +34,11 @@ def main():
 
     # Load from YAML if provided
     preset = args.preset or "500m"
+    context_len = args.context_length
+    micro_batch = args.batch_size
+    z_loss = args.z_loss
+    act_ckpt = not args.no_checkpointing
+
     if args.config and os.path.exists(args.config):
         try:
             import yaml
@@ -43,6 +48,14 @@ def main():
                 preset = ycfg["preset"]
             if "learning_rate" in ycfg and args.lr == 3e-4:
                 args.lr = float(ycfg["learning_rate"])
+            if "context_length" in ycfg and args.context_length == 64:
+                context_len = int(ycfg["context_length"])
+            if "batch_size" in ycfg and args.batch_size == 2:
+                micro_batch = int(ycfg["batch_size"])
+            if "z_loss_weight" in ycfg and args.z_loss == 1e-4:
+                z_loss = float(ycfg["z_loss_weight"])
+            if "activation_checkpointing" in ycfg and not args.no_checkpointing:
+                act_ckpt = bool(ycfg["activation_checkpointing"])
         except Exception:
             pass
 
@@ -51,22 +64,22 @@ def main():
     print("=" * 70)
     print(f"  Preset                  : {preset.upper()}")
     print(f"  Pilot Steps             : {args.steps}")
-    print(f"  Micro-Batch Size        : {args.batch_size}")
-    print(f"  Context Length          : {args.context_length}")
-    print(f"  Z-Loss Weight           : {args.z_loss}")
-    print(f"  Activation Checkpointing: {not args.no_checkpointing}")
+    print(f"  Micro-Batch Size        : {micro_batch}")
+    print(f"  Context Length          : {context_len}")
+    print(f"  Z-Loss Weight           : {z_loss}")
+    print(f"  Activation Checkpointing: {act_ckpt}")
     print("=" * 70)
     print()
 
     results = PilotValidator.run_pilot(
         preset_name=preset,
         steps=args.steps,
-        batch_size=args.batch_size,
-        context_length=args.context_length,
+        batch_size=micro_batch,
+        context_length=context_len,
         gradient_accumulation_steps=args.grad_accum,
         learning_rate=args.lr,
-        z_loss_weight=args.z_loss,
-        activation_checkpointing=not args.no_checkpointing,
+        z_loss_weight=z_loss,
+        activation_checkpointing=act_ckpt,
     )
 
     print("📊 PILOT VALIDATION RESULTS:")

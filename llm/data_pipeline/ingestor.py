@@ -116,12 +116,14 @@ class HuggingFaceStreamIngestor:
         split: str = "train",
         text_column: str = "text",
         skip_docs: int = 0,
+        filters: Optional[Dict[str, Any]] = None,
     ) -> None:
         self.dataset_name = dataset_name
         self.subset = subset
         self.split = split
         self.text_column = text_column
         self.skip_docs = skip_docs
+        self.filters = filters or {}
 
     def stream_documents(self) -> Iterator[Dict[str, Any]]:
         """
@@ -216,6 +218,18 @@ class HuggingFaceStreamIngestor:
                     ds = ds_iter
 
             for item in ds:
+                # Enforce quality filters if configured (e.g. min_edu_score in FineWeb-Edu)
+                if self.filters:
+                    min_edu = self.filters.get("min_edu_score")
+                    if min_edu is not None:
+                        score = item.get("score") if item.get("score") is not None else item.get("int_score")
+                        if score is not None:
+                            try:
+                                if float(score) < float(min_edu):
+                                    continue
+                            except (ValueError, TypeError):
+                                pass
+
                 text = ""
                 if self.text_column in item and item[self.text_column]:
                     text = item[self.text_column]
