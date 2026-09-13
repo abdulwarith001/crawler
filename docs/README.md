@@ -13,8 +13,22 @@ Central documentation hub for the AI Multi-Source Data Crawler, Sharding Pipelin
 | **[MULTI_GPU_TRAINING.md](operations/MULTI_GPU_TRAINING.md)** | `docs/operations/MULTI_GPU_TRAINING.md` | Distributed DDP execution guide, batch invariant calculations, and GPU cluster topology. |
 | **[DISPOSABLE_SERVER_GUIDE.md](operations/DISPOSABLE_SERVER_GUIDE.md)** | `docs/operations/DISPOSABLE_SERVER_GUIDE.md` | Complete RunPod / disposable cloud GPU setup and execution guide. |
 | **[DEPLOYMENT_AND_EXPORT.md](operations/DEPLOYMENT_AND_EXPORT.md)** | `docs/operations/DEPLOYMENT_AND_EXPORT.md` | Model artifact export, Hugging Face publishing, and GGUF quantization. |
+| **[Generation & Chat Hub](generate/README.md)** | `docs/generate/README.md` | Single-prompt completions, interactive Chat REPL, and low-level sampling engine. |
 | **[BUDGET_CHUNKED_TRAINING.md](operations/BUDGET_CHUNKED_TRAINING.md)** | `docs/operations/BUDGET_CHUNKED_TRAINING.md` | Hardware memory planning, chunked dataset pretraining, and VRAM management. |
 | **[ARCHITECTURE.md](ARCHITECTURE.md)** | `docs/ARCHITECTURE.md` | High-level system architecture diagrams and stage responsibility matrix. |
+
+---
+
+## ⚡ Text Generation & Interactive Chat (`docs/generate/`)
+
+Comprehensive manuals and technical specifications for model inference, real-time token streaming, and conversational chat:
+
+| Guide | Location | What it covers |
+|:------|:---------|:---------------|
+| **[Generation Hub](generate/README.md)** | `docs/generate/README.md` | Inference overview, architecture map, and quick-start cheat-sheet. |
+| **[Raw Generation CLI](generate/RUN.md)** | `docs/generate/RUN.md` | `cli.generate.run`: Unconditional and prompt completions, logit diagnostics, and `generation.yaml`. |
+| **[Interactive Chat CLI](generate/CHAT.md)** | `docs/generate/CHAT.md` | `cli.generate.chat`: Multi-turn ChatML REPL, dynamic context pruning, `<thought>` CoT streaming, and `chat.yaml`. |
+| **[Sampler Engine](generate/SAMPLER.md)** | `docs/generate/SAMPLER.md` | `llm/generate/sampler.py`: Mathematical formulations for temperature, top-$k$, nucleus top-$p$, repetition penalties, and leakage-safe stop buffering. |
 
 ---
 

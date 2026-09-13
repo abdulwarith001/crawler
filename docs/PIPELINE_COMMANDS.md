@@ -412,7 +412,7 @@ PYTHONPATH=. python3 -m cli.benchmark.run \
 
 ### Step 7: Text Generation & Interactive Chat
 
-Runs interactive terminal REPL, single prompt completion, or SFT multi-turn chat:
+Runs interactive terminal REPL, single prompt completion, or conversational SFT/RL/DPO chat. For complete documentation, see the **[Generation Hub](generate/README.md)**, **[Raw Generation CLI Guide](generate/RUN.md)**, and **[Interactive Chat CLI Guide](generate/CHAT.md)**:
 
 ```bash
 # 1. Base Model Text Generation (loads config/yaml/generate/generation.yaml automatically)
