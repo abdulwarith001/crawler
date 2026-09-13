@@ -28,10 +28,20 @@ if REPO_ROOT not in sys.path:
 
 from llm.config.defaults import get_preset
 from llm.config.yaml_config import load_yaml_config, merge_cli_args
-from llm.generate.sampler import SamplerConfig, generate_stream, resolve_eos_id
+from llm.generate.sampler import (
+    GenerationResult,
+    SamplerConfig,
+    generate_stream,
+    generate_stream_multimodal,
+    resolve_eos_id,
+)
 from llm.gpt.model import GPTModel, ModelConfig
 from llm.sft.formatting import SFTFormatter
 from llm.tokenizer.tokenizer import Tokenizer
+from llm.vision.dataset import ImagePreprocessor
+from llm.vision.encoder import VisionEncoderWrapper
+from llm.vision.projector import VisionProjector
+from llm.vision.splicer import splice_multimodal_embeddings
 
 # ANSI styling codes for terminal aesthetics
 CYAN = "\033[96m"
@@ -161,6 +171,34 @@ def generate_streaming_chat_reply(
     return full_text.strip()
 
 
+def generate_streaming_multimodal_reply(
+    model: GPTModel,
+    tokenizer: Tokenizer,
+    inputs_embeds: torch.Tensor,
+    sampler_cfg: SamplerConfig,
+    show_thoughts: bool = True,
+) -> str:
+    """
+    Streams assistant reply to terminal starting from continuous spliced multimodal embeddings.
+    """
+    filter_handler = ThoughtStreamFilter(show_thoughts=show_thoughts)
+    print(f"{BOLD}{GREEN}Assistant:{RESET} ", end="", flush=True)
+
+    stream = generate_stream_multimodal(model, tokenizer, inputs_embeds, config=sampler_cfg)
+    full_text = ""
+    try:
+        while True:
+            chunk = next(stream)
+            filter_handler.process_chunk(chunk)
+            full_text += chunk
+    except StopIteration as e:
+        res = e.value
+        full_text = res.text
+
+    print(RESET)
+    return full_text.strip()
+
+
 def run_chat_repl(
     checkpoint_path: str,
     tokenizer_path: str,
@@ -173,6 +211,8 @@ def run_chat_repl(
     repetition_penalty: float = 1.1,
     show_thoughts: bool = True,
     device_name: str = "auto",
+    image_path: Optional[str] = None,
+    projector_checkpoint: Optional[str] = None,
 ) -> None:
     device = torch.device("cuda" if torch.cuda.is_available() and device_name in ("auto", "cuda") else (
         "mps" if torch.backends.mps.is_available() and device_name in ("auto", "mps") else "cpu"
@@ -198,9 +238,79 @@ def run_chat_repl(
     model = GPTModel(model_config).to(device)
 
     state_dict = ckpt_data.get("model_state_dict", ckpt_data.get("model", ckpt_data))
-    clean_state = {k.replace("_orig_mod.", "").replace("module.", ""): v for k, v in state_dict.items()}
-    model.load_state_dict(clean_state, strict=True)
+    if state_dict is not None and isinstance(state_dict, dict):
+        clean_state = {k.replace("_orig_mod.", "").replace("module.", ""): v for k, v in state_dict.items()}
+        model.load_state_dict(clean_state, strict=False)
+
+    # Load and fuse LoRA adapters if present (Stage 2 Tier B or Stage 3 DPO)
+    lora_state = ckpt_data.get("lora_state_dict") or ckpt_data.get("policy_lora_state_dict")
+    if lora_state and isinstance(lora_state, dict):
+        from llm.vision.lora import apply_lora_to_model, merge_lora_weights
+        lora_rank = int(ckpt_data.get("lora_rank") or ckpt_data.get("training_config", {}).get("lora_rank", 16))
+        print(f"Applying and fusing LoRA adapters (rank={lora_rank}) into base LLM...")
+        apply_lora_to_model(model, rank=lora_rank)
+        model.to(device)
+        model.load_state_dict(lora_state, strict=False)
+        merge_lora_weights(model)
+        print("LoRA weights successfully merged into base model.")
+
     model.eval()
+
+    # Multimodal Vision Setup
+    vision_encoder: Optional[VisionEncoderWrapper] = None
+    vision_projector: Optional[VisionProjector] = None
+    image_preprocessor: Optional[ImagePreprocessor] = None
+    cached_visual_tokens: Optional[torch.Tensor] = None
+    active_image_path: Optional[str] = None
+
+    def _init_vision_modules() -> Tuple[VisionEncoderWrapper, VisionProjector, ImagePreprocessor]:
+        nonlocal vision_encoder, vision_projector, image_preprocessor
+        if vision_encoder is None:
+            print("Initializing SigLIP Vision Encoder & Multimodal Projector...")
+            vision_encoder = VisionEncoderWrapper(image_size=384, patch_size=16, vision_dim=768).to(device)
+            vision_encoder.freeze()
+            vision_projector = VisionProjector(
+                grid_size=24,
+                vision_dim=768,
+                llm_dim=model_config.embedding_dim,
+                use_spatial_merge=True,
+            ).to(device)
+            proj_state = None
+            if projector_checkpoint and os.path.exists(projector_checkpoint):
+                print(f"Loading trained projector weights from '{projector_checkpoint}'...")
+                p_ckpt = torch.load(projector_checkpoint, map_location="cpu", weights_only=False)
+                proj_state = p_ckpt.get("projector_state_dict") or p_ckpt.get("policy_projector_state_dict") or p_ckpt
+            elif isinstance(ckpt_data, dict) and ("projector_state_dict" in ckpt_data or "policy_projector_state_dict" in ckpt_data):
+                print("Extracting embedded projector weights from unified checkpoint...")
+                proj_state = ckpt_data.get("projector_state_dict") or ckpt_data.get("policy_projector_state_dict")
+            elif projector_checkpoint and not os.path.exists(projector_checkpoint):
+                raise FileNotFoundError(f"Specified projector checkpoint '{projector_checkpoint}' was not found.")
+            else:
+                raise RuntimeError(
+                    "Multimodal vision requires trained projector weights! "
+                    "Provide --projector-checkpoint or use a checkpoint containing 'projector_state_dict'."
+                )
+
+            vision_projector.load_state_dict(proj_state, strict=False)
+            vision_projector.eval()
+            image_preprocessor = ImagePreprocessor(image_size=384)
+        return vision_encoder, vision_projector, image_preprocessor
+
+    def _encode_image(img_p: str) -> Optional[torch.Tensor]:
+        if not os.path.exists(img_p):
+            print(f"{YELLOW}[Warning: Image not found at '{img_p}']{RESET}")
+            return None
+        enc, proj, prep = _init_vision_modules()
+        img_tensor = prep(img_p).unsqueeze(0).to(device)
+        with torch.no_grad():
+            patches = enc(img_tensor)
+            vis_tokens = proj(patches)  # (1, 144, D)
+        return vis_tokens
+
+    if image_path:
+        cached_visual_tokens = _encode_image(image_path)
+        if cached_visual_tokens is not None:
+            active_image_path = image_path
 
     default_sys = system_prompt or (
         "You are Nylon (Nylon V1), an AI assistant created by Abdulwarith to empower engineers, "
@@ -221,19 +331,22 @@ def run_chat_repl(
     )
 
     print("\n" + "=" * 70)
-    print("         🧶 Nylon V1 Interactive Chat REPL (Type 'exit' to quit)     ")
+    print("         🧶 Nylon V1 Interactive Chat REPL (Multimodal Enabled)     ")
     print("=" * 70)
     print(f"Checkpoint    : {checkpoint_path}")
     print(f"Context Limit : {ctx_len} tokens")
+    print(f"Active Image  : {active_image_path if active_image_path else 'None (Pure Text Mode)'}")
     print(f"Thoughts View : {'Visible (🧠)' if show_thoughts else 'Hidden'}")
     print(f"System Persona: {default_sys}")
-    print("Commands      : 'clear' to reset dialogue, 'exit' or 'quit' to exit\n")
+    print("Commands      : '/image <path>' to load image, '/clear' to reset dialogue,")
+    print("                '/text' to unload image, '/info' for status, 'exit' to quit\n")
 
     history: List[Dict[str, str]] = [{"role": "system", "content": default_sys}]
 
     while True:
         try:
-            user_input = input(f"{BOLD}User>{RESET} ").strip()
+            mode_tag = f"{CYAN}[img]{RESET} " if cached_visual_tokens is not None else ""
+            user_input = input(f"{mode_tag}{BOLD}User>{RESET} ").strip()
         except (KeyboardInterrupt, EOFError):
             print("\nExiting chat. Goodbye!")
             break
@@ -243,9 +356,44 @@ def run_chat_repl(
         if user_input.lower() in ("exit", "quit"):
             print("Goodbye!")
             break
-        if user_input.lower() == "clear":
+
+        # Interactive command handling
+        if user_input.startswith("/image "):
+            new_img_path = user_input[7:].strip().strip('"').strip("'")
+            new_tokens = _encode_image(new_img_path)
+            if new_tokens is not None:
+                cached_visual_tokens = new_tokens
+                active_image_path = new_img_path
+                history = [{"role": "system", "content": default_sys}]
+                print(f"{GREEN}[Loaded Image: {new_img_path} (144 visual tokens cached)]{RESET}\n")
+            continue
+
+        if user_input.lower() == "/clear" or user_input.lower() == "clear":
             history = [{"role": "system", "content": default_sys}]
             print(f"{YELLOW}[History Cleared]{RESET}\n")
+            continue
+
+        if user_input.lower() == "/text":
+            cached_visual_tokens = None
+            active_image_path = None
+            print(f"{YELLOW}[Switched to Pure Text Mode]{RESET}\n")
+            continue
+
+        if user_input.lower() == "/info":
+            img_status = f"{active_image_path} (144 visual tokens)" if cached_visual_tokens is not None else "None"
+            print(f"{CYAN}--- Session Info ---{RESET}")
+            print(f"Active Image  : {img_status}")
+            print(f"Dialogue Turns: {len(history)}")
+            print(f"Context Limit : {ctx_len} tokens\n")
+            continue
+
+        if user_input.lower() == "/help":
+            print(f"{CYAN}--- Commands ---{RESET}")
+            print("  /image <path> : Load an image and cache 144 visual tokens")
+            print("  /text         : Unload image and switch to text-only mode")
+            print("  /clear        : Clear dialogue history")
+            print("  /info         : Display active image and context telemetry")
+            print("  exit / quit   : Exit the REPL\n")
             continue
 
         history.append({"role": "user", "content": user_input})
@@ -254,20 +402,43 @@ def run_chat_repl(
         history = prune_history_to_context(history, tokenizer, max_allowed_tokens=safe_prompt_budget)
         prompt_text = SFTFormatter.format_inference_prompt(history)
 
-        reply = generate_streaming_chat_reply(
-            model=model,
-            tokenizer=tokenizer,
-            prompt_text=prompt_text,
-            sampler_cfg=sampler_cfg,
-            show_thoughts=show_thoughts,
-        )
+        if cached_visual_tokens is not None:
+            # Spliced Multimodal Execution
+            prompt_ids = tokenizer.encode(prompt_text, allowed_special=True)
+            prompt_tensor = torch.tensor([prompt_ids], dtype=torch.long, device=device)
+            text_embeds = model.embedding_stack.tok_emb(prompt_tensor)
+
+            # Insert visual tokens at index 5 (after system header)
+            insert_idx = min(5, text_embeds.shape[1])
+            spliced_embeds, _ = splice_multimodal_embeddings(
+                text_embeddings=text_embeds,
+                visual_tokens=cached_visual_tokens,
+                image_insert_indices=[insert_idx],
+            )
+
+            reply = generate_streaming_multimodal_reply(
+                model=model,
+                tokenizer=tokenizer,
+                inputs_embeds=spliced_embeds,
+                sampler_cfg=sampler_cfg,
+                show_thoughts=show_thoughts,
+            )
+        else:
+            # Pure Text Execution
+            reply = generate_streaming_chat_reply(
+                model=model,
+                tokenizer=tokenizer,
+                prompt_text=prompt_text,
+                sampler_cfg=sampler_cfg,
+                show_thoughts=show_thoughts,
+            )
 
         history.append({"role": "assistant", "content": reply})
         print()
 
 
 def main(args_list: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="CLI Nylon Interactive Chat REPL")
+    parser = argparse.ArgumentParser(description="CLI Nylon Interactive Chat REPL (Multimodal Enabled)")
     parser.add_argument(
         "--config",
         "-cfg",
@@ -297,6 +468,23 @@ def main(args_list: Optional[List[str]] = None) -> int:
         help="Hide internal reasoning traces and only output final answers",
     )
     parser.add_argument("--device", type=str, default=None, help="Target device ('auto', 'cuda', 'mps', 'cpu')")
+    parser.add_argument(
+        "--image",
+        "--image-path",
+        "-i",
+        type=str,
+        default=None,
+        dest="image",
+        help="Optional initial image path for multimodal visual reasoning",
+    )
+    parser.add_argument(
+        "--projector-checkpoint",
+        "--projector_checkpoint",
+        type=str,
+        default="checkpoints/vision/instruct/instruct_tier_b.pt",
+        dest="projector_checkpoint",
+        help="Path to trained projector checkpoint (.pt)",
+    )
 
     args = parser.parse_args(args_list)
 
@@ -321,12 +509,14 @@ def main(args_list: Optional[List[str]] = None) -> int:
     repetition_penalty = float(resolved.get("repetition_penalty") if resolved.get("repetition_penalty") is not None else 1.1)
     show_thoughts = resolved.get("show_thoughts") if resolved.get("show_thoughts") is not None else True
     device_name = resolved.get("device") or "auto"
+    image_path = resolved.get("image")
+    projector_checkpoint = resolved.get("projector_checkpoint")
 
     if not os.path.exists(tokenizer_path):
-        for alt_path in ["models/tokenizer", "models/v3/tokenizer", "models/v2/tokenizer"]:
-            if os.path.exists(alt_path):
-                tokenizer_path = alt_path
-                break
+        raise FileNotFoundError(
+            f"Tokenizer directory '{tokenizer_path}' does not exist. "
+            "Please specify a valid tokenizer directory via --tokenizer or config/yaml/generate/chat.yaml."
+        )
 
     try:
         run_chat_repl(
@@ -341,6 +531,8 @@ def main(args_list: Optional[List[str]] = None) -> int:
             repetition_penalty=repetition_penalty,
             show_thoughts=show_thoughts,
             device_name=device_name,
+            image_path=image_path,
+            projector_checkpoint=projector_checkpoint,
         )
     except FileNotFoundError as e:
         print(f"\n{YELLOW}Setup Notice:{RESET} {e}")
@@ -352,3 +544,4 @@ def main(args_list: Optional[List[str]] = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

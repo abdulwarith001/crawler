@@ -1,0 +1,24 @@
+# Nylon Multimodal Vision Evaluation Configuration
+# Post-training benchmark evaluation on held-out test split (test.jsonl)
+
+version: "1.0"
+
+data:
+  test_file: "output/vision/instruct/test.jsonl"
+
+model:
+  checkpoint: "checkpoints/vision/instruct/instruct_tier_b.pt"
+  projector_checkpoint: "checkpoints/vision/instruct/instruct_tier_b.pt"
+  tokenizer_dir: "models/v3/tokenizer"
+
+vision:
+  encoder: "google/siglip-base-patch16-384"
+  image_size: 384
+  patch_size: 16
+  num_visual_tokens: 144
+
+evaluation:
+  max_new_tokens: 64
+  batch_size: 1
+  output_json: "reports/vision_benchmark_results.json"
+  device: "auto"

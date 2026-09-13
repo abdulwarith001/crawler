@@ -32,3 +32,7 @@ show_thoughts: true          # Visually format internal reasoning traces (<thoug
 # ─── 4. Hardware & Seed ───────────────────────────────────────────────────────
 device: auto                 # Execution device: 'auto', 'cuda', 'mps', 'cpu'
 seed: 42                     # Deterministic random seed
+
+# ─── 5. Multimodal Vision (Optional) ──────────────────────────────────────────
+image: null                  # Optional initial image path (null = pure text mode)
+projector_checkpoint: null   # Optional standalone projector checkpoint (or auto-loaded from checkpoint)

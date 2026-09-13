@@ -16,3 +16,4 @@ tqdm>=4.65.0
 
 # Testing & Utilities
 pytest>=7.0.0
+Pillow>=10.0.0

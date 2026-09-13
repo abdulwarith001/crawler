@@ -1,0 +1,110 @@
+# Nylon Multimodal Vision Data Configuration
+# Defines dataset sources, 5-pillar distribution targets, and preprocessing parameters.
+
+# Global Storage Defaults
+storage:
+  output_dir: "output/vision"
+  images_subdir: "images"
+
+stage1_alignment:
+  name: "stage1_visual_representation"
+  output_dir: "output/vision"
+  total_target_samples: 500000
+  image_size: 384
+  max_seq_length: 2048
+  num_visual_tokens: 144
+
+  # 5-Pillar Target Distribution with Explicit Sub-Datasets:
+  pillars:
+    ocr_documents:
+      share: 0.25
+      target_samples: 125000
+      objective: "Ground character sequences and tabular layouts to textual token representations."
+      datasets:
+        - name: "docvqa"
+          hf_dataset: "nielsr/docvqa_1200_examples"
+          split: "train"
+          val_split: "test"
+          weight: 1.00
+
+    natural_scenes:
+      share: 0.25
+      target_samples: 125000
+      objective: "Ground visual entities, colors, spatial arrangements, and everyday scenes to language representations."
+      datasets:
+        - name: "vqav2"
+          hf_dataset: "Multimodal-Fatima/VQAv2_train"
+          split: "train"
+          weight: 1.00
+
+    charts_tables:
+      share: 0.20
+      target_samples: 100000
+      objective: "Ground visual representations to chart structure, labels, axes, values, and spatial relationships."
+      datasets:
+        - name: "chartqa"
+          hf_dataset: "HuggingFaceM4/ChartQA"
+          split: "train"
+          val_split: "val"
+          weight: 1.00
+
+    technical_diagrams:
+      share: 0.20
+      target_samples: 100000
+      objective: "Ground visual representations to diagram components, labels, connections, and spatial structure."
+      datasets:
+        - name: "ai2d"
+          hf_dataset: "lmms-lab/ai2d"
+          split: "test"
+          weight: 1.00
+
+    ui_screenshots:
+      share: 0.10
+      target_samples: 50000
+      objective: "Ground interface elements, buttons, forms, navbars, and code components to textual representations."
+      datasets:
+        - name: "screenqa"
+          hf_dataset: "bevaya/RICO-ScreenQA-Short"
+          split: "train"
+          val_split: "validation"
+          weight: 1.00
+
+stage2_instruct:
+  name: "stage2_visual_instruction_tuning"
+  output_dir: "output/vision/instruct"
+  total_target_samples: 200000
+  image_size: 384
+  max_seq_length: 4096
+  num_visual_tokens: 144
+  sources:
+    - name: "chartqa"
+      type: "chart_reasoning"
+      hf_dataset: "HuggingFaceM4/ChartQA"
+      split: "train"
+      val_split: "val"
+      weight: 0.25
+    - name: "docvqa"
+      type: "document_vqa"
+      hf_dataset: "nielsr/docvqa_1200_examples"
+      split: "train"
+      val_split: "test"
+      weight: 0.25
+    - name: "scienceqa"
+      type: "diagram_reasoning"
+      hf_dataset: "derek-thomas/ScienceQA"
+      split: "train"
+      val_split: "validation"
+      weight: 0.25
+    - name: "llava_instruct"
+      type: "general_conversation"
+      hf_dataset: "HuggingFaceH4/llava-instruct-mix-vsft"
+      split: "train"
+      val_split: "test"
+      weight: 0.25
+
+splits:
+  strategy: "dataset_defined_when_available"
+  seed: 42
+  train_ratio: 0.90
+  val_ratio: 0.05
+  test_ratio: 0.05

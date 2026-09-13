@@ -3,7 +3,7 @@ EmbeddingStack module combining Token Embeddings and Learned Positional Embeddin
 """
 
 import math
-from typing import Union
+from typing import Optional, Union
 import torch
 import torch.nn as nn
 
@@ -93,33 +93,50 @@ class EmbeddingStack(nn.Module):
         """Expose Token Embedding weight matrix for weight tying."""
         return self.tok_emb.weight
 
-    def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        input_ids: Optional[torch.Tensor] = None,
+        inputs_embeds: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
         """
-        Forward pass converting discrete token IDs to continuous embedded activation vectors.
+        Forward pass converting discrete token IDs or continuous embeddings to activation vectors.
         
         Args:
-            input_ids: 2D integer tensor of shape (batch_size, sequence_length).
+            input_ids: Optional 2D integer tensor of shape (batch_size, sequence_length).
+            inputs_embeds: Optional 3D float tensor of shape (batch_size, sequence_length, embedding_dim).
             
         Returns:
             3D dense float tensor of shape (batch_size, sequence_length, embedding_dim).
         """
-        if not isinstance(input_ids, torch.Tensor):
-            raise InvalidGPTConfigError("Input input_ids must be a PyTorch torch.Tensor")
-
-        if input_ids.dim() != 2:
-            raise InvalidGPTConfigError(
-                f"Input input_ids must be a 2D tensor (batch_size, sequence_length), got shape {tuple(input_ids.shape)}"
-            )
-
-        # 1. Lookup semantic token embeddings: (B, L) -> (B, L, d_model)
-        tok_embeddings = self.tok_emb(input_ids)
+        if inputs_embeds is not None:
+            if not isinstance(inputs_embeds, torch.Tensor):
+                raise InvalidGPTConfigError("Input inputs_embeds must be a PyTorch torch.Tensor")
+            if inputs_embeds.dim() != 3:
+                raise InvalidGPTConfigError(
+                    f"Input inputs_embeds must be a 3D tensor (batch_size, sequence_length, embedding_dim), got shape {tuple(inputs_embeds.shape)}"
+                )
+            if inputs_embeds.shape[-1] != self.config.embedding_dim:
+                raise InvalidGPTConfigError(
+                    f"inputs_embeds embedding_dim ({inputs_embeds.shape[-1]}) does not match model embedding_dim ({self.config.embedding_dim})"
+                )
+            tok_embeddings = inputs_embeds
+            batch_size, seq_len, _ = inputs_embeds.shape
+        else:
+            if input_ids is None or not isinstance(input_ids, torch.Tensor):
+                raise InvalidGPTConfigError("Either input_ids or inputs_embeds must be provided as a PyTorch torch.Tensor")
+            if input_ids.dim() != 2:
+                raise InvalidGPTConfigError(
+                    f"Input input_ids must be a 2D tensor (batch_size, sequence_length), got shape {tuple(input_ids.shape)}"
+                )
+            batch_size, seq_len = input_ids.shape
+            # 1. Lookup semantic token embeddings: (B, L) -> (B, L, d_model)
+            tok_embeddings = self.tok_emb(input_ids)
 
         # NEFTune: Noisy Embedding Fine-Tuning (ICLR 2024 Spotlight)
         # Applied exclusively during training to prevent sequence memorization
         neftune_alpha = getattr(self.model_config, "neftune_alpha", 0.0)
         if self.training and neftune_alpha > 0.0:
-            b_sz, s_len, d_dim = tok_embeddings.shape
-            scale = neftune_alpha / math.sqrt(s_len * d_dim)
+            scale = neftune_alpha / math.sqrt(seq_len * self.config.embedding_dim)
             noise = torch.empty_like(tok_embeddings).uniform_(-1.0, 1.0) * scale
             tok_embeddings = tok_embeddings + noise
 
@@ -128,7 +145,7 @@ class EmbeddingStack(nn.Module):
             return self.dropout(tok_embeddings)
 
         # 2. Generate matching 2D position IDs [0, 1, ..., L-1]: (B, L)
-        position_ids = PositionGenerator.from_tensor(input_ids)
+        position_ids = torch.arange(seq_len, dtype=torch.long, device=tok_embeddings.device).unsqueeze(0).expand(batch_size, -1)
 
         # 3. Lookup learned positional embeddings: (B, L) -> (B, L, d_model)
         pos_embeddings = self.pos_emb(position_ids)

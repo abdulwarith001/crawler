@@ -1,0 +1,69 @@
+# Nylon Vision: Stage 2 Instruction Tuning Configuration
+# Multi-turn conversational reasoning, document comprehension, and diagram QA.
+
+version: "1.0"
+
+training:
+  stage: 2
+  epochs: 2
+  batch_size: 4
+  gradient_accumulation_steps: 4
+  max_grad_norm: 1.0
+  warmup_ratio: 0.03
+  weight_decay: 0.01
+
+data:
+  train_file: "output/vision/instruct/train.jsonl"
+  val_file: "output/vision/instruct/val.jsonl"
+  max_seq_len: 4096
+
+model:
+  llm_checkpoint: "checkpoints/rl/best.pt"
+  tokenizer_dir: "models/v3/tokenizer"
+
+vision:
+  encoder: "google/siglip-base-patch16-384"
+  image_size: 384
+  patch_size: 16
+  num_visual_tokens: 144
+
+tiers:
+  # Tier A: Projector Only (Zero-catastrophic-forgetting baseline)
+  tier_a:
+    enabled: false
+    name: "projector_only"
+    vit_frozen: true
+    llm_frozen: true
+    use_lora: false
+    lr_projector: 2.0e-5
+    lr_llm: 0.0
+
+  # Tier B: LoRA Adaptation (Recommended Production Baseline)
+  tier_b:
+    enabled: true
+    name: "lora_attention"
+    vit_frozen: true
+    llm_frozen: true  # Base weights frozen; only LoRA matrices trained
+    use_lora: true
+    lora:
+      rank: 16
+      alpha: 32.0
+      dropout: 0.05
+      target_modules: ["c_attn", "q_proj", "v_proj"]
+    lr_projector: 2.0e-5
+    lr_lora: 2.0e-4
+
+  # Tier C: Full Multimodal SFT (Uncapped reasoning ceiling)
+  tier_c:
+    enabled: false
+    name: "full_sft"
+    vit_frozen: true
+    llm_frozen: false
+    use_lora: false
+    lr_projector: 2.0e-5
+    lr_llm: 1.0e-5
+
+checkpoints:
+  stage1_projector_checkpoint: "checkpoints/vision/projector_stage1.pt"
+  output_dir: "checkpoints/vision/instruct"
+  save_every_steps: 1000

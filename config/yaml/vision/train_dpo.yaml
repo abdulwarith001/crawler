@@ -1,0 +1,42 @@
+# Nylon Vision: Stage 3 Multimodal Direct Preference Optimization (MM-DPO) Configuration
+# Suppresses visual hallucination and enforces numeric precision in charts and diagrams.
+
+version: "1.0"
+
+training:
+  stage: 3
+  epochs: 1
+  batch_size: 2
+  gradient_accumulation_steps: 4
+  max_grad_norm: 1.0
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+
+data:
+  train_file: "output/vision/dpo/train.jsonl"
+  val_file: "output/vision/dpo/val.jsonl"
+  max_seq_len: 4096
+
+model:
+  llm_checkpoint: "checkpoints/rl/best.pt"
+  tokenizer_dir: "models/v3/tokenizer"
+
+vision:
+  encoder: "google/siglip-base-patch16-384"
+  image_size: 384
+  patch_size: 16
+  num_visual_tokens: 144
+
+dpo:
+  beta: 0.1
+  label_smoothing: 0.0
+  length_normalization: true
+
+learning_rates:
+  projector: 1.0e-5
+  lora: 5.0e-5
+
+checkpoints:
+  reference_checkpoint: "checkpoints/vision/instruct/instruct_tier_b.pt"
+  output_dir: "checkpoints/vision/dpo"
+  save_every_steps: 500

@@ -101,15 +101,17 @@ class GPTModel(nn.Module):
 
     def forward(
         self,
-        input_ids: torch.Tensor,
+        input_ids: Optional[torch.Tensor] = None,
+        inputs_embeds: Optional[torch.Tensor] = None,
         mask: Optional[torch.Tensor] = None,
         return_trace: bool = False,
     ) -> Union[torch.Tensor, Tuple[torch.Tensor, dict]]:
         """
-        Forward pass processing input token IDs into vocabulary prediction logits.
+        Forward pass processing input token IDs or continuous embeddings into vocabulary prediction logits.
         
         Args:
-            input_ids: 2D integer tensor of shape (batch_size, sequence_length).
+            input_ids: Optional 2D integer tensor of shape (batch_size, sequence_length).
+            inputs_embeds: Optional 3D float tensor of shape (batch_size, sequence_length, embedding_dim).
             mask: Optional 4D attention mask tensor.
             return_trace: Whether to return a dictionary tracing all intermediate layer tensor shapes.
             
@@ -117,26 +119,43 @@ class GPTModel(nn.Module):
             3D float tensor of vocabulary logits of shape (batch_size, sequence_length, vocab_size)
             (or tuple of (logits, trace_dict) if return_trace=True).
         """
-        if not isinstance(input_ids, torch.Tensor):
-            raise InvalidGPTConfigError("Input input_ids must be a PyTorch torch.Tensor")
-
-        if input_ids.dim() != 2:
-            raise InvalidGPTConfigError(
-                f"Input input_ids must be a 2D tensor (batch_size, sequence_length), got shape {tuple(input_ids.shape)}"
-            )
-
-        batch_size, seq_len = input_ids.shape
-        if seq_len > self.config.context_length:
-            raise InvalidGPTConfigError(
-                f"Sequence length ({seq_len}) exceeds configured maximum context_length ({self.config.context_length})"
-            )
-
         trace = {}
-        if return_trace:
-            trace["input_ids_shape"] = tuple(input_ids.shape)
 
-        # 1. Embeddings: (B, L) -> (B, L, d_model)
-        x = self.embedding_stack(input_ids)
+        if inputs_embeds is not None:
+            if not isinstance(inputs_embeds, torch.Tensor):
+                raise InvalidGPTConfigError("Input inputs_embeds must be a PyTorch torch.Tensor")
+            if inputs_embeds.dim() != 3:
+                raise InvalidGPTConfigError(
+                    f"Input inputs_embeds must be a 3D tensor (batch_size, sequence_length, embedding_dim), got shape {tuple(inputs_embeds.shape)}"
+                )
+            batch_size, seq_len, embed_dim = inputs_embeds.shape
+            if embed_dim != self.config.embedding_dim:
+                raise InvalidGPTConfigError(
+                    f"inputs_embeds embedding_dim ({embed_dim}) does not match configured embedding_dim ({self.config.embedding_dim})"
+                )
+            if seq_len > self.config.context_length:
+                raise InvalidGPTConfigError(
+                    f"Sequence length ({seq_len}) exceeds configured maximum context_length ({self.config.context_length})"
+                )
+            if return_trace:
+                trace["inputs_embeds_shape"] = tuple(inputs_embeds.shape)
+            x = self.embedding_stack(inputs_embeds=inputs_embeds)
+        else:
+            if input_ids is None or not isinstance(input_ids, torch.Tensor):
+                raise InvalidGPTConfigError("Either input_ids or inputs_embeds must be provided as a PyTorch torch.Tensor")
+            if input_ids.dim() != 2:
+                raise InvalidGPTConfigError(
+                    f"Input input_ids must be a 2D tensor (batch_size, sequence_length), got shape {tuple(input_ids.shape)}"
+                )
+            batch_size, seq_len = input_ids.shape
+            if seq_len > self.config.context_length:
+                raise InvalidGPTConfigError(
+                    f"Sequence length ({seq_len}) exceeds configured maximum context_length ({self.config.context_length})"
+                )
+            if return_trace:
+                trace["input_ids_shape"] = tuple(input_ids.shape)
+            x = self.embedding_stack(input_ids=input_ids)
+
         if return_trace:
             trace["embeddings_shape"] = tuple(x.shape)
 

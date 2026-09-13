@@ -220,6 +220,142 @@ def generate_stream(
     )
 
 
+def generate_stream_multimodal(
+    model: torch.nn.Module,
+    tokenizer: Any,
+    inputs_embeds: torch.Tensor,
+    config: Optional[SamplerConfig] = None,
+) -> Iterator[str]:
+    """
+    Autoregressive streaming generation starting from continuous multimodal embeddings.
+
+    Args:
+        model: Nylon GPTModel instance supporting inputs_embeds.
+        tokenizer: Tokenizer instance for decoding generated IDs into text.
+        inputs_embeds: Float tensor of shape (1, L_prompt, D) containing spliced text + visual tokens.
+        config: SamplerConfig instance defining sampling parameters.
+
+    Yields:
+        String chunks as they are generated.
+    """
+    cfg = config or SamplerConfig()
+    device = inputs_embeds.device
+    model.eval()
+
+    canon_eos = resolve_eos_id(tokenizer)
+    stop_token_ids = set(cfg.stop_token_ids or set())
+    stop_token_ids.add(canon_eos)
+
+    stop_strings = list(cfg.stop_strings or [])
+    max_stop_len = max((len(s) for s in stop_strings), default=0)
+
+    model_config = getattr(model, "model_config", getattr(model, "config", None))
+    ctx_len = getattr(model_config, "context_length", 2048)
+
+    cur_embeds = inputs_embeds.clone()
+    generated_ids: List[int] = []
+    new_token_ids: List[int] = []
+
+    pending_text = ""
+    emitted_text = ""
+    finish_reason = "max_tokens"
+    start_time = time.perf_counter()
+
+    with torch.no_grad():
+        for _ in range(cfg.max_new_tokens):
+            cond_embeds = cur_embeds if cur_embeds.size(1) <= ctx_len else cur_embeds[:, -ctx_len:, :]
+            logits = model(inputs_embeds=cond_embeds)[:, -1, :]
+
+            # Repetition penalty
+            if cfg.repetition_penalty != 1.0 and generated_ids:
+                penalty = cfg.repetition_penalty
+                unique_ids = set(generated_ids)
+                for tid in unique_ids:
+                    if tid < logits.size(-1):
+                        if logits[0, tid] < 0:
+                            logits[0, tid] *= penalty
+                        else:
+                            logits[0, tid] /= penalty
+
+            # Sampling or greedy argmax
+            if cfg.temperature <= 0.0:
+                next_id = torch.argmax(logits, dim=-1).item()
+            else:
+                scaled_logits = logits / cfg.temperature
+                if cfg.top_k > 0:
+                    v, _ = torch.topk(scaled_logits, min(cfg.top_k, scaled_logits.size(-1)))
+                    scaled_logits[scaled_logits < v[:, [-1]]] = float("-inf")
+
+                if cfg.top_p < 1.0:
+                    sorted_logits, sorted_indices = torch.sort(scaled_logits, descending=True)
+                    cumulative_probs = torch.cumsum(F.softmax(sorted_logits, dim=-1), dim=-1)
+                    sorted_indices_to_remove = cumulative_probs > cfg.top_p
+                    sorted_indices_to_remove[..., 1:] = sorted_indices_to_remove[..., :-1].clone()
+                    sorted_indices_to_remove[..., 0] = 0
+                    indices_to_remove = sorted_indices_to_remove.scatter(1, sorted_indices, sorted_indices_to_remove)
+                    scaled_logits[indices_to_remove] = float("-inf")
+
+                probs = F.softmax(scaled_logits, dim=-1)
+                next_id = torch.multinomial(probs, num_samples=1).item()
+
+            if next_id in stop_token_ids:
+                finish_reason = "eos"
+                break
+
+            generated_ids.append(next_id)
+            new_token_ids.append(next_id)
+
+            # Append next token embedding to inputs_embeds
+            next_token_tensor = torch.tensor([[next_id]], dtype=torch.long, device=device)
+            next_emb = model.embedding_stack.tok_emb(next_token_tensor)
+            cur_embeds = torch.cat((cur_embeds, next_emb), dim=1)
+
+            piece = tokenizer.decode([next_id], skip_special_tokens=False)
+            pending_text += piece
+
+            matched_stop = None
+            for s in stop_strings:
+                if s in pending_text:
+                    matched_stop = s
+                    break
+
+            if matched_stop is not None:
+                finish_reason = "stop_string"
+                stop_idx = pending_text.find(matched_stop)
+                to_emit = pending_text[:stop_idx]
+                if to_emit:
+                    yield to_emit
+                    emitted_text += to_emit
+                pending_text = ""
+                break
+
+            if max_stop_len > 0:
+                if len(pending_text) > max_stop_len:
+                    safe_chunk = pending_text[:-max_stop_len]
+                    yield safe_chunk
+                    emitted_text += safe_chunk
+                    pending_text = pending_text[-max_stop_len:]
+            else:
+                yield pending_text
+                emitted_text += pending_text
+                pending_text = ""
+
+    if pending_text:
+        yield pending_text
+        emitted_text += pending_text
+
+    elapsed = max(time.perf_counter() - start_time, 1e-6)
+    tokens_per_sec = len(new_token_ids) / elapsed
+
+    return GenerationResult(
+        text=emitted_text,
+        token_ids=new_token_ids,
+        finish_reason=finish_reason,
+        generation_time=elapsed,
+        tokens_per_second=tokens_per_sec,
+    )
+
+
 def generate_completion(
     model: torch.nn.Module,
     tokenizer: Any,
@@ -237,3 +373,4 @@ def generate_completion(
     except StopIteration as e:
         result = e.value
         return result
+
