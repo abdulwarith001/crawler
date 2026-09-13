@@ -17,11 +17,11 @@ import sys
 
 def generate_ollama_modelfile(
     model_source: str,
-    system_prompt: str = "You are Nylon V1, a helpful AI engineering and reasoning assistant created by Abdulwarith to support and carry developers through complex technical challenges.",
-    temperature: float = 0.2,
-    top_p: float = 0.95,
+    system_prompt: str = "You are Nylon (Nylon V1), an AI assistant created by Abdulwarith to empower engineers, researchers, and builders with complex problem solving, software engineering, and mathematical reasoning.",
+    temperature: float = 0.7,
+    top_p: float = 0.9,
 ) -> str:
-    """Generates standard Ollama Modelfile text."""
+    """Generates standard Ollama Modelfile text matching Nylon's SFT/RL/DPO format."""
     return f"""# ==============================================================================
 # 🧶 Nylon V1 Ollama Modelfile
 # Created by: Abdulwarith
@@ -39,17 +39,17 @@ PARAMETER num_ctx 2048
 PARAMETER repeat_penalty 1.1
 
 # ─── Stop Tokens ──────────────────────────────────────────────────────────────
-PARAMETER stop "<|im_end|>"
-PARAMETER stop "<|endofdoc|>"
-PARAMETER stop "<|im_start|>"
+PARAMETER stop "<eos>"
+PARAMETER stop "\\nUser:"
+PARAMETER stop "\\nSystem:"
 
-# ─── Chat Template (Nylon V1 ChatML Standard) ─────────────────────────────────
-TEMPLATE \"\"\"{{{{ if .System }}}}<|im_start|>system
-{{{{ .System }}}}<|im_end|>
-{{{{ end }}}}{{{{ if .Prompt }}}}<|im_start|>user
-{{{{ .Prompt }}}}<|im_end|>
-{{{{ end }}}}<|im_start|>assistant
-{{{{ .Response }}}}<|im_end|>\"\"\"
+# ─── Chat Template (Nylon V1 Canonical Standard) ──────────────────────────────
+TEMPLATE \"\"\"{{{{ if .System }}}}System: {{{{ .System }}}}
+
+{{{{ end }}}}{{{{ if .Prompt }}}}User: {{{{ .Prompt }}}}
+
+{{{{ end }}}}Assistant: {{{{ .Response }}}}<eos>
+\"\"\"
 """
 
 

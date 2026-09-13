@@ -418,21 +418,25 @@ PYTHONPATH=. python3 -m cli.eval.run \
 Runs interactive terminal REPL, single prompt completion, or SFT multi-turn chat:
 
 ```bash
-# 1. Base Model Text Generation (loads config/yaml/generation.yaml automatically)
+# 1. Base Model Text Generation (loads config/yaml/generate/generation.yaml automatically)
 PYTHONPATH=. python3 -m cli.generate.run
 
 # 2. Single Prompt Completion
 PYTHONPATH=. python3 -m cli.generate.run \
-    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
-    --tokenizer models/v2/tokenizer \
+    --checkpoint checkpoints/best_checkpoint.pt \
+    --tokenizer models/tokenizer \
     --prompt "def quick_sort(arr):" \
     --max-new-tokens 150 \
-    --temperature 0.7
+    --temperature 0.2
 
-# 3. SFT Multi-Turn Chat (Post-SFT)
+# 3. Interactive Conversational Chat (loads config/yaml/generate/chat.yaml automatically)
+PYTHONPATH=. python3 -m cli.generate.chat
+
+# 4. Chat with Explicit Checkpoint & Reasoning Options
 PYTHONPATH=. python3 -m cli.generate.chat \
-    --checkpoint checkpoints/v2_sft/best_sft_checkpoint.pt \
-    --tokenizer models/v2/tokenizer
+    --checkpoint checkpoints/dpo/best_checkpoint_medium_dpo.pt \
+    --tokenizer models/tokenizer \
+    --show-thoughts
 ```
 
 ---
@@ -459,7 +463,7 @@ PYTHONPATH=. python3 -m cli.sft.train.train_sft --config config/yaml/sft/sft.yam
 
 ### 3. Interactive SFT Terminal Chat
 ```bash
-PYTHONPATH=. python3 -m cli.generate.chat --checkpoint checkpoints/v2_sft/best_sft_checkpoint.pt
+PYTHONPATH=. python3 -m cli.generate.chat --checkpoint checkpoints/sft/best_checkpoint.pt
 ```
 
 For complete documentation, see [`docs/sft/README.md`](file:///Users/engmare/personal-projects/crawler/docs/sft/README.md).

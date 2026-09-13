@@ -1,0 +1,34 @@
+# ==============================================================================
+# 🧶 Nylon V1 Interactive Conversational Chat REPL Configuration
+# ==============================================================================
+#
+# Supports all post-training checkpoints:
+#   - Stage 3: Supervised Fine-Tuning (SFT)
+#   - Stage 4: Verifiable Reasoning RL (VRRL / GRPO)
+#   - Stage 5: Direct Preference Optimization (DPO)
+#
+# Usage:
+#   python3 -m cli.generate.chat
+#   python3 -m cli.generate.chat --checkpoint checkpoints/dpo/best_checkpoint_medium_dpo.pt
+#   python3 -m cli.generate.chat --hide-thoughts
+# ==============================================================================
+
+# ─── 1. Model & Tokenizer Paths ───────────────────────────────────────────────
+checkpoint: checkpoints/dpo/best_checkpoint_medium_dpo.pt   # Aligned model checkpoint (.pt)
+tokenizer: models/v3/tokenizer                                  # Trained canonical Tokenizer
+
+# ─── 2. Conversational Sampling Hyperparameters ───────────────────────────────
+max_new_tokens: 512          # Maximum generation budget per assistant turn
+temperature: 0.7             # Conversational temperature (0.7 balanced for dialogue)
+top_k: 50                    # Top-K candidate vocabulary filter
+top_p: 0.9                   # Top-P nucleus sampling probability mass
+repetition_penalty: 1.1      # Repetition penalty multiplier
+stream: true                 # Stream tokens live to terminal stdout
+
+# ─── 3. Persona & Reasoning Display ───────────────────────────────────────────
+system_prompt: "You are Nylon (Nylon V1), an AI assistant created by Abdulwarith to empower engineers, researchers, and builders with complex problem solving, software engineering, and mathematical reasoning."
+show_thoughts: true          # Visually format internal reasoning traces (<thought>...</thought>)
+
+# ─── 4. Hardware & Seed ───────────────────────────────────────────────────────
+device: auto                 # Execution device: 'auto', 'cuda', 'mps', 'cpu'
+seed: 42                     # Deterministic random seed

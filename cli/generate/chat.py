@@ -1,5 +1,17 @@
+#!/usr/bin/env python3
 """
-Interactive CLI Chat REPL for SFT Models with Streaming Generation and Automatic YAML Config Loading.
+Interactive CLI Chat REPL for Nylon Post-Trained Models.
+
+Supports all post-training checkpoints:
+- Stage 3: Supervised Fine-Tuning (SFT)
+- Stage 4: Verifiable Reasoning Reinforcement Learning (VRRL / GRPO)
+- Stage 5: Direct Preference Optimization (DPO)
+
+Features:
+- Live token-by-token streaming with multi-string stop guards (\\nUser:, \\nSystem:).
+- Internal reasoning trace visualization (<thought>...</thought> blocks) with toggle.
+- Turn-based history pruning preserving system persona within context limits.
+- Automatic architecture configuration loading directly from checkpoint metadata.
 """
 
 import argparse
@@ -8,7 +20,6 @@ import sys
 from typing import Any, Dict, List, Optional, Tuple
 
 import torch
-import torch.nn.functional as F
 
 # Ensure repository root is on sys.path
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
@@ -17,79 +28,137 @@ if REPO_ROOT not in sys.path:
 
 from llm.config.defaults import get_preset
 from llm.config.yaml_config import load_yaml_config, merge_cli_args
+from llm.generate.sampler import SamplerConfig, generate_stream, resolve_eos_id
 from llm.gpt.model import GPTModel, ModelConfig
 from llm.sft.formatting import SFTFormatter
 from llm.tokenizer.tokenizer import Tokenizer
 
+# ANSI styling codes for terminal aesthetics
+CYAN = "\033[96m"
+DIM = "\033[2m"
+BOLD = "\033[1m"
+GREEN = "\033[92m"
+YELLOW = "\033[93m"
+RESET = "\033[0m"
 
-def generate_streaming_reply(
+
+def prune_history_to_context(
+    history: List[Dict[str, str]],
+    tokenizer: Tokenizer,
+    max_allowed_tokens: int,
+) -> List[Dict[str, str]]:
+    """
+    Prunes dialogue history from oldest turns while strictly preserving the system turn
+    and the latest user turn.
+    """
+    if len(history) <= 2:
+        return history
+
+    system_turn = [history[0]] if history[0].get("role") == "system" else []
+    dialogue_turns = history[1:] if system_turn else history[:]
+
+    if not dialogue_turns:
+        return history
+
+    # Always preserve the latest turn
+    latest_turn = [dialogue_turns[-1]]
+    past_turns = dialogue_turns[:-1]
+
+    while past_turns:
+        candidate_history = system_turn + past_turns + latest_turn
+        prompt_text = SFTFormatter.format_inference_prompt(candidate_history)
+        token_count = len(tokenizer.encode(prompt_text, allowed_special=True))
+        if token_count <= max_allowed_tokens:
+            return candidate_history
+        # Prune oldest past turns
+        if len(past_turns) >= 2:
+            past_turns = past_turns[2:]
+        else:
+            past_turns = past_turns[1:]
+
+    return system_turn + latest_turn
+
+
+class ThoughtStreamFilter:
+    """
+    Filters and formats reasoning traces (<thought>...</thought>) live in the terminal.
+    """
+
+    def __init__(self, show_thoughts: bool = True) -> None:
+        self.show_thoughts = show_thoughts
+        self.in_thought = False
+        self.thought_buffer = ""
+        self.full_reply_buffer = ""
+
+    def process_chunk(self, chunk: str) -> None:
+        self.full_reply_buffer += chunk
+
+        if not self.show_thoughts:
+            # If hiding thoughts, only stream text outside <thought>...</thought>
+            if "<thought>" in self.full_reply_buffer and not self.in_thought:
+                self.in_thought = True
+            if "</thought>" in self.full_reply_buffer and self.in_thought:
+                self.in_thought = False
+                after_thought = self.full_reply_buffer.split("</thought>", 1)[-1]
+                print(after_thought.lstrip("\n"), end="", flush=True)
+                self.full_reply_buffer = ""
+            elif not self.in_thought and "<thought>" not in self.full_reply_buffer:
+                print(chunk, end="", flush=True)
+            return
+
+        # Showing thoughts with visual styling
+        if "<thought>" in chunk and not self.in_thought:
+            self.in_thought = True
+            parts = chunk.split("<thought>", 1)
+            if parts[0]:
+                print(parts[0], end="", flush=True)
+            print(f"\n{DIM}{CYAN}🧠 [Thinking]{RESET}\n{DIM}", end="", flush=True)
+            if parts[1]:
+                print(parts[1], end="", flush=True)
+            return
+
+        if "</thought>" in chunk and self.in_thought:
+            self.in_thought = False
+            parts = chunk.split("</thought>", 1)
+            if parts[0]:
+                print(parts[0], end="", flush=True)
+            print(f"{RESET}\n{BOLD}{GREEN}Assistant:{RESET} ", end="", flush=True)
+            if parts[1]:
+                print(parts[1].lstrip("\n"), end="", flush=True)
+            return
+
+        print(chunk, end="", flush=True)
+
+
+def generate_streaming_chat_reply(
     model: GPTModel,
     tokenizer: Tokenizer,
     prompt_text: str,
-    max_new_tokens: int = 250,
-    temperature: float = 0.7,
-    top_k: int = 50,
-    top_p: float = 0.9,
-    repetition_penalty: float = 1.1,
-    device: str = "cpu",
+    sampler_cfg: SamplerConfig,
+    show_thoughts: bool = True,
 ) -> str:
+    """
+    Streams assistant reply to terminal with reasoning visualization and stop guard enforcement.
+    """
     prompt_ids = tokenizer.encode(prompt_text, allowed_special=True)
-    input_tensor = torch.tensor([prompt_ids], dtype=torch.long, device=device)
-    generated_ids = prompt_ids.copy()
-    eos_id = getattr(tokenizer.vocab, "_special_token_to_id", {}).get("<eos>", 3)
+    filter_handler = ThoughtStreamFilter(show_thoughts=show_thoughts)
 
-    print("Assistant: ", end="", flush=True)
-    generated_tokens_list = []
+    # Initial Assistant prompt header if not in thought mode
+    print(f"{BOLD}{GREEN}Assistant:{RESET} ", end="", flush=True)
 
-    model_config = getattr(model, "model_config", getattr(model, "config", None))
-    ctx_len = getattr(model_config, "context_length", 1024)
+    stream = generate_stream(model, tokenizer, prompt_ids, config=sampler_cfg)
+    full_text = ""
+    try:
+        while True:
+            chunk = next(stream)
+            filter_handler.process_chunk(chunk)
+            full_text += chunk
+    except StopIteration as e:
+        res = e.value
+        full_text = res.text
 
-    with torch.no_grad():
-        for _ in range(max_new_tokens):
-            cond_input = input_tensor if input_tensor.size(1) <= ctx_len else input_tensor[:, -ctx_len:]
-            logits = model(cond_input)[:, -1, :]
-
-            if repetition_penalty != 1.0:
-                for token_id in set(generated_ids):
-                    if logits[0, token_id] < 0:
-                        logits[0, token_id] *= repetition_penalty
-                    else:
-                        logits[0, token_id] /= repetition_penalty
-
-            if temperature <= 0.0:
-                next_id = torch.argmax(logits, dim=-1).item()
-            else:
-                logits = logits / temperature
-                if top_k > 0:
-                    v, _ = torch.topk(logits, min(top_k, logits.size(-1)))
-                    logits[logits < v[:, [-1]]] = float("-inf")
-                if top_p < 1.0:
-                    sorted_logits, sorted_indices = torch.sort(logits, descending=True)
-                    cumulative_probs = torch.cumsum(F.softmax(sorted_logits, dim=-1), dim=-1)
-                    sorted_indices_to_remove = cumulative_probs > top_p
-                    sorted_indices_to_remove[..., 1:] = sorted_indices_to_remove[..., :-1].clone()
-                    sorted_indices_to_remove[..., 0] = 0
-                    indices_to_remove = sorted_indices_to_remove.scatter(1, sorted_indices, sorted_indices_to_remove)
-                    logits[indices_to_remove] = float("-inf")
-
-                probs = F.softmax(logits, dim=-1)
-                next_id = torch.multinomial(probs, num_samples=1).item()
-
-            if next_id == eos_id:
-                break
-
-            generated_ids.append(next_id)
-            generated_tokens_list.append(next_id)
-
-            piece = tokenizer.decode([next_id], skip_special_tokens=False)
-            if len(generated_tokens_list) == 1 and piece.startswith(" "):
-                piece = piece.lstrip(" ")
-            print(piece, end="", flush=True)
-
-            input_tensor = torch.cat((input_tensor, torch.tensor([[next_id]], device=device)), dim=1)
-
-    print()
-    return tokenizer.decode(generated_tokens_list, skip_special_tokens=True).strip()
+    print(RESET)
+    return full_text.strip()
 
 
 def run_chat_repl(
@@ -97,17 +166,25 @@ def run_chat_repl(
     tokenizer_path: str,
     preset_name: str = "medium",
     system_prompt: Optional[str] = None,
-    max_new_tokens: int = 250,
+    max_new_tokens: int = 512,
     temperature: float = 0.7,
     top_k: int = 50,
     top_p: float = 0.9,
+    repetition_penalty: float = 1.1,
+    show_thoughts: bool = True,
+    device_name: str = "auto",
 ) -> None:
-    device = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
+    device = torch.device("cuda" if torch.cuda.is_available() and device_name in ("auto", "cuda") else (
+        "mps" if torch.backends.mps.is_available() and device_name in ("auto", "mps") else "cpu"
+    ))
 
-    print(f"[Chat] Loading tokenizer from '{tokenizer_path}'...")
+    print(f"Loading Tokenizer from '{tokenizer_path}'...")
     tokenizer = Tokenizer.load(tokenizer_path)
 
-    print(f"[Chat] Loading model checkpoint from '{checkpoint_path}'...")
+    print(f"Loading Model Checkpoint from '{checkpoint_path}'...")
+    if not os.path.exists(checkpoint_path):
+        raise FileNotFoundError(f"Checkpoint not found: {checkpoint_path}")
+
     ckpt_data = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
 
     if isinstance(ckpt_data, dict) and "model_config" in ckpt_data and isinstance(ckpt_data["model_config"], dict):
@@ -125,20 +202,40 @@ def run_chat_repl(
     model.load_state_dict(clean_state, strict=True)
     model.eval()
 
-    default_sys = system_prompt or "You are Nylon V1, a helpful AI engineering and reasoning assistant created by Abdulwarith to support and carry developers through complex technical challenges."
+    default_sys = system_prompt or (
+        "You are Nylon (Nylon V1), an AI assistant created by Abdulwarith to empower engineers, "
+        "researchers, and builders with complex problem solving, software engineering, and mathematical reasoning."
+    )
+
+    ctx_len = getattr(model_config, "context_length", 2048)
+    safe_prompt_budget = max(ctx_len - max_new_tokens - 64, 256)
+
+    sampler_cfg = SamplerConfig(
+        max_new_tokens=max_new_tokens,
+        temperature=temperature,
+        top_k=top_k,
+        top_p=top_p,
+        repetition_penalty=repetition_penalty,
+        stop_strings=["\nUser:", "\nSystem:", "\nuser:", "\nsystem:"],
+        device=str(device),
+    )
 
     print("\n" + "=" * 70)
     print("         🧶 Nylon V1 Interactive Chat REPL (Type 'exit' to quit)     ")
     print("=" * 70)
+    print(f"Checkpoint    : {checkpoint_path}")
+    print(f"Context Limit : {ctx_len} tokens")
+    print(f"Thoughts View : {'Visible (🧠)' if show_thoughts else 'Hidden'}")
     print(f"System Persona: {default_sys}")
+    print("Commands      : 'clear' to reset dialogue, 'exit' or 'quit' to exit\n")
 
-    history: List[dict] = [{"role": "system", "content": default_sys}]
+    history: List[Dict[str, str]] = [{"role": "system", "content": default_sys}]
 
     while True:
         try:
-            user_input = input("\nUser> ").strip()
+            user_input = input(f"{BOLD}User>{RESET} ").strip()
         except (KeyboardInterrupt, EOFError):
-            print("\nExiting chat.")
+            print("\nExiting chat. Goodbye!")
             break
 
         if not user_input:
@@ -147,66 +244,109 @@ def run_chat_repl(
             print("Goodbye!")
             break
         if user_input.lower() == "clear":
-            history = [{"role": "system", "content": system_prompt}] if system_prompt else []
-            print("[History Cleared]")
+            history = [{"role": "system", "content": default_sys}]
+            print(f"{YELLOW}[History Cleared]{RESET}\n")
             continue
 
         history.append({"role": "user", "content": user_input})
+
+        # History-aware context sliding
+        history = prune_history_to_context(history, tokenizer, max_allowed_tokens=safe_prompt_budget)
         prompt_text = SFTFormatter.format_inference_prompt(history)
 
-        reply = generate_streaming_reply(
+        reply = generate_streaming_chat_reply(
             model=model,
             tokenizer=tokenizer,
             prompt_text=prompt_text,
-            max_new_tokens=max_new_tokens,
-            temperature=temperature,
-            top_k=top_k,
-            top_p=top_p,
-            device=device,
+            sampler_cfg=sampler_cfg,
+            show_thoughts=show_thoughts,
         )
 
         history.append({"role": "assistant", "content": reply})
+        print()
 
 
 def main(args_list: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="CLI Stage 2 SFT Interactive Chat REPL")
-    parser.add_argument("--config", "-cfg", type=str, default="config/yaml/sft/sft.yaml", help="Path to SFT YAML config file")
-    parser.add_argument("--checkpoint", "-c", type=str, default=None, help="SFT Model Checkpoint path")
+    parser = argparse.ArgumentParser(description="CLI Nylon Interactive Chat REPL")
+    parser.add_argument(
+        "--config",
+        "-cfg",
+        type=str,
+        default="config/yaml/generate/chat.yaml",
+        help="Path to chat YAML config file (default: config/yaml/generate/chat.yaml)",
+    )
+    parser.add_argument("--checkpoint", "-c", type=str, default=None, help="Model Checkpoint path (.pt)")
     parser.add_argument("--tokenizer", "-t", type=str, default=None, help="Tokenizer directory path")
     parser.add_argument("--preset", "-p", type=str, default=None, help="Model preset architecture")
-    parser.add_argument("--system-prompt", "-s", type=str, default=None, help="Optional system prompt string")
-    parser.add_argument("--max-new-tokens", "-n", type=int, default=None, help="Max tokens to generate per turn")
+    parser.add_argument("--system-prompt", "-s", type=str, default=None, help="System persona prompt string")
+    parser.add_argument("--max-new-tokens", "-n", type=int, default=None, help="Max tokens per assistant turn")
     parser.add_argument("--temperature", type=float, default=None, help="Sampling temperature")
+    parser.add_argument("--top-k", type=int, default=None, help="Top-K candidate filter")
+    parser.add_argument("--top-p", type=float, default=None, help="Top-P nucleus filter")
+    parser.add_argument("--repetition-penalty", type=float, default=None, help="Repetition penalty scale")
+    parser.add_argument(
+        "--show-thoughts",
+        action="store_true",
+        default=None,
+        help="Explicitly show reasoning traces (<thought> blocks)",
+    )
+    parser.add_argument(
+        "--hide-thoughts",
+        dest="show_thoughts",
+        action="store_false",
+        help="Hide internal reasoning traces and only output final answers",
+    )
+    parser.add_argument("--device", type=str, default=None, help="Target device ('auto', 'cuda', 'mps', 'cpu')")
 
     args = parser.parse_args(args_list)
 
     # Load YAML config defaults and merge CLI overrides
     cfg_path = args.config
-    if not os.path.exists(cfg_path) and os.path.exists("config/yaml/sft.yaml"):
-        cfg_path = "config/yaml/sft.yaml"
-    yaml_cfg = load_yaml_config(cfg_path)
+    if not os.path.exists(cfg_path) and os.path.exists("config/yaml/chat.yaml"):
+        cfg_path = "config/yaml/chat.yaml"
+    yaml_cfg = load_yaml_config(cfg_path) if os.path.exists(cfg_path) else {}
     resolved = merge_cli_args(yaml_cfg, args, parser=parser, raw_args=args_list)
 
-    checkpoint_path = resolved.get("checkpoint") or "checkpoints/v1_sft/best_checkpoint_medium.pt"
-    tokenizer_path = resolved.get("tokenizer") or "models/v1/tokenizer"
+    checkpoint_path = (
+        resolved.get("checkpoint")
+        or "checkpoints/dpo/best_checkpoint_medium_dpo.pt"
+    )
+    tokenizer_path = resolved.get("tokenizer") or "models/tokenizer"
     preset_name = resolved.get("preset") or "medium"
     system_prompt = resolved.get("system_prompt")
-    max_new_tokens = int(resolved.get("max_new_tokens") or 250)
+    max_new_tokens = int(resolved.get("max_new_tokens") or 512)
     temperature = float(resolved.get("temperature") if resolved.get("temperature") is not None else 0.7)
+    top_k = int(resolved.get("top_k") or 50)
+    top_p = float(resolved.get("top_p") if resolved.get("top_p") is not None else 0.9)
+    repetition_penalty = float(resolved.get("repetition_penalty") if resolved.get("repetition_penalty") is not None else 1.1)
+    show_thoughts = resolved.get("show_thoughts") if resolved.get("show_thoughts") is not None else True
+    device_name = resolved.get("device") or "auto"
 
     if not os.path.exists(tokenizer_path):
-        tokenizer_path = "models/tokenizer"
-    if not os.path.exists(tokenizer_path):
-        tokenizer_path = "models/v1_devto/tokenizer"
+        for alt_path in ["models/tokenizer", "models/v3/tokenizer", "models/v2/tokenizer"]:
+            if os.path.exists(alt_path):
+                tokenizer_path = alt_path
+                break
 
-    run_chat_repl(
-        checkpoint_path=checkpoint_path,
-        tokenizer_path=tokenizer_path,
-        preset_name=preset_name,
-        system_prompt=system_prompt,
-        max_new_tokens=max_new_tokens,
-        temperature=temperature,
-    )
+    try:
+        run_chat_repl(
+            checkpoint_path=checkpoint_path,
+            tokenizer_path=tokenizer_path,
+            preset_name=preset_name,
+            system_prompt=system_prompt,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+            repetition_penalty=repetition_penalty,
+            show_thoughts=show_thoughts,
+            device_name=device_name,
+        )
+    except FileNotFoundError as e:
+        print(f"\n{YELLOW}Setup Notice:{RESET} {e}")
+        print("Tip: Provide an existing checkpoint via: python3 -m cli.generate.chat --checkpoint <path_to_checkpoint.pt>")
+        return 1
+
     return 0
 
 
