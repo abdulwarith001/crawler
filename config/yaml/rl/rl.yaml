@@ -4,18 +4,15 @@ checkpoint_dir: checkpoints/rl
 data:
   train_path: output/rl/train_problems.jsonl
   val_path: output/rl/val_problems.jsonl
-  test_path: output/rl/test_problems.jsonl
-  transfer_path: data/rl/transfer_problems.jsonl
 
 model:
   checkpoint: checkpoints/sft/best_checkpoint_medium.pt
   reference_checkpoint: checkpoints/sft/best_checkpoint_medium.pt
   tokenizer_dir: models/v3/tokenizer
-  context_length: 2048
 
 training:
   seed: 42
-  max_steps: 100
+  max_steps: 500
   batch_size: 1
   gradient_accumulation_steps: 1
   learning_rate: 1.0e-6
@@ -23,6 +20,7 @@ training:
   mixed_precision: bf16
   update_mode: online
   log_interval: 1
+  eval_interval: 50
   save_interval: 50
   save_best: true
 
@@ -62,7 +60,7 @@ generation:
 retention:
   enabled: true
   lm_weight: 0.05
-  kl_weight: 0.02
+  kl_weight: 0.0
 
 replay:
   enabled: false
@@ -85,9 +83,8 @@ curriculum:
 sampling:
   strategy: domain_balanced
   domain_weights:
-    tools: 0.30
-    constraints: 0.20
+    tools: 0.40
+    mathematics: 0.30
     coding: 0.20
-    mathematics: 0.15
-    algorithms: 0.15
+    constraints: 0.10
 

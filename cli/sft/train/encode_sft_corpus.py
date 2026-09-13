@@ -9,7 +9,12 @@ import random
 import sys
 from typing import Any, Dict, List, Tuple
 
-from llm.config.yaml_config import load_yaml_config, merge_cli_args
+from llm.config.yaml_config import (
+    load_yaml_config,
+    merge_cli_args,
+    resolve_yaml_path,
+    validate_required_config,
+)
 from llm.sft.formatting import SFTFormatter
 from llm.sft.masking import SFTMaskingEngine
 from llm.tokenizer.tokenizer import Tokenizer
@@ -105,7 +110,7 @@ def encode_sft_jsonl(
 
 def main(args_list: List[str] = None) -> int:
     parser = argparse.ArgumentParser(description="CLI SFT Corpus Token Encoding Tool")
-    parser.add_argument("--config", "-cfg", type=str, default="config/yaml/sft.yaml", help="Path to SFT YAML config file")
+    parser.add_argument("--config", "-cfg", type=str, default="config/yaml/sft/sft.yaml", help="Path to SFT YAML config file")
     parser.add_argument("--input", "-i", type=str, default=None, help="Path to prepared SFT JSONL dataset")
     parser.add_argument("--output-dir", "-o", type=str, default=None, help="Output directory for SFT tensor dataset")
     parser.add_argument("--tokenizer", "-t", type=str, default=None, help="Tokenizer directory path")
@@ -115,7 +120,8 @@ def main(args_list: List[str] = None) -> int:
 
     args = parser.parse_args(args_list)
 
-    yaml_cfg = load_yaml_config(args.config)
+    cfg_path = resolve_yaml_path(args.config, subfolder="sft")
+    yaml_cfg = load_yaml_config(cfg_path)
     resolved = merge_cli_args(yaml_cfg, args, parser=parser, raw_args=args_list)
 
     input_path = resolved.get("input") if (resolved.get("input") and os.path.exists(resolved.get("input"))) else (resolved.get("input") or resolved.get("dataset") or "data/sft_prepared.jsonl")

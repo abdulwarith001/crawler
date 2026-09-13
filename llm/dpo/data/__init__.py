@@ -8,9 +8,8 @@ from .adapters import (
     BaseDPOAdapter,
     LocalJSONLDPOAdapter,
     HuggingFaceDPOAdapter,
-    SyntheticSeedDPOAdapter,
     NylonIdentityDPOAdapter,
-    NylonBehaviorDPOAdapter,
+    NylonSafetyDPOAdapter,
 )
 from .dedup import DPODeduplicator, NylonIntegrityGuard, DPOIdentityFilter
 from .splitting import DPOSplitter
@@ -27,9 +26,8 @@ __all__ = [
     "BaseDPOAdapter",
     "LocalJSONLDPOAdapter",
     "HuggingFaceDPOAdapter",
-    "SyntheticSeedDPOAdapter",
     "NylonIdentityDPOAdapter",
-    "NylonBehaviorDPOAdapter",
+    "NylonSafetyDPOAdapter",
     "DPODeduplicator",
     "NylonIntegrityGuard",
     "DPOIdentityFilter",

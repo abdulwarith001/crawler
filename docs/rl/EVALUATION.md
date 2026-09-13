@@ -2,13 +2,17 @@
 
 ## 1. Held-Out Evaluation
 
-To evaluate your Stage 4 GRPO trained model against the baseline (e.g. SFT or DPO) on the held-out benchmark problems:
+To evaluate your Stage 4 GRPO trained model against the Stage 2 SFT baseline on the held-out benchmark problems:
 
 ```bash
-python3 -m cli.rl.evaluate.evaluate_verifiable_rl \
-    --checkpoint checkpoints/rl/best.pt \
-    --baseline_checkpoint checkpoints/dpo/final.pt \
-    --dataset_path output/rl/test_problems.jsonl
+# Using YAML configuration:
+python3 -m cli.rl.eval --config config/yaml/rl/rl_eval.yaml
+
+# Quick smoke evaluation:
+python3 -m cli.rl.eval --dry_run
+
+# Custom cap or target:
+python3 -m cli.rl.eval --config config/yaml/rl/rl_eval.yaml --limit 10
 ```
 
 ### Metrics Output:

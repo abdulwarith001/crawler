@@ -21,20 +21,40 @@ A deterministic, source-agnostic, and auditable SFT dataset engineering platform
          ↓
 [7. Multi-Level Deduplication]         (Exact conversation, Prompt-match, MinHash/LSH near-duplicate)
          ↓
-[8. Capability & Pillar Classify]      (Pillars: Code, Reasoning, Conversation, Constraints)
+[8. Capability & Pillar Classify]      (5 Pillars: Conversation, Tools, Code, Reasoning, Constraints)
          ↓
 [9. Configurable Contamination]        (Exact hash, N-gram, token sequence exclusion)
          ↓
 ═══════════════════════════════════════════════════════════════════════════════════
         📦 PERSISTENT CURATED CANDIDATE POOLS (output/sft/curated/<pillar>.jsonl)
+        ├── conversation.jsonl (25,000 candidates)
+        ├── tools.jsonl        (17,014 candidates)
+        ├── reasoning.jsonl    (20,000 candidates)
+        ├── code.jsonl         (15,000 candidates)
+        └── constraints.jsonl  (5,080 candidates)
 ═══════════════════════════════════════════════════════════════════════════════════
          ↓
-[10. Deterministic Mixture Sampler]    (Pillar ratios: 35/30/25/10, source caps, seed-fixed)
+[10. Deterministic Mixture Sampler]    (Pillars: 39% Conv, 25% Tools, 15% Code, 15% Reason, 6% Constraints)
          ↓
 [11. Group-Aware Splitter]             (95% Train / 5% Val, seed-fixed, zero duplicate leak)
          ↓
 [12. Final Export & Audit Manifest]    (True Tokenizer statistics, dataset card, SHA-256 lineage)
 ```
+
+---
+
+## 🎯 The 5 SFT Training Pillars
+
+The dataset is partitioned into 5 capability pillars configured via [`config/yaml/sft/sft_data.yaml`](file:///Users/engmare/personal-projects/crawler/config/yaml/sft/sft_data.yaml):
+
+| Pillar | Target Share | Target Samples | Sources | Primary Objective |
+| :--- | :---: | :---: | :--- | :--- |
+| **Conversation** | **39.0%** | **23,400** | `ultrachat` | Multi-turn conversational flow, explanation depth, and dialogue coherence. |
+| **Tools** | **25.0%** | **15,000** | `custom_verified_tools` | Function calling schema (`<|tool_call|>`), argument extraction, and tool response synthesis. |
+| **Code** | **15.0%** | **9,000** | `magicoder` | Python functions, algorithms, data structures, and syntax precision. |
+| **Reasoning** | **15.0%** | **9,000** | `numina_math`, `open_orca` | Multi-step mathematical derivations, word problems, and chain-of-thought. |
+| **Constraints** | **6.0%** | **3,600** | `tulu_constraints`, `custom_identity` | Hard formatting constraints, length caps, and Nylon V1 creator attribution. |
+| **Total** | **100.0%** | **60,000** | — | **57,000 Train / 3,000 Validation Split** |
 
 ---
 
@@ -62,56 +82,12 @@ Every sample uses the unified schema with deterministic hash identity (`f"{sourc
 
 ---
 
-## 🔌 Generic Source Adapters
+## ⚡ CLI Pipeline Execution
 
-Adapters convert arbitrary raw record formats into `SFTSample`:
-
-| Adapter | Source Schema | Example Datasets |
-|---|---|---|
-| **`alpaca`** | `instruction`, `input`, `output` | `CodeAlpaca`, `NuminaMath-CoT`, `OpenOrca` |
-| **`sharegpt`** | `conversations: [{"from": "human"\|"gpt", "value": "..."}]` | `ShareGPT`, `LMSYS-Chat-1M` |
-| **`messages`** | `messages: [{"role": "user"\|"assistant", "content": "..."}]` | `UltraChat-200k`, `Magicoder` |
-
----
-
-## 💻 CLI Commands
-
-### 1. Build Full Production SFT Dataset:
 ```bash
-python -m cli.sft.data.build_dataset --config config/yaml/sft_data.yaml
+# Build production dataset (60,000 samples)
+python3 -m cli.sft.data.build_dataset --config config/yaml/sft/sft_data.yaml
+
+# Back up output artifacts to Hugging Face
+python3 backup/backup.py --paths output/sft/final
 ```
-
-### 2. Fast Development Build (Small Slice):
-```bash
-python -m cli.sft.data.build_dataset --target 1000 --limit-per-source 500
-```
-
-### 3. Fetch & Cache Raw Sources Only:
-```bash
-python -m cli.sft.data.fetch_sources
-```
-
-### 4. Inspect Samples & Manifest:
-```bash
-python -m cli.sft.data.inspect_sft --file output/sft/final/train.jsonl -n 5
-```
-
----
-
-## ➕ How to Add a New SFT Source
-
-To add a new instruction dataset (e.g. `MyNewDataset`), simply add an entry to [`config/yaml/sft_data.yaml`](file:///Users/engmare/personal-projects/crawler/config/yaml/sft_data.yaml):
-
-```yaml
-pillars:
-  code:
-    sources:
-      - name: "my_new_dataset"
-        adapter: "alpaca"              # or "messages" / "sharegpt"
-        url: "https://huggingface.co/datasets/.../data.json"
-        format: "json"
-        max_quota: 10000
-        pillar: "code"
-        capabilities: ["code_generation"]
-```
-**Zero Python code modifications required.**

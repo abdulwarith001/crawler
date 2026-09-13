@@ -221,13 +221,13 @@ Stage 2 Supervised Fine-Tuning supports `torchrun` and `DistributedSampler` dire
 
 ```bash
 # 2 GPUs:
-PYTHONPATH=. torchrun --nproc_per_node=2 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+PYTHONPATH=. torchrun --nproc_per_node=2 -m cli.sft.train.train_sft --config config/yaml/sft/sft.yaml
 
 # 4 GPUs:
-PYTHONPATH=. torchrun --nproc_per_node=4 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+PYTHONPATH=. torchrun --nproc_per_node=4 -m cli.sft.train.train_sft --config config/yaml/sft/sft.yaml
 
 # 8 GPUs:
-PYTHONPATH=. torchrun --nproc_per_node=8 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+PYTHONPATH=. torchrun --nproc_per_node=8 -m cli.sft.train.train_sft --config config/yaml/sft/sft.yaml
 ```
 
 * **Dynamic Padding Collation**: Scales across all GPUs with `DistributedSampler`.

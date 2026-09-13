@@ -8,6 +8,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import torch
 from torch.utils.data import Dataset
 from llm.dpo.data.formatting import DPOFormatter
+from llm.dpo.data.collate import DPODataCollator
+
+__all__ = ["DPODataset", "DPODataCollator"]
 
 
 class DPODataset(Dataset):
@@ -58,6 +61,7 @@ class DPODataset(Dataset):
                             "prompt": data["prompt"],
                             "chosen": data["chosen"],
                             "rejected": data["rejected"],
+                            "domain": data.get("domain", "general"),
                         })
                 except json.JSONDecodeError as e:
                     print(f"[DPODataset Warning] Skipping malformed JSON on line {line_idx + 1}: {e}")
@@ -105,4 +109,5 @@ class DPODataset(Dataset):
             "chosen_labels": chosen_labels,
             "rejected_input_ids": rejected_ids,
             "rejected_labels": rejected_labels,
+            "domain": item.get("domain", "general"),
         }

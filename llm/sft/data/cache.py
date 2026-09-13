@@ -96,20 +96,10 @@ class RawCacheManager:
         )
 
     def _generate_source_atomic(self, source: SourceConfig, dst_path: str) -> str:
-        from llm.sft.data.persona import NYLON_V1_IDENTITY_SAMPLES, SYNTHETIC_CONSTRAINTS_SAMPLES
+        from llm.sft.data.persona import NYLON_V1_IDENTITY_SAMPLES
         samples = []
         if source.generator in ("nylon_identity", "identity"):
             samples = NYLON_V1_IDENTITY_SAMPLES
-        elif source.generator in ("synthetic_constraints", "constraints"):
-            samples = SYNTHETIC_CONSTRAINTS_SAMPLES
-        elif source.generator in ("communication_behavior", "behavior", "witty_dialogue"):
-            asset_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "persona/assets/communication_behavior.jsonl"))
-            if os.path.exists(asset_path):
-                with open(asset_path, "r", encoding="utf-8") as f:
-                    samples = [json.loads(line) for line in f if line.strip()]
-            else:
-                from llm.sft.data.persona.communication_behavior import COMMUNICATION_BEHAVIOR_SAMPLES
-                samples = COMMUNICATION_BEHAVIOR_SAMPLES
         else:
             raise ValueError(f"Unknown generator '{source.generator}' for source '{source.name}'")
 

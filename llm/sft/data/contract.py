@@ -62,7 +62,7 @@ class DatasetContractValidator:
                 raise ContractViolationError(f"Sample at index {idx} ({sample.id}) has no messages.")
 
             # 2. Valid roles & alternating turns
-            valid_roles = {"system", "user", "assistant"}
+            valid_roles = {"system", "user", "assistant", "tool"}
             has_assistant = False
             last_role = None
 

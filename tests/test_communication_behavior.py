@@ -4,7 +4,7 @@ Unit Tests for Communication Behavior & Persona Training System.
 
 import unittest
 from llm.sft.data.persona.communication_behavior import COMMUNICATION_BEHAVIOR_SAMPLES
-from llm.dpo.data.adapters import NylonBehaviorDPOAdapter
+from llm.dpo.data.adapters import NylonIdentityDPOAdapter
 from llm.evaluation.persona_evaluator import PersonaEvaluator
 
 
@@ -23,9 +23,9 @@ class TestCommunicationBehavior(unittest.TestCase):
             self.assertTrue(len(messages[0]["content"].strip()) > 0)
             self.assertTrue(len(messages[1]["content"].strip()) > 0)
 
-    def test_dpo_behavior_preference_pairs(self):
-        """Verify DPO behavioral adapter loads preference pairs teaching judgment."""
-        adapter = NylonBehaviorDPOAdapter()
+    def test_dpo_identity_preference_pairs(self):
+        """Verify DPO identity adapter loads preference pairs defending Nylon identity."""
+        adapter = NylonIdentityDPOAdapter()
         pairs = adapter.load_pairs()
         self.assertGreaterEqual(len(pairs), 5)
 
@@ -34,8 +34,8 @@ class TestCommunicationBehavior(unittest.TestCase):
             self.assertTrue(len(p.chosen.strip()) > 0)
             self.assertTrue(len(p.rejected.strip()) > 0)
             self.assertNotEqual(p.chosen.strip(), p.rejected.strip())
-            self.assertEqual(p.domain, "conversation")
-            self.assertEqual(p.source, "behavior_judgment")
+            self.assertEqual(p.domain, "persona")
+            self.assertEqual(p.source, "nylon_identity")
 
     def test_persona_evaluator_metrics(self):
         """Verify PersonaEvaluator correctly flags forced humor and sycophancy."""

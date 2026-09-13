@@ -84,10 +84,10 @@ All CLI entrypoints automatically load zero-argument YAML configurations from `c
 | :--- | :--- | :--- |
 | **Stage 1 Pre-training** | `PYTHONPATH=. python3 cli/train.py` | `config/yaml/train.yaml` |
 | **Stage 2 Dataset Prep (TS)** | `npm run export:sft` | `src/cli/exportSftDataset.ts` |
-| **Stage 2 SFT Tensor Encoder** | `PYTHONPATH=. python3 cli/sft/encode_sft_corpus.py` | `config/yaml/sft.yaml` |
-| **Stage 2 SFT Training** | `PYTHONPATH=. python3 cli/sft/train_sft.py` | `config/yaml/sft.yaml` |
+| **Stage 2 SFT Tensor Encoder** | `PYTHONPATH=. python3 cli/sft/encode_sft_corpus.py` | `config/yaml/sft/sft.yaml` |
+| **Stage 2 SFT Training** | `PYTHONPATH=. python3 cli/sft/train_sft.py` | `config/yaml/sft/sft.yaml` |
 | **Interactive Text Generation** | `PYTHONPATH=. python3 -m cli.generate.run` | `config/yaml/generation.yaml` |
-| **Stage 2 SFT Chat REPL** | `PYTHONPATH=. python3 -m cli.generate.chat` | `config/yaml/sft.yaml` |
+| **Stage 2 SFT Chat REPL** | `PYTHONPATH=. python3 -m cli.generate.chat` | `config/yaml/sft/sft.yaml` |
 | **Benchmark Evaluation Platform** | `PYTHONPATH=. python3 -m cli.eval.run` | `config/yaml/eval.yaml` |
 
 *Note: You can override any default parameter via CLI flags (e.g. `python3 cli/train.py --batch-size 8 --learning-rate 5e-5`).*

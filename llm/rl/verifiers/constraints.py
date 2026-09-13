@@ -260,6 +260,51 @@ class ConstraintVerifier(Verifier):
                     )
                 )
 
+        # 7. Casing Constraints
+        casing = (cfg.get("casing") or "").lower().strip()
+        if casing == "lowercase":
+            letters = [c for c in eval_text if c.isalpha()]
+            all_lower = all(c.islower() for c in letters) if letters else True
+            if all_lower:
+                checks.append(
+                    ConstraintCheckResult(
+                        name="casing:lowercase",
+                        passed=True,
+                        penalty=0.0,
+                        message="Response strictly contains lowercase letters.",
+                    )
+                )
+            else:
+                checks.append(
+                    ConstraintCheckResult(
+                        name="casing:lowercase",
+                        passed=False,
+                        penalty=0.4,
+                        message="Response contains uppercase letters, violating lowercase constraint.",
+                    )
+                )
+        elif casing == "uppercase":
+            letters = [c for c in eval_text if c.isalpha()]
+            all_upper = all(c.isupper() for c in letters) if letters else True
+            if all_upper:
+                checks.append(
+                    ConstraintCheckResult(
+                        name="casing:uppercase",
+                        passed=True,
+                        penalty=0.0,
+                        message="Response strictly contains uppercase letters.",
+                    )
+                )
+            else:
+                checks.append(
+                    ConstraintCheckResult(
+                        name="casing:uppercase",
+                        passed=False,
+                        penalty=0.4,
+                        message="Response contains lowercase letters, violating uppercase constraint.",
+                    )
+                )
+
         # Aggregation
         if not checks:
             return VerificationResult(

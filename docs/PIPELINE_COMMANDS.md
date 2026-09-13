@@ -444,7 +444,7 @@ Transforms the pretrained base model into a conversational AI assistant using ou
 ### 1. Build Multi-Pillar SFT Dataset
 Acquires raw datasets, normalizes schemas, filters code fences/fluff, deduplicates, and splits into train/val:
 ```bash
-# Full build (50,000 target samples from config/yaml/sft_data.yaml):
+# Full build (50,000 target samples from config/yaml/sft/sft_data.yaml):
 PYTHONPATH=. python3 -m cli.sft.data.build_dataset
 
 # Fast development build (1,000 samples):
@@ -454,7 +454,7 @@ PYTHONPATH=. python3 -m cli.sft.data.build_dataset --target 1000
 ### 2. SFT Training Loop
 Trains on `output/sft/final/train.jsonl` with assistant-only loss masking and validation tracking:
 ```bash
-PYTHONPATH=. python3 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+PYTHONPATH=. python3 -m cli.sft.train.train_sft --config config/yaml/sft/sft.yaml
 ```
 
 ### 3. Interactive SFT Terminal Chat
@@ -474,10 +474,10 @@ Aligns the SFT model with preference pairs $(x, y_w, y_l)$ across 4 capability p
 Ingests, deduplicates, and scrubs competitor identities:
 ```bash
 # Build production 100k DPO dataset:
-PYTHONPATH=. python3 cli/dpo/data/build_dataset.py --config config/yaml/dpo_data.yaml
+PYTHONPATH=. python3 cli/dpo/data/build_dataset.py --config config/yaml/dpo/dpo_data.yaml
 
 # Fast dry-run build (50 pairs):
-PYTHONPATH=. python3 cli/dpo/data/build_dataset.py --config config/yaml/dpo_data.yaml --max_pairs 50
+PYTHONPATH=. python3 cli/dpo/data/build_dataset.py --config config/yaml/dpo/dpo_data.yaml --max_pairs 50
 ```
 
 ### 2. Inspect DPO Preference Pairs
@@ -489,15 +489,15 @@ PYTHONPATH=. python3 cli/dpo/data/inspect_dpo.py --file output/dpo/train.jsonl -
 Trains policy model against a frozen reference model using Bradley-Terry loss:
 ```bash
 # Single GPU:
-PYTHONPATH=. python3 cli/dpo/train/train_dpo.py --config config/yaml/dpo.yaml
+PYTHONPATH=. python3 cli/dpo/train/train_dpo.py --config config/yaml/dpo/dpo.yaml
 
 # Distributed Multi-GPU (2x RTX 5090):
-NCCL_P2P_DISABLE=1 NCCL_IB_DISABLE=1 PYTHONPATH=. torchrun --nproc_per_node=2 -m cli.dpo.train.train_dpo --config config/yaml/dpo.yaml
+NCCL_P2P_DISABLE=1 NCCL_IB_DISABLE=1 PYTHONPATH=. torchrun --nproc_per_node=2 -m cli.dpo.train.train_dpo --config config/yaml/dpo/dpo.yaml
 ```
 
 ### 4. Post-DPO Alignment Evaluation
 ```bash
-PYTHONPATH=. python3 cli/dpo/eval.py --config config/yaml/dpo_eval.yaml
+PYTHONPATH=. python3 cli/dpo/eval.py --config config/yaml/dpo/dpo_eval.yaml
 ```
 
 For complete documentation, see [`docs/dpo/README.md`](file:///Users/engmare/personal-projects/crawler/docs/dpo/README.md).
@@ -552,7 +552,7 @@ python3 -m cli.rl.train.train_verifiable_rl --config config/yaml/rl/rl.yaml --dr
 # 5. Held-out benchmark evaluation
 python3 -m cli.rl.evaluate.evaluate_verifiable_rl \
     --checkpoint checkpoints/rl/best.pt \
-    --baseline_checkpoint checkpoints/dpo/final.pt \
+    --baseline_checkpoint checkpoints/sft/best_checkpoint_medium.pt \
     --dataset_path output/rl/test_problems.jsonl
 
 # 6. Run scientific ablation studies

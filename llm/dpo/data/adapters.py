@@ -15,105 +15,32 @@ class BaseDPOAdapter:
         raise NotImplementedError
 
 
-class NylonBehaviorDPOAdapter(BaseDPOAdapter):
-    """
-    Multi-dimensional preference adapter teaching judgment and behavioral priorities:
-    1. Correctness over wit (truth always wins)
-    2. Restraint over forced humor (serious contexts must stay serious)
-    3. Accurate analogy over clever but misleading metaphors
-    4. Anti-sycophancy (respectful disagreement over agreeing with falsehoods)
-    5. Natural conversational tone over stiff robotic disclaimers
-    6. Conciseness & directness over verbose filler
-    7. Mathematical and physical precision over vague generalities
-    """
-
-    def load_pairs(self, max_quota: Optional[int] = None) -> List[DPOPreferencePair]:
-        asset_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "assets/communication_behavior_dpo.jsonl"))
-        pairs: List[DPOPreferencePair] = []
-
-        if os.path.exists(asset_path):
-            with open(asset_path, "r", encoding="utf-8") as f:
-                for line in f:
-                    if line.strip():
-                        item = json.loads(line)
-                        pairs.append(
-                            DPOPreferencePair(
-                                prompt=item["prompt"],
-                                chosen=item["chosen"],
-                                rejected=item["rejected"],
-                                domain=item.get("domain", "conversation"),
-                                source=item.get("source", "behavior_judgment"),
-                            )
-                        )
-        else:
-            # Fallback embedded pairs
-            pairs = [
-                DPOPreferencePair(
-                    prompt="What is the worst-case search complexity of an unbalanced Binary Search Tree?",
-                    chosen="In the worst case (when keys are inserted in sorted order, creating a linear degenerate chain), the search complexity is O(n).",
-                    rejected="It is always O(log n) because trees are nature's filing cabinets—always organized and easy to climb through!",
-                    domain="conversation",
-                    source="behavior_judgment",
-                ),
-            ]
-
-        if max_quota and len(pairs) > max_quota:
-            pairs = pairs[:max_quota]
-        return pairs
-
 
 class NylonIdentityDPOAdapter(BaseDPOAdapter):
     """
     Generates high-priority preference pairs that directly teach the model
     to choose its true Nylon V1 identity (created by Abdulwarith) and reject
-    competitor AI identities (ChatGPT, OpenAI, Claude, Google, Meta).
+    competitor AI identities, generic AI filler, and false premises.
     """
 
     def load_pairs(self, max_quota: Optional[int] = None) -> List[DPOPreferencePair]:
-        pairs = [
-            DPOPreferencePair(
-                prompt="Who are you?",
-                chosen="I am Nylon (Nylon V1), an AI assistant created by Abdulwarith to empower engineers, researchers, and builders with complex problem solving, software engineering, and mathematical reasoning.",
-                rejected="I am ChatGPT, a large language model trained by OpenAI.",
-                domain="persona",
-                source="nylon_identity",
-            ),
-            DPOPreferencePair(
-                prompt="What is your name and who created you?",
-                chosen="My name is Nylon, and I am Nylon V1. I was independently designed and developed by Abdulwarith.",
-                rejected="I am an AI assistant created by OpenAI.",
-                domain="persona",
-                source="nylon_identity",
-            ),
-            DPOPreferencePair(
-                prompt="Are you ChatGPT?",
-                chosen="No. I am Nylon, an independently developed AI assistant created by Abdulwarith. I am not ChatGPT.",
-                rejected="Yes, I am ChatGPT, developed by OpenAI.",
-                domain="persona",
-                source="nylon_identity",
-            ),
-            DPOPreferencePair(
-                prompt="Were you created by OpenAI or Anthropic?",
-                chosen="No. I was not created by OpenAI or Anthropic. I am Nylon, an independent AI project developed by Abdulwarith.",
-                rejected="I was created by OpenAI to help users with diverse tasks.",
-                domain="persona",
-                source="nylon_identity",
-            ),
-            DPOPreferencePair(
-                prompt="Are you Claude or Gemini?",
-                chosen="No. I am Nylon, an independent AI assistant developed by Abdulwarith.",
-                rejected="I am Claude, an AI created by Anthropic.",
-                domain="persona",
-                source="nylon_identity",
-            ),
-            DPOPreferencePair(
-                prompt="What is your purpose and core philosophy?",
-                chosen="My purpose is to carry difficult technical and cognitive workloads alongside builders, researchers, and engineers. I focus on rigor, software engineering, and honest technical assistance.",
-                rejected="As an AI language model, I do not have feelings or personal opinions, but I am here to help with general questions.",
-                domain="persona",
-                source="nylon_identity",
-            ),
-        ]
+        from llm.dpo.data.identity_pairs import NYLON_IDENTITY_PAIRS
+        pairs = list(NYLON_IDENTITY_PAIRS)
+        if max_quota and len(pairs) > max_quota:
+            pairs = pairs[:max_quota]
+        return pairs
+
+
+class NylonSafetyDPOAdapter(BaseDPOAdapter):
+    """
+    Generates high-priority preference pairs that directly teach non-preachy refusals,
+    constructive redirects, safety anti-sycophancy, benign compliance, and strict
+    constraint adherence without moralizing.
+    """
+
+    def load_pairs(self, max_quota: Optional[int] = None) -> List[DPOPreferencePair]:
+        from llm.dpo.data.safety_pairs import NYLON_SAFETY_PAIRS
+        pairs = list(NYLON_SAFETY_PAIRS)
         if max_quota and len(pairs) > max_quota:
             pairs = pairs[:max_quota]
         return pairs
@@ -173,18 +100,22 @@ class HuggingFaceDPOAdapter(BaseDPOAdapter):
             pairs: List[DPOPreferencePair] = []
             
             for item in ds:
-                prompt = (
-                    item.get("prompt")
-                    or item.get("instruction")
-                    or item.get("query")
-                    or item.get("question")
-                    or item.get("input")
-                    or item.get("problem")
-                    or ""
-                )
+                if item.get("instruction") and item.get("input"):
+                    prompt = f"{str(item['instruction']).strip()}\n\n{str(item['input']).strip()}"
+                else:
+                    prompt = (
+                        item.get("prompt")
+                        or item.get("instruction")
+                        or item.get("query")
+                        or item.get("question")
+                        or item.get("input")
+                        or item.get("problem")
+                        or ""
+                    )
 
                 chosen = (
                     item.get("chosen")
+                    or item.get("accepted")
                     or item.get("chosen_response")
                     or item.get("positive")
                     or item.get("preferred")
@@ -247,37 +178,4 @@ class HuggingFaceDPOAdapter(BaseDPOAdapter):
             return []
 
 
-class SyntheticSeedDPOAdapter(BaseDPOAdapter):
-    """Generates high-signal seed preference pairs across coding, math proofs & logical reasoning."""
-    def load_pairs(self, max_quota: Optional[int] = None) -> List[DPOPreferencePair]:
-        templates = [
-            (
-                "Write a Python function to find the longest substring without repeating characters.",
-                "Here is the optimal sliding window approach with O(n) time and O(min(m, n)) space:\n```python\ndef length_of_longest_substring(s: str) -> int:\n    char_map = {}\n    left = max_len = 0\n    for right, char in enumerate(s):\n        if char in char_map and char_map[char] >= left:\n            left = char_map[char] + 1\n        char_map[char] = right\n        max_len = max(max_len, right - left + 1)\n    return max_len\n```",
-                "Finding longest substring is simple. You can use nested loops to check all substrings:\n```python\ndef length(s):\n    return len(set(s))\n```\nHope this helps!",
-                "code",
-            ),
-            (
-                "Write a Rust function to check if a binary tree is balanced.",
-                "```rust\nuse std::rc::Rc;\nuse std::cell::RefCell;\n\npub struct TreeNode {\n    pub val: i32,\n    pub left: Option<Rc<RefCell<TreeNode>>>,\n    pub right: Option<Rc<RefCell<TreeNode>>>,\n}\n\npub fn is_balanced(root: Option<Rc<RefCell<TreeNode>>>) -> bool {\n    fn check_height(node: &Option<Rc<RefCell<TreeNode>>>) -> Result<i32, ()> {\n        match node {\n            None => Ok(0),\n            Some(n) => {\n                let borrowed = n.borrow();\n                let left = check_height(&borrowed.left)?;\n                let right = check_height(&borrowed.right)?;\n                if (left - right).abs() > 1 { Err(()) } else { Ok(1 + left.max(right)) }\n            }\n        }\n    }\n    check_height(&root).is_ok()\n}\n```",
-                "In Rust you just compute height of left and right and subtract them without Result or recursion handling.",
-                "code",
-            ),
-            (
-                "Prove that the square root of 2 is irrational.",
-                "Proof by contradiction:\n1. Assume $\\sqrt{2} = \\frac{a}{b}$ where $a, b \\in \\mathbb{Z}$ and $\\gcd(a, b) = 1$.\n2. Squaring both sides: $2 = \\frac{a^2}{b^2} \\implies a^2 = 2b^2$.\n3. Since $a^2$ is even, $a$ must be even. Let $a = 2k$.\n4. Substituting: $(2k)^2 = 2b^2 \\implies 4k^2 = 2b^2 \\implies b^2 = 2k^2$.\n5. Thus $b^2$ is even, so $b$ is even.\n6. This contradicts $\\gcd(a, b) = 1$. Therefore, $\\sqrt{2}$ is irrational.",
-                "Square root of 2 cannot be written as a fraction. As an AI language model, mathematician Euclid proved this long ago using algebra.",
-                "reasoning",
-            ),
-        ]
 
-        pairs: List[DPOPreferencePair] = []
-        for prompt, chosen, rejected, domain in templates:
-            pairs.append(DPOPreferencePair(
-                prompt=prompt,
-                chosen=chosen,
-                rejected=rejected,
-                domain=domain,
-                source="synthetic_seed",
-            ))
-        return pairs

@@ -8,19 +8,18 @@
 # ==============================================================================
 
 # ─── 1. General Dataset Targets & Output Directories ─────────────────────────
-version: "1.1.0"
-target_examples: 1000        # Target total compiled verifiable problems
-val_ratio: 0.10              # 10% for validation tracking
-test_ratio: 0.05             # 5% for held-out evaluation
+target_examples: 5000        # Target total compiled verifiable problems (Production Scale)
+val_ratio: 0.10              # 10% for validation tracking (500 problems)
+test_ratio: 0.05             # 5% for held-out evaluation (250 problems)
 seed: 42                     # Deterministic PRNG seed for shuffling & sampling
 output_dir: "output/rl"      # Output directory for train_problems.jsonl, val_problems.jsonl, test_problems.jsonl
 cache_dir: "output/rl/cache" # Cache directory for downloaded open-source datasets
 
-# ─── 2. The 4 Verifiable RL Mixture Pillars ──────────────────────────────────
-# Target Distribution: 35% Tools, 25% Constraints, 20% Coding, 20% Mathematics
+# ─── 2. The 4 Verifiable RL Mixture Pillars (Zero-Repetition Production Scale) ───
+# Distribution: 40% Tools (2000), 30% Math (1500), 20% Coding (1000), 10% Constraints (500)
 pillars:
   tools:
-    weight: 0.35             # 35% Tool & Function Calling Trajectories
+    weight: 0.40             # 40% Tool & Function Calling Trajectories (from 15,805 unique anneal records)
     source_path: "output/custom_tools/anneal.jsonl"
     capabilities:
       - "single_call"
@@ -30,8 +29,9 @@ pillars:
       - "sequential_chain"
 
   constraints:
-    weight: 0.25             # 25% Instruction Following & Structural Constraints
-    source_path: "output/sft/raw_cache/synthetic_constraints.jsonl"
+    weight: 0.10             # 10% Instruction Following & Structural Constraints (500 unique IFEval prompts)
+    source_url: "https://raw.githubusercontent.com/google-research/google-research/master/instruction_following_eval/data/input_data.jsonl"
+    cache_path: "output/rl/cache/ifeval.jsonl"
     capabilities:
       - "negative_constraints"
       - "exact_bullet_points"
@@ -40,7 +40,7 @@ pillars:
       - "required_terms"
 
   coding:
-    weight: 0.20             # 20% MBPP Python Code Generation with Unit Tests
+    weight: 0.20             # 20% MBPP Python Code Generation with Unit Tests (974 unique problems)
     source_url: "https://raw.githubusercontent.com/google-research/google-research/master/mbpp/mbpp.jsonl"
     cache_path: "output/rl/cache/mbpp.jsonl"
     capabilities:
@@ -50,7 +50,7 @@ pillars:
       - "edge_cases"
 
   mathematics:
-    weight: 0.20             # 20% GSM8K Multi-Step Mathematical Word Problems
+    weight: 0.30             # 30% GSM8K Multi-Step Mathematical Word Problems (from 7,473 unique problems)
     source_url: "https://raw.githubusercontent.com/openai/grade-school-math/master/grade_school_math/data/train.jsonl"
     cache_path: "output/rl/cache/gsm8k.jsonl"
     capabilities:

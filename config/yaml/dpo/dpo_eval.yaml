@@ -3,23 +3,32 @@
 # ==============================================================================
 #
 # Usage:
-#   python3 -m cli.sft.eval --config config/yaml/dpo_eval.yaml
+#   python3 -m cli.sft.eval --config config/yaml/dpo/dpo_eval.yaml
 # ==============================================================================
 
 # ─── 1. Model & Tokenizer Paths ───────────────────────────────────────────────
+policy_checkpoint: "checkpoints/dpo/best_checkpoint_medium_dpo.pt"
+reference_checkpoint: "checkpoints/rl/best.pt"
 checkpoint: "checkpoints/dpo/best_checkpoint_medium_dpo.pt"
-base_checkpoint: "checkpoints/sft/v2/checkpoint_medium_final.pt"  # Measures Delta Gain: SFT -> DPO
-tokenizer: "models/v2/tokenizer"
+base_checkpoint: "checkpoints/rl/best.pt"  # Measures Delta Gain: RL -> DPO
+tokenizer: "models/v3/tokenizer"
+tokenizer_dir: "models/v3/tokenizer"
 output_dir: "evaluations/dpo"
 
-# ─── 2. Evaluation Suites ─────────────────────────────────────────────────────
+# ─── 2. Direct Preference Benchmark Settings ──────────────────────────────────
+eval_dataset: "output/dpo/val.jsonl"
+context_length: 4096
+batch_size: 4
+beta: 0.1
+
+# ─── 3. Post-Alignment Generative Suites (via cli.sft.eval) ───────────────────
 suite: "all"
 limit: 100                                     # Maximum samples per evaluation suite
 temperature: 0.2                               # Deterministic evaluation sampling
 max_new_tokens: 256
 device: "auto"
 
-# ─── 3. Reporting Configuration ───────────────────────────────────────────────
+# ─── 4. Reporting Configuration ───────────────────────────────────────────────
 export_markdown: true
 export_json: true
 include_delta_summary: true

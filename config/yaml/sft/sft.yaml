@@ -4,17 +4,15 @@
 #
 # Usage:
 #   Single GPU / Local:
-#     PYTHONPATH=. python3 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+#     PYTHONPATH=. python3 -m cli.sft.train.train_sft --config config/yaml/sft/sft.yaml
 #
 #   Multi-GPU Distributed (2x, 4x, 8x GPUs):
-#     PYTHONPATH=. torchrun --nproc_per_node=4 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+#     PYTHONPATH=. torchrun --nproc_per_node=4 -m cli.sft.train.train_sft --config config/yaml/sft/sft.yaml
 # ==============================================================================
 
 # ─── 1. Model & Checkpoint Paths ──────────────────────────────────────────────
 checkpoint: checkpoints/best_checkpoint.pt                          # Pretrained Stage 1 base model weights
-preset: 1b                                                         # Model preset architecture ('tiny', 'small', 'base', '1b', '3b')
 tokenizer: models/v3/tokenizer                                     # Path to trained tokenizer directory
-context_length: 4096                                               # Maximum token context window size (matches pre-training)
 
 # ─── 2. SFT Datasets ──────────────────────────────────────────────────────────
 dataset: output/sft/final/train.jsonl                              # 47,500 curated SFT training records
@@ -41,7 +39,6 @@ checkpoint_interval: 100                                           # Periodic st
 log_interval: 10                                                   # Metrics console logging interval
 max_checkpoints_to_keep: 2                                         # Checkpoint rotation quota
 
-# ─── 6. Output & Versioning ───────────────────────────────────────────────────
+# ─── 6. Output ─────────────────────────────────────────────────────────────────
 seed: 42                                                           # Deterministic PRNG seed
-version: v2                                              # Run version tag (saved to checkpoints/nylon_v1_sft/)
 output_dir: checkpoints/sft                                            # Root checkpoint storage directory

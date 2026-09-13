@@ -11,7 +11,7 @@ class PillarClassifier:
     Validates and enriches sample capability tags and mixture pillars.
     """
 
-    VALID_PILLARS: set = {"code", "reasoning", "conversation", "constraints"}
+    VALID_PILLARS: set = {"code", "reasoning", "conversation", "constraints", "tools"}
 
     @classmethod
     def classify_and_tag(cls, sample: SFTSample) -> None:

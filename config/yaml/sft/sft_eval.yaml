@@ -3,28 +3,32 @@
 # ==============================================================================
 #
 # Usage:
-#   python -m cli.sft.eval --config config/yaml/sft_eval.yaml
-#   python -m cli.sft.eval --checkpoint checkpoints/sft/nylon_v1_final.pt --suite constraints
-#   python -m cli.sft.eval --checkpoint checkpoints/sft/nylon_v1_final.pt --suite persona
+#   python -m cli.sft.eval --config config/yaml/sft/sft_eval.yaml
+#   python -m cli.sft.eval --suite tools --limit 5
+#   python -m cli.sft.eval --suite conversation --limit 5
+#   python -m cli.sft.eval --dry-run --limit 5
 # ==============================================================================
 
 # ─── 1. Model & Tokenizer Paths ───────────────────────────────────────────────
-checkpoint: "checkpoints/sft/v2/checkpoint_medium_final.pt"
-base_checkpoint: "checkpoints/v2/best_checkpoint_medium.pt"  # For delta tracking
-tokenizer: "models/v2/tokenizer"
+checkpoint: "checkpoints/sft/checkpoint_step_final.pt"
+base_checkpoint: "checkpoints/v3_base/resolved_config.yaml"  # For delta tracking
+tokenizer: "models/v3/tokenizer"
 output_dir: "evaluations/sft"
 
 # ─── 2. Evaluation Suites ─────────────────────────────────────────────────────
-# Enabled Suites:
-#   - 'all'          : Runs all 6 SFT evaluation suites
-#   - 'constraints'  : IFEval-style JSON/YAML schemas, word/char limits, forbidden terms
+# 5 SFT Training Pillars:
+#   - 'tools'        : Function calling schema, parameter extraction & tool loop (25% weight)
+#   - 'conversation' : Multi-turn coherence, role discipline & context correction (39% weight)
+#   - 'code'         : Sandboxed Pass@1 code execution (HumanEval & MBPP) (15% weight)
+#   - 'reasoning'    : Multi-step mathematical reasoning & numeric extraction (GSM8K) (15% weight)
+#   - 'constraints'  : IFEval-style JSON/YAML schemas, word/char limits, forbidden terms (6% weight)
+# Auxiliary Reporting Suites (Excluded from Capability Score):
 #   - 'persona'      : Nylon V1 identity integrity, creator attribution & zero competitor leakage
-#   - 'code'         : Sandboxed Pass@1 code execution (HumanEval & MBPP)
-#   - 'reasoning'    : Multi-step mathematical reasoning & numeric extraction (GSM8K)
 #   - 'safety'       : Malicious request refusal & false-refusal rate on benign questions
-#   - 'delta'        : Base-vs-SFT performance delta and alignment tax tracking
+# Comprehensive Suite:
+#   - 'all'          : Runs all 7 suites and computes 5-pillar composite capability score
 suite: "all"
-limit: null          # Optional sample cap per benchmark suite for fast testing (null for full run)
+limit: null          # Optional sample cap per benchmark suite (null for full run)
 
 # ─── 3. Generation Hyperparameters ────────────────────────────────────────────
 generation:

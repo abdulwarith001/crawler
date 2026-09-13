@@ -12,11 +12,10 @@ from llm.dpo.data.models import DPOPreferencePair
 from llm.dpo.data.adapters import (
     BaseDPOAdapter,
     LocalJSONLDPOAdapter,
-    SyntheticSeedDPOAdapter,
     HuggingFaceDPOAdapter,
     NylonIdentityDPOAdapter,
 )
-from llm.dpo.data.dedup import DPODeduplicator, DPOIdentityFilter
+from llm.dpo.data.dedup import DPODeduplicator, DPOIdentityFilter, PillarQualityFilter
 from llm.dpo.data.splitting import DPOSplitter
 from llm.dpo.data.manifest import DPODatasetManifestManager
 
@@ -86,15 +85,11 @@ class DPODataPipeline:
         print("=" * 75)
 
         if not self.sources:
-            print("[DPO Pipeline] No sources registered. Adding synthetic fallback...")
-            self.add_source(SyntheticSeedDPOAdapter(), pillar="synthetic")
+            raise RuntimeError(
+                "[DPO Pipeline] No sources registered. Configure sources in dpo_data.yaml before running."
+            )
 
-        # 0. Always inject Nylon Identity Anchor Pairs (Created by Abdulwarith)
         raw_pairs: List[DPOPreferencePair] = []
-        identity_adapter = NylonIdentityDPOAdapter()
-        identity_pairs = identity_adapter.load_pairs()
-        print(f"  • Injected {len(identity_pairs)} Nylon V1 Identity Anchor Pairs [Created by Abdulwarith]")
-        raw_pairs.extend(identity_pairs)
 
         # 1. Ingestion across all registered pillar sources
         for src in self.sources:
@@ -102,11 +97,14 @@ class DPODataPipeline:
             pillar = src["pillar"]
             quota = src["max_quota"]
             loaded = adapter.load_pairs(max_quota=quota)
-            print(f"  • Ingested {len(loaded):,} pairs from {adapter.__class__.__name__} [Pillar: {pillar}]")
-            raw_pairs.extend(loaded)
+            filtered = PillarQualityFilter.filter_pairs_for_pillar(loaded, pillar)
+            print(f"  • Ingested {len(loaded):,} raw -> {len(filtered):,} validated pairs from {adapter.__class__.__name__} [Pillar: {pillar}]")
+            raw_pairs.extend(filtered)
 
         if not raw_pairs:
-            raw_pairs = SyntheticSeedDPOAdapter().load_pairs()
+            raise RuntimeError(
+                "[DPO Pipeline] Zero pairs collected after ingestion. Check source configurations."
+            )
 
         # 2. Strict Competitor Identity Scrubbing & Global Deduplication
         print("\n[DPO Pipeline] Applying strict 3rd-party identity scrubber and deduplication...")

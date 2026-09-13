@@ -8,7 +8,6 @@
 # ==============================================================================
 
 preset: 1b
-version: v3_pilot
 checkpoint_dir: checkpoints/v3_pilot
 tokenizer_path: models/v3/tokenizer
 

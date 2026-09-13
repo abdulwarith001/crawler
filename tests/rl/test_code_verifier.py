@@ -43,7 +43,7 @@ class TestCodingVerifier(unittest.TestCase):
         resp = "<solution>\ndef is_even(n):\n    return False\n</solution>"
         res = self.verifier.verify(self.problem, resp)
         self.assertFalse(res.passed)
-        self.assertEqual(res.reward, 0.0)
+        self.assertEqual(res.reward, 0.3)
         self.assertIn("Execution failed", res.feedback)
 
     def test_syntax_error(self):
@@ -57,7 +57,7 @@ class TestCodingVerifier(unittest.TestCase):
         resp = "<solution>\ndef is_even(n):\n    while True:\n        pass\n</solution>"
         res = self.verifier.verify(self.problem, resp)
         self.assertFalse(res.passed)
-        self.assertEqual(res.reward, 0.0)
+        self.assertEqual(res.reward, 0.1)
         self.assertIn("TimeLimitExceeded", res.feedback)
 
 

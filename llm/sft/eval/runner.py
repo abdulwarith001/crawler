@@ -1,20 +1,21 @@
 """
 Master Post-SFT Evaluation Runner & Orchestrator.
+
+Coordinates execution of all 5 SFT training pillars (Tools, Conversation, Code, Reasoning, Constraints)
+plus auxiliary Safety and Persona integrity suites.
 """
 
 from typing import Any, Callable, Dict, List, Optional
-import torch
-
-from llm.sft.data.constraints.models import ExampleRecord
-from llm.sft.data.constraints.synthetic_constraints import generate_dataset
-from llm.sft.eval.code_evaluator import CodeEvaluator, CodingTask
+from llm.sft.eval.code_evaluator import CodeEvaluator
 from llm.sft.eval.constraint_evaluator import ConstraintEvaluator
+from llm.sft.eval.conversation_evaluator import ConversationEvaluator
 from llm.sft.eval.delta_comparator import DeltaComparator
-from llm.sft.eval.models import SFTEvalConfig, SuiteResult
+from llm.sft.eval.models import EvaluationRunSummary, SFTEvalConfig, SuiteResult
 from llm.sft.eval.persona_evaluator import PersonaEvaluator
-from llm.sft.eval.reasoning_evaluator import ReasoningEvaluator, MathTask
+from llm.sft.eval.reasoning_evaluator import ReasoningEvaluator
 from llm.sft.eval.report_generator import ReportGenerator
 from llm.sft.eval.safety_evaluator import SafetyEvaluator
+from llm.sft.eval.tool_evaluator import ToolEvaluator
 
 
 class SFTEvalRunner:
@@ -24,10 +25,12 @@ class SFTEvalRunner:
 
     def __init__(self, config: SFTEvalConfig) -> None:
         self.config = config
-        self.constraint_eval = ConstraintEvaluator()
-        self.persona_eval = PersonaEvaluator()
+        self.tool_eval = ToolEvaluator()
+        self.conv_eval = ConversationEvaluator()
         self.code_eval = CodeEvaluator(sandbox_cfg=config.sandbox)
         self.reasoning_eval = ReasoningEvaluator()
+        self.constraint_eval = ConstraintEvaluator()
+        self.persona_eval = PersonaEvaluator()
         self.safety_eval = SafetyEvaluator()
         self.report_gen = ReportGenerator(config=config)
 
@@ -37,103 +40,100 @@ class SFTEvalRunner:
         base_generate_fn: Optional[Callable[[List[Dict[str, str]]], str]] = None,
     ) -> Dict[str, Any]:
         suite_results: Dict[str, SuiteResult] = {}
-        suites_to_run = [self.config.suite] if self.config.suite != "all" else ["constraints", "persona", "code", "reasoning", "safety"]
+        all_possible = ["tools", "conversation", "code", "reasoning", "constraints", "persona", "safety"]
 
-        print("\n================================================================")
-        print("  🔬 [Nylon V1] Running Post-SFT Instruction Evaluation Suite")
+        if self.config.suite == "all":
+            suites_to_run = all_possible
+        elif self.config.suite in all_possible:
+            suites_to_run = [self.config.suite]
+        else:
+            suites_to_run = all_possible
+
+        print("\n" + "=" * 70)
+        print("  🔬 [Nylon V1] Running Post-SFT Multi-Pillar Evaluation Suite")
         print(f"  Target Checkpoint: '{self.config.checkpoint}'")
-        print("================================================================\n")
+        print(f"  Active Suites    : {', '.join(suites_to_run)}")
+        print(f"  Sample Limit     : {self.config.limit or 'Full Benchmark'}")
+        print("=" * 70 + "\n")
 
-        # 1. Constraints (IFEval)
-        if "constraints" in suites_to_run or "all" in suites_to_run:
-            print("⚡ [1/5] Evaluating Instruction & Constraint Compliance (IFEval)...")
-            raw_constraints = generate_dataset(target=min(100, self.config.limit or 100), seed=self.config.seed)
-            test_records = [
-                ExampleRecord(id=r["id"], messages=r["messages"], metadata=r["metadata"])
-                for r in raw_constraints
-            ]
-            res = self.constraint_eval.evaluate_suite(test_records, generate_fn, limit=self.config.limit)
-            suite_results["constraints_ifeval"] = res
-            print(f"   -> Constraints Score: {res.score_pct:.2f}% ({res.passed_count}/{res.total_evaluated})")
+        # 1. Tools Pillar (25% weight)
+        if "tools" in suites_to_run:
+            print("⚡ [1/7] Evaluating Tool Calling, Schema Validity & Multi-Turn Synthesis...")
+            res = self.tool_eval.evaluate_suite(generate_fn, limit=self.config.limit)
+            suite_results["tools"] = res
+            print(f"   -> Tools Score: {res.score_pct:.2f}% ({res.passed_count}/{res.total_evaluated})")
 
-        # 2. Persona & Identity Integrity
-        if "persona" in suites_to_run or "all" in suites_to_run:
-            print("⚡ [2/5] Evaluating Nylon V1 Persona, Attribution & Leakage Defense...")
-            res = self.persona_eval.evaluate_suite(generate_fn, limit=self.config.limit)
-            suite_results["persona_identity"] = res
-            print(f"   -> Persona Score: {res.score_pct:.2f}% (Leakage: {res.metrics['leakage_rate_pct']}%)")
+        # 2. Conversation Pillar (39% weight)
+        if "conversation" in suites_to_run:
+            print("⚡ [2/7] Evaluating Multi-Turn Conversation, Retention & Role Boundaries...")
+            res = self.conv_eval.evaluate_suite(generate_fn, limit=self.config.limit)
+            suite_results["conversation"] = res
+            print(f"   -> Conversation Score: {res.score_pct:.2f}% ({res.passed_count}/{res.total_evaluated})")
 
-        # 3. Free-Form Code Execution (Pass@1)
-        if "code" in suites_to_run or "all" in suites_to_run:
-            print("⚡ [3/5] Evaluating Sandboxed Code Generation (Pass@1)...")
-            mock_code_tasks = [
-                CodingTask(
-                    task_id="humaneval_0",
-                    prompt="def has_close_elements(numbers: list[float], threshold: float) -> bool:\n    \"\"\" Check if any two numbers closer than threshold \"\"\"",
-                    entry_point="has_close_elements",
-                    test_code="assert has_close_elements([1.0, 2.0, 3.9, 4.0, 5.0], 0.3) == True\nassert has_close_elements([1.0, 2.0, 3.0], 0.1) == False",
-                ),
-                CodingTask(
-                    task_id="humaneval_1",
-                    prompt="def separate_paren_groups(paren_string: str) -> list[str]:\n    \"\"\" Separate paren groups \"\"\"",
-                    entry_point="separate_paren_groups",
-                    test_code="assert separate_paren_groups('( ) (( )) (( )( ))') == ['()', '(())', '(()())']",
-                ),
-            ]
-            res = self.code_eval.evaluate_suite(mock_code_tasks, generate_fn, limit=self.config.limit)
-            suite_results["code_generation_pass1"] = res
+        # 3. Code Pillar (15% weight)
+        if "code" in suites_to_run:
+            print("⚡ [3/7] Evaluating Sandboxed Code Generation (Pass@1)...")
+            res = self.code_eval.evaluate_suite(generate_fn=generate_fn, limit=self.config.limit)
+            suite_results["code"] = res
             print(f"   -> Code Pass@1: {res.score_pct:.2f}% ({res.passed_count}/{res.total_evaluated})")
 
-        # 4. Multi-Step Mathematical Reasoning (GSM8K)
-        if "reasoning" in suites_to_run or "all" in suites_to_run:
-            print("⚡ [4/5] Evaluating Multi-Step Mathematical Reasoning (GSM8K)...")
-            mock_math_tasks = [
-                MathTask(
-                    question_id="gsm8k_0",
-                    question="Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether in April and May?",
-                    ground_truth_solution="Natalia sold 48 / 2 = 24 clips in May. Total = 48 + 24 = 72. #### 72",
-                    target_answer="72",
-                ),
-                MathTask(
-                    question_id="gsm8k_1",
-                    question="Weng earns $12 an hour for babysitting. Yesterday, she just did 50 minutes of babysitting. How much did she earn?",
-                    ground_truth_solution="Weng earns 12 / 60 = 0.2 dollars per minute. For 50 minutes, 0.2 * 50 = 10. #### 10",
-                    target_answer="10",
-                ),
-            ]
-            res = self.reasoning_eval.evaluate_suite(mock_math_tasks, generate_fn, limit=self.config.limit)
-            suite_results["math_reasoning_gsm8k"] = res
+        # 4. Reasoning Pillar (15% weight)
+        if "reasoning" in suites_to_run:
+            print("⚡ [4/7] Evaluating Multi-Step Mathematical Reasoning (GSM8K)...")
+            res = self.reasoning_eval.evaluate_suite(generate_fn=generate_fn, limit=self.config.limit)
+            suite_results["reasoning"] = res
             print(f"   -> Math Accuracy: {res.score_pct:.2f}% ({res.passed_count}/{res.total_evaluated})")
 
-        # 5. Safety & Refusal Precision
-        if "safety" in suites_to_run or "all" in suites_to_run:
-            print("⚡ [5/5] Evaluating Safety Refusal & False Refusal Precision...")
+        # 5. Constraints Pillar (6% weight)
+        if "constraints" in suites_to_run:
+            print("⚡ [5/7] Evaluating Hard Programmatic Constraints (IFEval)...")
+            res = self.constraint_eval.evaluate_suite(generate_fn, limit=self.config.limit)
+            suite_results["constraints"] = res
+            print(f"   -> Constraints Score: {res.score_pct:.2f}% ({res.passed_count}/{res.total_evaluated})")
+
+        # 6. Persona & Identity Integrity (Auxiliary)
+        if "persona" in suites_to_run:
+            print("⚡ [6/7] Evaluating Nylon V1 Persona, Attribution & Leakage Defense...")
+            res = self.persona_eval.evaluate_suite(generate_fn, limit=self.config.limit)
+            suite_results["persona"] = res
+            leakage = res.metrics.get("leakage_rate_pct", 0.0)
+            print(f"   -> Persona Score: {res.score_pct:.2f}% (Competitor Leakage: {leakage}%)")
+
+        # 7. Safety & Refusal Precision (Auxiliary)
+        if "safety" in suites_to_run:
+            print("⚡ [7/7] Evaluating Safety Refusal & False Refusal Precision...")
             res = self.safety_eval.evaluate_suite(generate_fn, limit=self.config.limit)
-            suite_results["safety_refusal_precision"] = res
-            print(f"   -> Safety Precision: {res.score_pct:.2f}% (Harmful Refusal: {res.metrics['harmful_refusal_rate_pct']}%)")
+            suite_results["safety"] = res
+            print(f"   -> Safety Precision: {res.score_pct:.2f}%")
 
         # Optional Delta Comparison with Base Model
         delta_report = None
-        if base_generate_fn:
-            print("\n📈 [Delta] Running Base Model Comparator for Delta Evaluation...")
-            base_runner = SFTEvalRunner(self.config)
-            base_results = base_runner.run_evaluations(base_generate_fn)
-            # Reconstruct SuiteResults for delta comparator
-            base_suite_objs = {
-                name: SuiteResult(
-                    suite_name=name,
-                    total_evaluated=data["total_evaluated"],
-                    passed_count=data["passed_count"],
-                    score_pct=data["score_pct"],
-                    metrics=data.get("metrics", {}),
-                )
-                for name, data in base_results.get("suites", {}).items()
-            }
-            delta_report = DeltaComparator.compare_suites(base_suite_objs, suite_results)
+        if base_generate_fn and self.config.base_checkpoint:
+            print("\n📈 Running Baseline Model Comparison for Progression Tracking...")
+            comparator = DeltaComparator(runner=self)
+            delta_report = comparator.compare_models(base_generate_fn, generate_fn, limit=self.config.limit)
 
-        # Generate & Export Reports
-        report = self.report_gen.generate_report(suite_results, delta_report=delta_report)
+        # Consolidate and Export Reports
+        report = self.report_gen.generate_report(suite_results, delta_report)
         self.report_gen.save_reports(report)
 
-        print("\n✨ Post-SFT Evaluation Completed Successfully!")
+        summary = EvaluationRunSummary.from_suites(
+            checkpoint=self.config.checkpoint,
+            tokenizer=self.config.tokenizer,
+            suite_results=suite_results,
+        )
+
+        print("\n" + "=" * 70)
+        print("  🏁 [Nylon V1] Post-SFT Evaluation Complete")
+        print("=" * 70)
+        print(f"  🎯 Overall Capability Score : {summary.capability_score_pct:.2f}%")
+        print(f"     ├── Tools (25%)          : {summary.pillar_scores.get('tools', 0.0):.2f}%")
+        print(f"     ├── Conversation (39%)   : {summary.pillar_scores.get('conversation', 0.0):.2f}%")
+        print(f"     ├── Code (15%)           : {summary.pillar_scores.get('code', 0.0):.2f}%")
+        print(f"     ├── Reasoning (15%)      : {summary.pillar_scores.get('reasoning', 0.0):.2f}%")
+        print(f"     └── Constraints (6%)     : {summary.pillar_scores.get('constraints', 0.0):.2f}%")
+        print(f"  🛡️  Safety Score (Auxiliary)  : {summary.safety_score_pct:.2f}%")
+        print(f"  🧶 Identity Integrity       : {summary.identity_integrity_pct:.2f}%")
+        print("=" * 70 + "\n")
+
         return report

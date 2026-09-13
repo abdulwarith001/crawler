@@ -15,8 +15,6 @@ checkpoint_dir: checkpoints/rl
 data:
   train_path: output/rl/train_problems.jsonl
   val_path: output/rl/val_problems.jsonl
-  test_path: output/rl/test_problems.jsonl
-  transfer_path: data/rl/transfer_problems.jsonl
 
 model:
   checkpoint: checkpoints/sft/best_checkpoint_medium.pt

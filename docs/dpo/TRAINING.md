@@ -26,20 +26,22 @@ $$\mathcal{L}_{\text{DPO}}(\theta; \pi_{\text{ref}}) = -\mathbb{E}_{(x, y_w, y_l
 
 ---
 
-## ⚙️ 3. Configuration Reference (`config/yaml/dpo.yaml`)
+## ⚙️ 3. Configuration Reference (`config/yaml/dpo/dpo.yaml`)
 
 ```yaml
-starting_checkpoint: "checkpoints/sft/best_checkpoint_medium.pt"
-reference_checkpoint: "checkpoints/sft/best_checkpoint_medium.pt"
+starting_checkpoint: "checkpoints/rl/best.pt"
+reference_checkpoint: "checkpoints/rl/best.pt"
 output_dir: "checkpoints/dpo"
-context_length: 2048
+context_length: 4096
 
 beta: 0.1
+length_normalization: true
 learning_rate: 5.0e-6
 min_learning_rate: 5.0e-7
 weight_decay: 0.01
 warmup_steps: 100
 epochs: 1
+max_steps: 2500
 
 micro_batch_size: 2
 gradient_accumulation_steps: 4
@@ -50,7 +52,7 @@ log_interval: 10
 eval_interval: 100
 checkpoint_interval: 500
 max_checkpoints_to_keep: 3
-early_stopping_patience: 3
+early_stopping_patience: null
 ```
 
 ---
@@ -61,10 +63,10 @@ early_stopping_patience: 3
 ```bash
 NCCL_P2P_DISABLE=1 NCCL_IB_DISABLE=1 PYTHONPATH=. torchrun --nproc_per_node=2 \
   -m cli.dpo.train.train_dpo \
-  --config config/yaml/dpo.yaml
+  --config config/yaml/dpo/dpo.yaml
 ```
 
 ### Single GPU / Dry-Run Testing:
 ```bash
-PYTHONPATH=. python3 cli/dpo/train/train_dpo.py --config config/yaml/dpo.yaml --dry_run --max_steps 5
+PYTHONPATH=. python3 cli/dpo/train/train_dpo.py --config config/yaml/dpo/dpo.yaml --dry_run --max_steps 5
 ```

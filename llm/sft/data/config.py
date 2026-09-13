@@ -118,7 +118,9 @@ class SFTDataPipelineConfig:
     config_hash: str = ""
 
     @classmethod
-    def load(cls, config_path: str = "config/yaml/sft_data.yaml") -> "SFTDataPipelineConfig":
+    def load(cls, config_path: str = "config/yaml/sft/sft_data.yaml") -> "SFTDataPipelineConfig":
+        from llm.config.yaml_config import resolve_yaml_path
+        config_path = resolve_yaml_path(config_path, subfolder="sft")
         if not os.path.exists(config_path):
             raise FileNotFoundError(f"SFT Data config file '{config_path}' not found.")
 

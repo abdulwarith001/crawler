@@ -13,7 +13,7 @@ Configured in [config/yaml/rl/rl_data.yaml](file:///Users/engmare/personal-proje
 | Pillar | Weight | Sourcing & Characteristics | Capabilities Evaluated |
 | :--- | :---: | :--- | :--- |
 | **1. Tools** | **35%** | `output/custom_tools/anneal.jsonl` | Function argument schema validation, parallel tool calling, sequential chaining, hard negatives (prohibiting tools when unneeded). |
-| **2. Constraints** | **25%** | `output/sft/raw_cache/synthetic_constraints.jsonl` | Negative constraints ("never use X"), exact bullet counts, word limits, and strict JSON schemas. |
+| **2. Constraints** | **25%** | Google Research IFEval (Instruction-Following Evaluation) | Negative constraints ("never use X", forbidden punctuation), exact bullet counts, word limits, and strict JSON schemas. |
 | **3. Coding** | **20%** | Google Research MBPP (Mostly Basic Python Problems) | Real Python function synthesis evaluated in isolated sandbox with hidden `assert` unit tests. |
 | **4. Mathematics** | **20%** | OpenAI GSM8K (Grade School Math) | Multi-step word problems, arithmetic reasoning, and deterministic numerical ground truths. |
 

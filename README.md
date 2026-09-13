@@ -247,13 +247,13 @@ Transform base pretrained models into **Nylon V1**, an instruction-following con
 
 ```bash
 # 1. Build Multi-Pillar 50k SFT Dataset (Code 35%, Reasoning 30%, Chat 25%, Constraints 10%)
-python -m cli.sft.data.build_dataset --config config/yaml/sft_data.yaml --target 50000
+python -m cli.sft.data.build_dataset --config config/yaml/sft/sft_data.yaml --target 50000
 
 # 2. Train SFT Model (Loss-masked on assistant turns)
-python -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+python -m cli.sft.train.train_sft --config config/yaml/sft/sft.yaml
 
 # 3. Run Post-SFT Instruction & Generation Evaluation (IFEval, Persona, Code Sandbox, Math, Safety)
-python -m cli.sft.eval --config config/yaml/sft_eval.yaml
+python -m cli.sft.eval --config config/yaml/sft/sft_eval.yaml
 
 # 4. Interactive Streaming Chat REPL
 python -m cli.generate.chat --checkpoint checkpoints/sft/nylon_v1_final.pt

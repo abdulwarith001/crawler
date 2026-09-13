@@ -42,14 +42,13 @@ def binary_search(arr, target):
 
 ---
 
-## ⚙️ Configuration (`config/yaml/sft.yaml`)
+## ⚙️ Configuration (`config/yaml/sft/sft.yaml`)
 
 ```yaml
 # --- Model & Checkpoint Settings ---
-checkpoint: checkpoints/v2/best_checkpoint_medium.pt
-preset: medium
-tokenizer: models/v2/tokenizer
-context_length: 2048
+checkpoint: checkpoints/best_checkpoint.pt
+tokenizer: models/v3/tokenizer
+context_length: 4096
 
 # --- Dataset Paths ---
 dataset: output/sft/final/train.jsonl
@@ -81,24 +80,24 @@ output_dir: checkpoints
 
 ### 1. Single-GPU / Local Training:
 ```bash
-PYTHONPATH=. python3 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+PYTHONPATH=. python3 -m cli.sft.train.train_sft --config config/yaml/sft/sft.yaml
 ```
 
 ### 2. Multi-GPU Distributed Data Parallel (DDP) Training:
 ```bash
 # 2 GPUs:
-PYTHONPATH=. torchrun --nproc_per_node=2 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+PYTHONPATH=. torchrun --nproc_per_node=2 -m cli.sft.train.train_sft --config config/yaml/sft/sft.yaml
 
 # 4 GPUs:
-PYTHONPATH=. torchrun --nproc_per_node=4 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+PYTHONPATH=. torchrun --nproc_per_node=4 -m cli.sft.train.train_sft --config config/yaml/sft/sft.yaml
 
 # 8 GPUs (Full Node):
-PYTHONPATH=. torchrun --nproc_per_node=8 -m cli.sft.train.train_sft --config config/yaml/sft.yaml
+PYTHONPATH=. torchrun --nproc_per_node=8 -m cli.sft.train.train_sft --config config/yaml/sft/sft.yaml
 ```
 
 ### 3. Run Post-SFT Benchmarking & Evaluation:
 ```bash
-PYTHONPATH=. python3 -m cli.sft.eval --config config/yaml/sft_eval.yaml
+PYTHONPATH=. python3 -m cli.sft.eval --config config/yaml/sft/sft_eval.yaml
 ```
 
 ### 4. Interactive Streaming Multi-Turn Terminal Chat:

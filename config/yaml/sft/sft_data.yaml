@@ -4,11 +4,10 @@
 #
 # Usage:
 #   python -m cli.sft.data.build_dataset
-#   python -m cli.sft.data.build_dataset --config config/yaml/sft_data.yaml --target 50000
+#   python -m cli.sft.data.build_dataset --config config/yaml/sft/sft_data.yaml --target 50000
 # ==============================================================================
 
 # ─── 1. General Dataset Targets & Directories ─────────────────────────────────
-version: "2.0.0"
 target_examples: 60000 # Target total curated samples in final dataset
 validation_split: 0.05 # 5% for validation loss tracking (3,000 samples)
 seed: 42 # Deterministic PRNG seed for shuffling & sampling
@@ -21,31 +20,16 @@ tokenizer_path: "models/v3/tokenizer" # Real 65k BPE Tokenizer with tool and rea
 # Behavior-Optimized Split: 35% Conversation, 25% Tools, 15% Reasoning, 15% Code, 10% Constraints
 pillars:
   conversation:
-    weight: 0.35 # 35% Multi-Turn General Instruction & Conversational Dynamics (21,000 samples)
+    weight: 0.39 # 39% Multi-Turn General Instruction & Conversational Dynamics (23,400 samples)
     sources:
       - name: "ultrachat"
         adapter: "messages"
         url: "https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k/resolve/main/data/train_sft-00000-of-00003-a3ecf92756993583.parquet"
         format: "parquet"
-        max_quota: 20000
+        max_quota: 25000
         pillar: "conversation"
         capabilities:
           ["multi_turn_chat", "editing", "summarization", "structured_dialogue", "clarification"]
-
-      - name: "communication_behavior"
-        adapter: "messages"
-        generator: "communication_behavior"
-        format: "jsonl"
-        max_quota: 1000
-        pillar: "conversation"
-        capabilities:
-          [
-            "technical_rigor",
-            "first_principles_analogies",
-            "intelligent_wit",
-            "anti_sycophancy",
-            "contextual_restraint",
-          ]
 
   tools:
     weight: 0.25 # 25% Tool & Function Calling Trajectories (15,000 samples)
@@ -106,13 +90,13 @@ pillars:
           ["code_generation", "algorithms", "debugging", "code_review"]
 
   constraints:
-    weight: 0.10 # 10% Instruction Following & Constraint Compliance (6,000 samples)
+    weight: 0.06 # 6% Strict Instruction, System Prompts & Negative Constraints (3,600 samples)
     sources:
       - name: "custom_identity"
         adapter: "messages"
         generator: "nylon_identity"
         format: "jsonl"
-        max_quota: 500 # Identity and attribution
+        max_quota: 100
         pillar: "constraints"
         capabilities:
           [
@@ -121,21 +105,19 @@ pillars:
             "creator_attribution",
             "adversarial_resistance",
           ]
-      - name: "synthetic_constraints"
+      - name: "tulu_constraints"
         adapter: "messages"
-        generator: "synthetic_constraints"
-        format: "jsonl"
-        max_quota: 5500
+        url: "https://huggingface.co/datasets/allenai/tulu-3-sft-mixture/resolve/main/data/train-00000-of-00006.parquet"
+        format: "parquet"
+        max_quota: 5000
         pillar: "constraints"
         capabilities:
           [
-            "json_formatting",
-            "yaml_formatting",
-            "length_limits",
-            "code_only",
-            "no_explanation",
-            "table_generation",
-            "safety_refusal",
+            "complex_instruction_following",
+            "format_compliance",
+            "negative_constraints",
+            "structured_output",
+            "length_control",
           ]
 
 # ─── 3. Normalization & Quality Policies ──────────────────────────────────────

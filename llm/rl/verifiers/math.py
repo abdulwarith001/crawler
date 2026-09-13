@@ -41,10 +41,17 @@ class MathVerifier(Verifier):
             boxed = re.findall(r"\\boxed\{([^{}]+)\}", candidate)
             if boxed:
                 return boxed[-1].strip()
+            # If candidate contains #### <num>, extract inner
+            hash_in_sol = re.findall(r"####\s*([-\w\./\+=\*]+)", candidate)
+            if hash_in_sol:
+                return hash_in_sol[-1].strip()
             # If candidate has multiple lines, take the last non-empty line
             lines = [l.strip() for l in candidate.splitlines() if l.strip()]
             if lines:
-                return lines[-1]
+                last_line = lines[-1]
+                if "####" in last_line:
+                    return last_line.split("####")[-1].strip()
+                return last_line
             return candidate
 
         # 2. Check \boxed{...}

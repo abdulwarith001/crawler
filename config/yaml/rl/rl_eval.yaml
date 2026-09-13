@@ -1,0 +1,50 @@
+# ==============================================================================
+# 🔬 Post-RL Verifiable Reasoning Evaluation Platform Configuration (Nylon V1)
+# ==============================================================================
+#
+# Usage:
+#   python -m cli.rl.evaluate.evaluate_verifiable_rl --config config/yaml/rl/rl_eval.yaml
+#   python -m cli.rl.evaluate.evaluate_verifiable_rl --config config/yaml/rl/rl_eval.yaml --limit 10
+#   python -m cli.rl.evaluate.evaluate_verifiable_rl --dry_run
+# ==============================================================================
+
+# ─── 1. Model & Baseline Checkpoints ──────────────────────────────────────────
+checkpoint: "checkpoints/rl/best.pt"
+baseline_checkpoint: "checkpoints/sft/best_checkpoint_medium.pt"  # Stage 2 SFT baseline for delta tracking
+tokenizer_dir: "models/v3/tokenizer"
+output_dir: "evaluations/rl"
+
+# ─── 2. Held-Out Evaluation Dataset ───────────────────────────────────────────
+dataset_path: "output/rl/test_problems.jsonl"
+limit: null                  # Optional problem cap (null for full held-out benchmark)
+
+# ─── 3. The 4 Verifiable RL Pillars & Weights ─────────────────────────────────
+# Composite Score = 0.40 * Tools + 0.30 * Mathematics + 0.20 * Coding + 0.10 * Constraints
+pillars:
+  tools:
+    weight: 0.40             # Function argument schemas, anti-hallucination, multi-turn
+  constraints:
+    weight: 0.10             # Google Research IFEval: negative constraints, bullet counts, word bounds
+  coding:
+    weight: 0.20             # Google Research MBPP: Python sandbox unit test assertions
+  mathematics:
+    weight: 0.30             # OpenAI GSM8K: multi-step word problems, exact numeric ground truths
+
+# ─── 4. Multi-Attempt Reflection & Generation Settings ─────────────────────────
+attempts:
+  max_attempts: 3            # Pass@1 vs Pass@3 reflection measurement
+  feedback_enabled: true     # Injects verifier failure diagnostic into retry attempts
+
+generation:
+  temperature: 0.0           # Greedy sampling for deterministic, scientific reproducibility
+  top_p: 1.0
+  max_new_tokens: 512
+
+# ─── 5. Sandboxed Code Execution Limits ────────────────────────────────────────
+sandbox:
+  timeout_seconds: 3.0       # Execution timeout per generated code test
+  memory_limit_mb: 512       # Memory ceiling for subprocess container
+  network_enabled: false     # Isolated offline execution
+
+device: "auto"               # 'auto', 'cuda', 'mps', 'cpu'
+seed: 42

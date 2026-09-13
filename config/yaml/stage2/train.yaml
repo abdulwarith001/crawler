@@ -8,7 +8,6 @@
 # ==============================================================================
 
 preset: 1b
-version: v3
 checkpoint_dir: checkpoints/v3_specialist
 resume_checkpoint: checkpoints/v3_base/latest.pt
 tokenizer_path: models/v3/tokenizer

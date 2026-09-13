@@ -122,7 +122,7 @@ def main():
     tokenizer = Tokenizer.load(tokenizer_dir) if os.path.exists(tokenizer_dir) else Tokenizer()
 
 
-    starting_ckpt = args.checkpoint or model_cfg.get("checkpoint", "checkpoints/dpo/final.pt")
+    starting_ckpt = args.checkpoint or model_cfg.get("checkpoint", "checkpoints/sft/best_checkpoint_medium.pt")
     ref_ckpt = args.reference_checkpoint or model_cfg.get("reference_checkpoint", starting_ckpt)
 
     if args.dry_run:
@@ -152,8 +152,8 @@ def main():
         reference_model, _ = load_model_from_checkpoint(ref_ckpt, device)
 
     # Load problem dataset
-    train_data_path = args.dataset_path or cfg.get("data", {}).get("train_path", "data/rl/train_problems.jsonl")
-    eval_data_path = args.eval_dataset_path or cfg.get("data", {}).get("val_path", "data/rl/val_problems.jsonl")
+    train_data_path = args.dataset_path or cfg.get("data", {}).get("train_path", "output/rl/train_problems.jsonl")
+    eval_data_path = args.eval_dataset_path or cfg.get("data", {}).get("val_path", "output/rl/val_problems.jsonl")
 
     train_dataset = RLProblemDataset(train_data_path)
     eval_dataset = RLProblemDataset(eval_data_path) if os.path.exists(eval_data_path) else None

@@ -2,7 +2,7 @@
 DPO Validation & Benchmark Evaluator.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
@@ -34,6 +34,7 @@ class DPOEvaluator:
         total_chosen_reward = 0.0
         total_rejected_reward = 0.0
         num_batches = 0
+        domain_metrics: Dict[str, Dict[str, List[float]]] = {}
 
         with torch.no_grad():
             for batch in dataloader:
@@ -69,13 +70,34 @@ class DPOEvaluator:
                 total_rejected_reward += metrics["rejected_reward"].item()
                 num_batches += 1
 
+                # Track per-domain telemetry (separating identity from safety)
+                if "domains" in batch:
+                    domains = batch["domains"]
+                    chosen_rewards = loss_fn.beta * (policy_chosen_logps - ref_chosen_logps)
+                    rejected_rewards = loss_fn.beta * (policy_rejected_logps - ref_rejected_logps)
+                    margins = (chosen_rewards - rejected_rewards).detach().cpu().tolist()
+                    accs = (chosen_rewards > rejected_rewards).float().detach().cpu().tolist()
+
+                    for dom, acc, marg in zip(domains, accs, margins):
+                        if dom not in domain_metrics:
+                            domain_metrics[dom] = {"accuracy": [], "margin": []}
+                        domain_metrics[dom]["accuracy"].append(acc)
+                        domain_metrics[dom]["margin"].append(marg)
+
         if num_batches == 0:
             return {}
 
-        return {
+        results = {
             "eval_dpo_loss": round(total_loss / num_batches, 4),
             "eval_accuracy": round(total_acc / num_batches, 4),
             "eval_reward_margin": round(total_margin / num_batches, 4),
             "eval_chosen_reward": round(total_chosen_reward / num_batches, 4),
             "eval_rejected_reward": round(total_rejected_reward / num_batches, 4),
         }
+
+        for dom, stats in domain_metrics.items():
+            if stats["accuracy"]:
+                results[f"eval_{dom}_accuracy"] = round(sum(stats["accuracy"]) / len(stats["accuracy"]), 4)
+                results[f"eval_{dom}_margin"] = round(sum(stats["margin"]) / len(stats["margin"]), 4)
+
+        return results

@@ -199,10 +199,15 @@ class VerifiableRLTrainer:
         if isinstance(ret_cfg, dict):
             ret_cfg = SimpleNamespace(**ret_cfg)
 
+        # Prevent double-counting KL if GRPO already regularizes token-level KL
+        ret_kl_weight = getattr(ret_cfg, "kl_weight", 0.02) if getattr(ret_cfg, "enabled", True) else 0.0
+        if algo_name == "grpo" and getattr(self.algorithm, "kl_weight", 0.0) > 0.0:
+            ret_kl_weight = 0.0
+
         self.loss_engine = VRRLLoss(
             algorithm=self.algorithm,
             kl_estimator=self.kl_estimator,
-            kl_weight=getattr(ret_cfg, "kl_weight", 0.02) if getattr(ret_cfg, "enabled", True) else 0.0,
+            kl_weight=ret_kl_weight,
             lm_weight=getattr(ret_cfg, "lm_weight", 0.05) if getattr(ret_cfg, "enabled", True) else 0.0,
         )
 
@@ -326,6 +331,38 @@ class VerifiableRLTrainer:
 
         return metrics
 
+    def evaluate_validation(self, max_problems: int = 20) -> Dict[str, float]:
+        """Evaluates model performance across held-out validation problems."""
+        if not self.eval_dataset or len(self.eval_dataset) == 0:
+            return {}
+
+        self.policy_model.eval()
+        success_first = 0
+        success_eventual = 0
+        eval_probs = self.eval_dataset.problems[:max_problems]
+
+        with torch.no_grad():
+            for prob in eval_probs:
+                v = self.get_verifier(prob.domain)
+                traj = self.retry_controller.solve_problem(
+                    problem=prob,
+                    policy=self.policy,
+                    verifier=v,
+                    model_version=f"eval_step_{self.global_step}",
+                )
+                if traj.attempts and traj.attempts[0].verifier_result.passed:
+                    success_first += 1
+                if traj.success:
+                    success_eventual += 1
+
+        self.policy_model.train()
+        n = max(1, len(eval_probs))
+        return {
+            "val_pass_at_1": success_first / n,
+            "val_pass_eventual": success_eventual / n,
+            "val_num_evaluated": len(eval_probs),
+        }
+
     def train(self, max_steps: Optional[int] = None) -> Dict[str, Any]:
         """
         Main VRRL training loop.
@@ -354,6 +391,15 @@ class VerifiableRLTrainer:
             )
             with open(os.path.join(self.output_dir, "manifest.json"), "w", encoding="utf-8") as f:
                 json.dump(manifest, f, indent=2)
+
+            # Pre-RL Baseline Validation (Step 0)
+            if self.eval_dataset:
+                print("[VRRL] Evaluating Step 0 Pre-RL Baseline on Validation Set...")
+                base_metrics = self.evaluate_validation(max_problems=20)
+                print(
+                    f"[VRRL Baseline Step 0000] Val Pass@1: {base_metrics.get('val_pass_at_1', 0.0)*100:.1f}% | "
+                    f"Val Pass@End: {base_metrics.get('val_pass_eventual', 0.0)*100:.1f}%"
+                )
 
         accumulated_trajectories: List[Trajectory] = []
         start_time = time.time()
@@ -384,7 +430,7 @@ class VerifiableRLTrainer:
                 eventual_successes += 1
 
             if self.curriculum:
-                self.curriculum.record_outcome(traj.success)
+                self.curriculum.record_outcome(traj.success, domain=problem.domain)
 
             if self.replay_buffer:
                 self.replay_buffer.add(traj)
@@ -409,6 +455,17 @@ class VerifiableRLTrainer:
                 )
                 total_tokens_processed += tokens_in_step
                 self.global_step += 1
+
+                eval_interval = int(getattr(train_cfg, "eval_interval", 50))
+                if self.eval_dataset and (self.global_step % eval_interval == 0 or self.global_step == total_steps):
+                    val_metrics = self.evaluate_validation(max_problems=20)
+                    step_metrics.update(val_metrics)
+                    if is_rank_0():
+                        print(
+                            f"[VRRL Val Step {self.global_step:04d}] "
+                            f"Val Pass@1: {val_metrics.get('val_pass_at_1', 0.0)*100:.1f}% | "
+                            f"Val Pass@End: {val_metrics.get('val_pass_eventual', 0.0)*100:.1f}%"
+                        )
 
                 step_metrics.update({
                     "step": self.global_step,

@@ -42,7 +42,7 @@ class DPODataCollator:
             rejected_labels[i, :r_len] = torch.tensor(item["rejected_labels"][:r_len], dtype=torch.long)
             rejected_attention_mask[i, :r_len] = 1
 
-        return {
+        batch_dict = {
             "chosen_input_ids": chosen_input_ids,
             "chosen_labels": chosen_labels,
             "chosen_attention_mask": chosen_attention_mask,
@@ -50,6 +50,10 @@ class DPODataCollator:
             "rejected_labels": rejected_labels,
             "rejected_attention_mask": rejected_attention_mask,
         }
+        if any("domain" in x for x in batch):
+            batch_dict["domains"] = [x.get("domain", "general") for x in batch]
+
+        return batch_dict
 
 
 def dpo_collate_fn(batch: List[Dict[str, Any]], pad_token_id: int = 0, max_seq_len: int = 2048) -> Dict[str, torch.Tensor]:

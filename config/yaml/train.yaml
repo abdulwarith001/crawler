@@ -1,7 +1,6 @@
 # Production Stage 1 Pre-training Configuration for Modern Frontier GPT Foundation Model
 # Specialized Nylon-1.35B Conversational, Instruction Following & Tool-Calling Foundation
 preset: 1b
-version: v3
 checkpoint_dir: checkpoints
 tokenizer_path: models/v3/tokenizer
 

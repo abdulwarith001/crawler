@@ -21,7 +21,7 @@ from llm.dpo.data.pipeline import DPODataPipeline
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Build Stage 3 DPO Preference Dataset")
-    parser.add_argument("--config", type=str, default="config/yaml/dpo_data.yaml", help="Path to DPO data YAML config")
+    parser.add_argument("--config", type=str, default="config/yaml/dpo/dpo_data.yaml", help="Path to DPO data YAML config")
     parser.add_argument("--output_dir", type=str, default=None, help="Override output directory")
     parser.add_argument("--train_split", type=float, default=None, help="Override train split ratio")
     parser.add_argument("--max_pairs", "--target", type=int, dest="max_pairs", default=None, help="Override maximum pairs target")
@@ -29,12 +29,17 @@ def parse_args():
     return parser.parse_args()
 
 
+from llm.config.yaml_config import resolve_yaml_path
+
+
 def main():
     args = parse_args()
 
+    cfg_path = resolve_yaml_path(args.config, subfolder="dpo")
+
     cfg = {}
-    if os.path.exists(args.config):
-        with open(args.config, "r", encoding="utf-8") as f:
+    if os.path.exists(cfg_path):
+        with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
 
     output_dir = args.output_dir or cfg.get("output_dir", "data/dpo")
@@ -73,15 +78,15 @@ def main():
                     from llm.dpo.data.adapters import NylonIdentityDPOAdapter
                     pipeline.add_source(
                         NylonIdentityDPOAdapter(),
-                        pillar="safety",
-                        max_quota=quota or 20,
-                    )
-                elif src_format in ("behavior_dpo", "witty_dpo", "behavior"):
-                    from llm.dpo.data.adapters import NylonBehaviorDPOAdapter
-                    pipeline.add_source(
-                        NylonBehaviorDPOAdapter(),
                         pillar=pillar_name,
-                        max_quota=quota or 300,
+                        max_quota=quota or 350,
+                    )
+                elif src_format == "nylon_safety":
+                    from llm.dpo.data.adapters import NylonSafetyDPOAdapter
+                    pipeline.add_source(
+                        NylonSafetyDPOAdapter(),
+                        pillar=pillar_name,
+                        max_quota=quota or 500,
                     )
                 elif src_format == "local" and src.get("file_path"):
                     pipeline.add_local_source(

@@ -12,10 +12,12 @@ from torch.utils.data import DataLoader
 from torch.utils.data.distributed import DistributedSampler
 
 from llm.config.defaults import get_preset
+from llm.config.model_config import ModelConfig
 from llm.config.yaml_config import (
     ConfigurationError,
     load_yaml_config,
     merge_cli_args,
+    resolve_yaml_path,
     save_resolved_config,
     validate_required_config,
 )
@@ -87,7 +89,7 @@ def run_sft_training(
     batch_size: int = 4,
     gradient_accumulation_steps: int = 8,
     learning_rate: float = 2e-5,
-    context_length: int = 1024,
+    context_length: Optional[int] = None,
     output_dir: str = "checkpoints",
     version: str = "v1_sft",
     seed: int = 42,
@@ -132,7 +134,22 @@ def run_sft_training(
     if not os.path.exists(checkpoint_path):
         raise FileNotFoundError(f"Stage 1 Checkpoint not found: '{checkpoint_path}'")
 
-    model_config = get_preset(preset_name, vocab_size=len(tokenizer.vocab), context_length=context_length)
+    raw_ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+    if isinstance(raw_ckpt, dict) and "model_config" in raw_ckpt and raw_ckpt["model_config"]:
+        cfg_dict = raw_ckpt["model_config"]
+        model_config = ModelConfig.from_dict(cfg_dict) if hasattr(ModelConfig, "from_dict") else ModelConfig(**cfg_dict)
+        if context_length is not None:
+            model_config.context_length = context_length
+        else:
+            context_length = getattr(model_config, "context_length", getattr(model_config, "max_seq_len", 4096))
+        if is_rank_0():
+            print(f"[TrainSFT] Inferred model architecture from Stage 1 checkpoint ({model_config.num_layers}L, {model_config.embedding_dim}D, {model_config.num_heads}H).")
+    else:
+        fallback_preset = preset_name or "1b"
+        if is_rank_0():
+            print(f"[TrainSFT] Falling back to preset '{fallback_preset}' (no model_config found in checkpoint).")
+        model_config = get_preset(fallback_preset, vocab_size=len(tokenizer.vocab), context_length=context_length)
+
     if neftune_alpha > 0.0:
         model_config.neftune_alpha = neftune_alpha
 
@@ -281,7 +298,7 @@ def run_sft_training(
 
 def main(args_list: List[str] = None) -> int:
     parser = argparse.ArgumentParser(description="Stage 2 SFT Execution Tool")
-    parser.add_argument("--config", "-cfg", type=str, default="config/yaml/sft.yaml", help="Path to SFT YAML config file")
+    parser.add_argument("--config", "-cfg", type=str, default="config/yaml/sft/sft.yaml", help="Path to SFT YAML config file")
     parser.add_argument("--checkpoint", "-c", type=str, default=None, help="Stage 1 Checkpoint path")
     parser.add_argument("--dataset", "-d", type=str, default=None, help="Path to SFT JSON/JSONL training dataset")
     parser.add_argument("--val-dataset", type=str, default=None, help="Path to SFT JSON/JSONL validation dataset")
@@ -300,13 +317,14 @@ def main(args_list: List[str] = None) -> int:
 
     args = parser.parse_args(args_list)
 
-    yaml_cfg = load_yaml_config(args.config)
+    cfg_path = resolve_yaml_path(args.config, subfolder="sft")
+    yaml_cfg = load_yaml_config(cfg_path)
     resolved = merge_cli_args(yaml_cfg, args, parser=parser, raw_args=args_list)
 
     # Validate required SFT configuration parameters
-    required = ["checkpoint", "dataset", "tokenizer", "preset", "batch_size", "learning_rate", "context_length"]
+    required = ["checkpoint", "dataset", "tokenizer", "batch_size", "learning_rate"]
     try:
-        validate_required_config(resolved, required_keys=required, config_path=args.config)
+        validate_required_config(resolved, required_keys=required, config_path=cfg_path)
     except ConfigurationError as err:
         if is_rank_0():
             print(err)
@@ -316,7 +334,7 @@ def main(args_list: List[str] = None) -> int:
     dataset_path = resolved["dataset"]
     val_dataset_path = resolved.get("val_dataset")
     tokenizer_path = resolved["tokenizer"]
-    preset_name = resolved["preset"]
+    preset_name = resolved.get("preset")
     epochs = int(resolved.get("epochs", 1))
     max_steps = resolved.get("steps")
     if max_steps is not None:
@@ -324,7 +342,9 @@ def main(args_list: List[str] = None) -> int:
     batch_size = int(resolved["batch_size"])
     ga_steps = int(resolved.get("gradient_accumulation_steps", 8))
     lr = float(resolved["learning_rate"])
-    ctx_len = int(resolved["context_length"])
+    ctx_len = resolved.get("context_length")
+    if ctx_len is not None:
+        ctx_len = int(ctx_len)
     version = resolved.get("version", "v1_sft")
     output_dir = resolved.get("output_dir", "checkpoints")
 

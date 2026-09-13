@@ -119,6 +119,7 @@ class SandboxExecutor:
                     pass
 
         start_time = time.perf_counter()
+        proc = None
         try:
             proc = subprocess.Popen(
                 cmd,
@@ -163,6 +164,7 @@ class SandboxExecutor:
                     os.killpg(proc.pid, signal.SIGKILL)
                 else:
                     proc.kill()
+                proc.wait(timeout=1.0)
             except Exception:
                 pass
             return ExecutionOutput(
@@ -184,6 +186,23 @@ class SandboxExecutor:
                 error_message=str(e),
             )
         finally:
+            if proc is not None:
+                if proc.poll() is None:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=0.5)
+                    except Exception:
+                        pass
+                if proc.stdout and not proc.stdout.closed:
+                    try:
+                        proc.stdout.close()
+                    except Exception:
+                        pass
+                if proc.stderr and not proc.stderr.closed:
+                    try:
+                        proc.stderr.close()
+                    except Exception:
+                        pass
             shutil.rmtree(temp_dir, ignore_errors=True)
 
     def _execute_docker(

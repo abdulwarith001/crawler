@@ -14,14 +14,44 @@ class ConfigurationError(Exception):
     pass
 
 
-def load_yaml_config(filepath: str) -> Dict[str, Any]:
+def resolve_yaml_path(filepath: str, subfolder: Optional[str] = None) -> str:
+    """
+    Bidirectionally resolve YAML config paths between root config/yaml/ and subfolders.
+    For example:
+        'config/yaml/sft_data.yaml' -> 'config/yaml/sft/sft_data.yaml' (if root doesn't exist)
+        'config/yaml/sft/sft_data.yaml' -> 'config/yaml/sft_data.yaml' (if subfolder doesn't exist)
+    """
+    if not filepath:
+        return filepath
+    if os.path.exists(filepath):
+        return filepath
+
+    basename = os.path.basename(filepath)
+    candidates_subfolders = [subfolder] if subfolder else ["sft", "dpo", "rl", "stage1", "stage2"]
+
+    for sf in candidates_subfolders:
+        if not sf:
+            continue
+        cand = os.path.join("config/yaml", sf, basename)
+        if os.path.exists(cand):
+            return cand
+
+    cand_root = os.path.join("config/yaml", basename)
+    if os.path.exists(cand_root):
+        return cand_root
+
+    return filepath
+
+
+def load_yaml_config(filepath: str, subfolder: Optional[str] = None) -> Dict[str, Any]:
     """
     Load YAML configuration file into a dictionary.
-    Returns empty dict if file does not exist.
+    Resolves paths across subfolders and returns empty dict if file does not exist.
     """
-    if not os.path.exists(filepath):
+    resolved_path = resolve_yaml_path(filepath, subfolder=subfolder)
+    if not os.path.exists(resolved_path):
         return {}
-    with open(filepath, "r", encoding="utf-8") as f:
+    with open(resolved_path, "r", encoding="utf-8") as f:
         data = yaml.safe_load(f)
         return data if isinstance(data, dict) else {}
 
@@ -82,7 +112,8 @@ def validate_required_config(
             missing_keys.append(key)
 
     if missing_keys:
-        if not os.path.exists(config_path):
+        resolved_path = resolve_yaml_path(config_path)
+        if not os.path.exists(resolved_path):
             raise ConfigurationError(
                 f"\n❌ HARD CONFIGURATION FAILURE: Configuration file '{config_path}' was not found, "
                 f"and required parameters were not passed via CLI!\n"
@@ -91,9 +122,9 @@ def validate_required_config(
             )
         else:
             raise ConfigurationError(
-                f"\n❌ HARD CONFIGURATION FAILURE: Configuration file '{config_path}' is missing required parameters!\n"
+                f"\n❌ HARD CONFIGURATION FAILURE: Configuration file '{resolved_path}' is missing required parameters!\n"
                 f"Missing required parameters: {missing_keys}\n"
-                f"Fix: Add {missing_keys} to '{config_path}' or pass via CLI flags."
+                f"Fix: Add {missing_keys} to '{resolved_path}' or pass via CLI flags."
             )
 
 

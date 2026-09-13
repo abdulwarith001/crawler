@@ -4,7 +4,7 @@ Base vs Post-SFT Performance Delta Comparator.
 Quantifies instruction-tuning gains and detects alignment tax or catastrophic forgetting.
 """
 
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 from llm.sft.eval.models import SuiteResult
 
 
@@ -13,6 +13,49 @@ class DeltaComparator:
     Computes performance deltas across all evaluation suites between
     Base checkpoint and Post-SFT checkpoint.
     """
+
+    def __init__(self, runner: Optional[Any] = None) -> None:
+        self.runner = runner
+
+    def compare_models(
+        self,
+        base_generate_fn: Callable[[List[Dict[str, str]]], str],
+        target_generate_fn: Callable[[List[Dict[str, str]]], str],
+        limit: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Evaluate baseline generator across all runner suites and compare against target generator.
+        """
+        if not self.runner:
+            return {"suites": {}, "summary": {}}
+
+        base_suites: Dict[str, SuiteResult] = {}
+        target_suites: Dict[str, SuiteResult] = {}
+
+        # Run suites on base generator
+        if hasattr(self.runner, "tool_eval"):
+            base_suites["tools"] = self.runner.tool_eval.evaluate_suite(base_generate_fn, limit=limit)
+            target_suites["tools"] = self.runner.tool_eval.evaluate_suite(target_generate_fn, limit=limit)
+        if hasattr(self.runner, "conv_eval"):
+            base_suites["conversation"] = self.runner.conv_eval.evaluate_suite(base_generate_fn, limit=limit)
+            target_suites["conversation"] = self.runner.conv_eval.evaluate_suite(target_generate_fn, limit=limit)
+        if hasattr(self.runner, "code_eval"):
+            base_suites["code"] = self.runner.code_eval.evaluate_suite(generate_fn=base_generate_fn, limit=limit)
+            target_suites["code"] = self.runner.code_eval.evaluate_suite(generate_fn=target_generate_fn, limit=limit)
+        if hasattr(self.runner, "reasoning_eval"):
+            base_suites["reasoning"] = self.runner.reasoning_eval.evaluate_suite(generate_fn=base_generate_fn, limit=limit)
+            target_suites["reasoning"] = self.runner.reasoning_eval.evaluate_suite(generate_fn=target_generate_fn, limit=limit)
+        if hasattr(self.runner, "constraint_eval"):
+            base_suites["constraints"] = self.runner.constraint_eval.evaluate_suite(base_generate_fn, limit=limit)
+            target_suites["constraints"] = self.runner.constraint_eval.evaluate_suite(target_generate_fn, limit=limit)
+        if hasattr(self.runner, "persona_eval"):
+            base_suites["persona"] = self.runner.persona_eval.evaluate_suite(base_generate_fn, limit=limit)
+            target_suites["persona"] = self.runner.persona_eval.evaluate_suite(target_generate_fn, limit=limit)
+        if hasattr(self.runner, "safety_eval"):
+            base_suites["safety"] = self.runner.safety_eval.evaluate_suite(base_generate_fn, limit=limit)
+            target_suites["safety"] = self.runner.safety_eval.evaluate_suite(target_generate_fn, limit=limit)
+
+        return self.compare_suites(base_suites, target_suites)
 
     @staticmethod
     def compare_suites(

@@ -178,3 +178,64 @@ class DPODeduplicator:
 
 # Alias for backward compatibility
 DPOIdentityFilter = NylonIntegrityGuard
+
+
+class PillarQualityFilter:
+    """
+    Validates that preference pairs match the intended behavioral pillar:
+    - Directness: filters out chosen responses starting with conversational fluff/preambles.
+    - Formatting: ensures prompt or completions contain markdown structure, tables, JSON, or constraint keywords.
+    - Code Aesthetics: ensures pair contains code blocks or programming constructs.
+    - Safety & Identity: handled by NylonIntegrityGuard.
+    """
+
+    FLUFF_PREAMBLE_PATTERNS = [
+        re.compile(r"^(?:sure(?:ly)?|certainly|of course|happy to help|great question|absolutely)[!,.]?\s*", re.IGNORECASE),
+        re.compile(r"^(?:here is|here's|below is|i can help with that)[!,.]?\s*", re.IGNORECASE),
+        re.compile(r"^as an ai language model[!,.]?\s*", re.IGNORECASE),
+    ]
+
+    @classmethod
+    def filter_pairs_for_pillar(cls, pairs: List[DPOPreferencePair], pillar: str) -> List[DPOPreferencePair]:
+        pillar_norm = pillar.lower().strip()
+        if pillar_norm in ("directness", "zero_preamble", "anti_fluff"):
+            return [p for p in pairs if cls._is_directness_pair(p)]
+        elif pillar_norm in ("formatting", "constraints", "format_compliance"):
+            return [p for p in pairs if cls._is_formatting_pair(p)]
+        elif pillar_norm in ("code_aesthetics", "code", "coding"):
+            return [p for p in pairs if cls._is_code_pair(p)]
+        return pairs
+
+    @classmethod
+    def _is_directness_pair(cls, pair: DPOPreferencePair) -> bool:
+        c = pair.chosen.strip().lower()
+        for pat in cls.FLUFF_PREAMBLE_PATTERNS:
+            if pat.match(c):
+                return False
+        return True
+
+    @classmethod
+    def _is_formatting_pair(cls, pair: DPOPreferencePair) -> bool:
+        p = pair.prompt.lower()
+        c = pair.chosen
+        has_fmt_prompt = any(
+            k in p for k in [
+                "table", "json", "list", "bullet", "format", "constraint",
+                "step by step", "markdown", "schema", "must not", "do not",
+                "limit", "columns", "rows", "csv"
+            ]
+        )
+        has_fmt_chosen = ("|" in c and "\n|" in c) or ("```" in c) or ("- " in c) or ("* " in c) or ("1. " in c) or ("{" in c and "}" in c)
+        return has_fmt_prompt or has_fmt_chosen
+
+    @classmethod
+    def _is_code_pair(cls, pair: DPOPreferencePair) -> bool:
+        p = pair.prompt.lower()
+        c = pair.chosen
+        return "```" in c or any(
+            k in p for k in [
+                "code", "function", "def ", "class ", "python", "javascript",
+                "sql", "bug", "algorithm", "type", "script", "refactor", "syntax"
+            ]
+        )
+

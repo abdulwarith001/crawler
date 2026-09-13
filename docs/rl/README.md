@@ -64,7 +64,7 @@ python3 -m cli.rl.train.train_verifiable_rl --config config/yaml/rl/rl.yaml
 # 4. Evaluate checkpoint against baseline on held-out tests
 python3 -m cli.rl.evaluate.evaluate_verifiable_rl \
     --checkpoint checkpoints/rl/best.pt \
-    --baseline_checkpoint checkpoints/dpo/final.pt \
+    --baseline_checkpoint checkpoints/sft/best_checkpoint_medium.pt \
     --dataset_path output/rl/test_problems.jsonl
 
 # 5. Run automated ablation experiments

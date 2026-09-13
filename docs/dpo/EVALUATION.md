@@ -16,15 +16,15 @@ The **DPO Evaluation Platform** evaluates the preference alignment, win-rate, re
 
 ---
 
-## ⚙️ 2. Configuration Reference (`config/yaml/dpo_eval.yaml`)
+## ⚙️ 2. Configuration Reference (`config/yaml/dpo/dpo_eval.yaml`)
 
 ```yaml
 policy_checkpoint: "checkpoints/dpo/best_checkpoint_medium_dpo.pt"
 reference_checkpoint: "checkpoints/sft/best_checkpoint_medium.pt"
-tokenizer_dir: "models/tokenizer"
+tokenizer_dir: "models/v3/tokenizer"
 
-eval_dataset: "data/dpo/val.jsonl"
-context_length: 2048
+eval_dataset: "output/dpo/val.jsonl"
+context_length: 4096
 batch_size: 4
 beta: 0.1
 
@@ -37,13 +37,13 @@ output_dir: "output/dpo/evaluations"
 
 ```bash
 # Run full evaluation benchmark:
-PYTHONPATH=. python3 cli/dpo/eval.py --config config/yaml/dpo_eval.yaml
+PYTHONPATH=. python3 cli/dpo/eval.py --config config/yaml/dpo/dpo_eval.yaml
 
 # Override checkpoints via CLI:
 PYTHONPATH=. python3 cli/dpo/eval.py \
   --policy_checkpoint checkpoints/dpo/best_checkpoint_medium_dpo.pt \
   --reference_checkpoint checkpoints/sft/best_checkpoint_medium.pt \
-  --eval_dataset data/dpo/val.jsonl
+  --eval_dataset output/dpo/val.jsonl
 ```
 
 ---

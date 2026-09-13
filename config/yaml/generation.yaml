@@ -11,7 +11,6 @@
 # ─── 1. Model & Tokenizer Paths ───────────────────────────────────────────────
 checkpoint: checkpoints/v2/best_checkpoint_medium.pt  # Target PyTorch model checkpoint (.pt)
 tokenizer: models/v2/tokenizer                              # Trained Tokenizer directory
-preset: medium                                              # Model architecture preset
 
 # ─── 2. Generation & Sampling Hyperparameters ─────────────────────────────────
 max_new_tokens: 200          # Maximum number of tokens to generate

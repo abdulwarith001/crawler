@@ -94,9 +94,9 @@
       "paths": ["runs"]
     },
     "rl_data": {
-      "enabled": false,
+      "enabled": true,
       "description": "Verifiable RL datasets, problem banks, and test benches",
-      "paths": ["data/rl"]
+      "paths": ["output/rl"]
     }
   }
 }

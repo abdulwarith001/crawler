@@ -170,7 +170,7 @@ def run_chat_repl(
 
 def main(args_list: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="CLI Stage 2 SFT Interactive Chat REPL")
-    parser.add_argument("--config", "-cfg", type=str, default="config/yaml/sft.yaml", help="Path to SFT YAML config file")
+    parser.add_argument("--config", "-cfg", type=str, default="config/yaml/sft/sft.yaml", help="Path to SFT YAML config file")
     parser.add_argument("--checkpoint", "-c", type=str, default=None, help="SFT Model Checkpoint path")
     parser.add_argument("--tokenizer", "-t", type=str, default=None, help="Tokenizer directory path")
     parser.add_argument("--preset", "-p", type=str, default=None, help="Model preset architecture")
@@ -181,7 +181,10 @@ def main(args_list: Optional[List[str]] = None) -> int:
     args = parser.parse_args(args_list)
 
     # Load YAML config defaults and merge CLI overrides
-    yaml_cfg = load_yaml_config(args.config)
+    cfg_path = args.config
+    if not os.path.exists(cfg_path) and os.path.exists("config/yaml/sft.yaml"):
+        cfg_path = "config/yaml/sft.yaml"
+    yaml_cfg = load_yaml_config(cfg_path)
     resolved = merge_cli_args(yaml_cfg, args, parser=parser, raw_args=args_list)
 
     checkpoint_path = resolved.get("checkpoint") or "checkpoints/v1_sft/best_checkpoint_medium.pt"

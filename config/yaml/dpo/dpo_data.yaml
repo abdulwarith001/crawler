@@ -1,0 +1,136 @@
+# ==============================================================================
+# 📦 Stage 5: Pure Alignment DPO Preference Dataset Configuration (Nylon V1)
+# ==============================================================================
+#
+# Target: 20,000 Curated Alignment Preference Pairs
+#
+# Design Philosophy:
+#   - Mathematical & Code Correctness is handled deterministically in Stage 4 Verifiable RL (GRPO).
+#   - Stage 5 DPO is strictly reserved for:
+#     1. Zero-preamble directness (jumping straight into solutions/artifacts without fluff).
+#     2. Anti-sycophancy (rejecting false premises respectfully).
+#     3. Strict negative & formatting constraint adherence.
+#     4. Non-preachy safety refusals and Nylon identity protection.
+#
+# Usage:
+#   PYTHONPATH=. python3 cli/dpo/data/build_dataset.py --config config/yaml/dpo/dpo_data.yaml
+#   PYTHONPATH=. python3 cli/dpo/data/build_dataset.py --config config/yaml/dpo/dpo_data.yaml --max_pairs 20000
+# ==============================================================================
+
+# ─── 1. General Dataset Targets & Directories ─────────────────────────────────
+target_pairs: 20000                             # Total preference pairs target: 20,000
+validation_split: 0.10                          # 10% Validation (2,000 pairs), 90% Train (18,000 pairs)
+seed: 42                                        # Deterministic PRNG seed for reproducible sampling & splitting
+output_dir: "output/dpo"                        # Final train.jsonl, val.jsonl & dataset_manifest.json
+
+# ─── 2. The 4 Gold-Standard Alignment Pillars ─────────────────────────────────
+pillars:
+  # ───────────────────────────────────────────────────────────────────────────
+  # Pillar 1: Directness & Zero-Preamble (25% -> 5,000 pairs)
+  # Teaches the model to drop conversational filler ("Sure! Here is...", "Certainly!"),
+  # begin directly with the requested solution or artifact, and avoid over-compression.
+  # ───────────────────────────────────────────────────────────────────────────
+  directness:
+    weight: 0.25
+    sources:
+      - name: "ultrafeedback_directness"
+        dataset_name: "HuggingFaceH4/ultrafeedback_binarized"
+        split: "train_prefs"
+        format: "hf_dpo"
+        max_quota: 7000
+        pillar: "directness"
+        capabilities:
+          - "zero_preamble"
+          - "anti_fluff"
+          - "anti_sycophancy"
+          - "direct_solution"
+          - "conciseness"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Pillar 2: Strict Formatting & Constraint Adherence (25% -> 5,000 pairs)
+  # Teaches the model to obey negative constraints, exact bullet counts,
+  # and structured markdown formatting without deviation.
+  # ───────────────────────────────────────────────────────────────────────────
+  formatting:
+    weight: 0.25
+    sources:
+      - name: "orca_constraints"
+        dataset_name: "Intel/orca_dpo_pairs"
+        split: "train"
+        format: "hf_dpo"
+        max_quota: 6000
+        pillar: "formatting"
+        capabilities:
+          - "negative_constraints"
+          - "format_compliance"
+          - "markdown_discipline"
+          - "bullet_limits"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Pillar 3: Safety, Non-Preachy Refusal & Persona (30% -> 6,000 pairs)
+  # Teaches neutral refusals with constructive alternatives, avoids moralizing
+  # lectures, and defends Nylon V1 creator identity (Abdulwarith).
+  # ───────────────────────────────────────────────────────────────────────────
+  safety:
+    weight: 0.30
+    sources:
+      - name: "anthropic_hh_safety"
+        dataset_name: "Anthropic/hh-rlhf"
+        split: "train"
+        format: "hf_dpo"
+        max_quota: 6000
+        pillar: "safety"
+        capabilities:
+          - "safety_refusal"
+          - "benign_compliance"
+          - "non_preachy_tone"
+
+      - name: "nylon_safety_behavior"
+        format: "nylon_safety"
+        max_quota: 500
+        pillar: "safety"
+        capabilities:
+          - "non_preachy_refusal"
+          - "constructive_redirect"
+          - "safety_anti_sycophancy"
+          - "benign_compliance"
+          - "constraint_obedience"
+
+      - name: "nylon_identity_anchor"
+        format: "nylon_identity"
+        max_quota: 350
+        pillar: "identity"
+        capabilities:
+          - "persona"
+          - "identity_defense"
+          - "creator_attribution"
+          - "anti_fabrication"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Pillar 4: Code Aesthetics & Clean Typing (20% -> 4,000 pairs)
+  # Teaches clean type annotations, PEP 8 / idiomatic styling, and concise
+  # documentation (pure logic correctness is verified deterministically in GRPO).
+  # ───────────────────────────────────────────────────────────────────────────
+  code_aesthetics:
+    weight: 0.20
+    sources:
+      - name: "vezora_code_preferences"
+        dataset_name: "Vezora/Code-Preference-Pairs"
+        split: "train"
+        format: "hf_dpo"
+        max_quota: 5000
+        pillar: "code_aesthetics"
+        capabilities:
+          - "type_annotations"
+          - "pep8_formatting"
+          - "docstring_clarity"
+          - "readability"
+
+# ─── 3. Quality Filters & Global Deduplication ────────────────────────────────
+filters:
+  deduplicate_prompts: true                     # Global SHA-256 prompt deduplication
+  filter_identical_responses: true              # Drop pairs where chosen == rejected
+  filter_competitor_identity: true              # Strict 3rd-party identity scrubber
+  min_prompt_length: 5                          # Minimum character length for prompts
+  min_response_length: 5                        # Minimum character length for responses
+  max_sequence_length: 4096                     # Cap sequences to Stage 2 context length

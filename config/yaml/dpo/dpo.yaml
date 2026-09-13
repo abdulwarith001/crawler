@@ -1,27 +1,24 @@
 # Stage 3: Direct Preference Optimization (DPO) Configuration Preset
 
 # ─── Model & Checkpoint Architecture ───
-model_version: "v2"
-preset: "medium"
-starting_checkpoint: "checkpoints/sft/v2/checkpoint_medium_final.pt"
-reference_checkpoint: "checkpoints/sft/v2/checkpoint_medium_final.pt"
+starting_checkpoint: "checkpoints/rl/best.pt"
+reference_checkpoint: "checkpoints/rl/best.pt"
 output_dir: "checkpoints/dpo"
 
 # ─── Data & Context Settings ───
 dataset_path: "output/dpo/train.jsonl"
 eval_dataset_path: "output/dpo/val.jsonl"
-capability_eval_path: "output/sft/final/validation.jsonl"
-tokenizer_dir: "models/v2/tokenizer"
-context_length: 2048
+tokenizer_dir: "models/v3/tokenizer"
 
 # ─── DPO Optimization Hyperparameters ───
-beta: 0.1                                   # Temperature parameter scaling implicit reward
-learning_rate: 0.000005                     # 5.0e-6 (conservative rate for preference alignment)
-min_learning_rate: 0.0000005                # 5.0e-7
+beta: 0.1                                       # Temperature parameter scaling implicit reward
+length_normalization: true                      # Eliminates verbosity bias / length hacking
+learning_rate: 0.000005                         # 5.0e-6 (conservative rate for preference alignment)
+min_learning_rate: 0.0000005                    # 5.0e-7
 weight_decay: 0.01
 warmup_steps: 100
-epochs: 1                                   # Epoch-driven execution
-max_steps: 10000                            # Optional safety cap
+epochs: 1                                       # Epoch-driven execution
+max_steps: null                                 # Calibrated for 20,000 alignment pairs (18,000 train)
 
 # ─── Batch Size & Distributed Scaling ───
 micro_batch_size: 2                         # Per-GPU pairs (2 chosen + 2 rejected = 4 sequences)
@@ -35,6 +32,6 @@ log_interval: 10
 eval_interval: 100
 checkpoint_interval: 500
 max_checkpoints_to_keep: 3
-early_stopping_patience: null               # Disabled: allow the full 8,841-step epoch to execute
+early_stopping_patience: null               # Disabled: allow the full epoch to execute
 early_stopping_min_delta: 0.001
 max_eval_batches: 100                       # Fast validation sampling (100 batches = 200 pairs)

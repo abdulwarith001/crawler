@@ -21,6 +21,8 @@ from ..verifiers.base import Verifier
 from ..verifiers.coding import CodingVerifier
 from ..verifiers.math import MathVerifier
 from ..verifiers.algorithms import AlgorithmVerifier
+from ..verifiers.tools import ToolCallingVerifier
+from ..verifiers.constraints import ConstraintVerifier
 from ..policy.policy_wrapper import VerifiableRLPolicy
 from ..trajectory.trajectory import Trajectory, RetryController
 
@@ -68,6 +70,9 @@ class VRRLEvaluator:
             "mathematics": MathVerifier(),
             "coding": CodingVerifier(),
             "algorithms": AlgorithmVerifier(),
+            "tools": ToolCallingVerifier(),
+            "constraints": ConstraintVerifier(thought_stripping=True),
+            "chat": ConstraintVerifier(thought_stripping=True),
         }
 
         self.retry_controller = RetryController(
@@ -77,7 +82,16 @@ class VRRLEvaluator:
         )
 
     def get_verifier(self, domain: str) -> Verifier:
-        return self.verifiers.get(domain.lower(), self.verifiers["coding"])
+        d = str(domain).lower()
+        if d in self.verifiers:
+            return self.verifiers[d]
+        if "tool" in d:
+            return self.verifiers["tools"]
+        if "constraint" in d or "ifeval" in d:
+            return self.verifiers["constraints"]
+        if "math" in d:
+            return self.verifiers["mathematics"]
+        return self.verifiers["coding"]
 
     @torch.no_grad()
     def evaluate_dataset(self, dataset: RLProblemDataset) -> EvaluationMetrics:

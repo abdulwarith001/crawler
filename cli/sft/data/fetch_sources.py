@@ -12,21 +12,23 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
+from llm.config.yaml_config import resolve_yaml_path
 from llm.sft.data.config import SFTDataPipelineConfig
 from llm.sft.data.cache import RawCacheManager
 
 
 def main(args_list: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Fetch and Cache Raw SFT Sources")
-    parser.add_argument("--config", "-cfg", type=str, default="config/yaml/sft_data.yaml")
+    parser.add_argument("--config", "-cfg", type=str, default="config/yaml/sft/sft_data.yaml")
     parser.add_argument("--force", action="store_true", default=False, help="Force redownload")
     args = parser.parse_args(args_list)
 
-    if not os.path.exists(args.config):
+    cfg_path = resolve_yaml_path(args.config, subfolder="sft")
+    if not os.path.exists(cfg_path):
         print(f"❌ Config file '{args.config}' not found.")
         return 1
 
-    config = SFTDataPipelineConfig.load(args.config)
+    config = SFTDataPipelineConfig.load(cfg_path)
     cache_mgr = RawCacheManager(cache_dir=config.cache_dir)
 
     print("📥 [Fetch] Acquiring raw SFT source datasets...")

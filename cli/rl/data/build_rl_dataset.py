@@ -33,6 +33,7 @@ from llm.rl.verifiers.constraints import ConstraintVerifier
 
 DEFAULT_MBPP_URL = "https://raw.githubusercontent.com/google-research/google-research/master/mbpp/mbpp.jsonl"
 DEFAULT_GSM8K_URL = "https://raw.githubusercontent.com/openai/grade-school-math/master/grade_school_math/data/train.jsonl"
+DEFAULT_IFEVAL_URL = "https://raw.githubusercontent.com/google-research/google-research/master/instruction_following_eval/data/input_data.jsonl"
 
 
 def download_if_needed(url: str, dest_path: str, timeout: int = 15) -> str:
@@ -100,9 +101,10 @@ class RLDatasetBuilder:
         # 1. Tools config
         self.tools_path = pillars_cfg.get("tools", {}).get("source_path", "output/custom_tools/anneal.jsonl")
 
-        # 2. Constraints config
+        # 2. Constraints config (Google IFEval)
+        self.constraints_url = pillars_cfg.get("constraints", {}).get("source_url", DEFAULT_IFEVAL_URL)
         self.constraints_path = pillars_cfg.get("constraints", {}).get(
-            "source_path", "output/sft/raw_cache/synthetic_constraints.jsonl"
+            "cache_path", os.path.join(cache_dir, "ifeval.jsonl")
         )
 
         # 3. Coding config (MBPP)
@@ -120,14 +122,13 @@ class RLDatasetBuilder:
         self.tool_verifier = ToolCallingVerifier()
 
     def build_tool_problems(self, target_count: int) -> List[Problem]:
-        """Converts anneal tool trajectories into verifiable RL tool problems."""
+        """Converts anneal tool trajectories into verifiable RL tool problems using stratified scenario balancing."""
         raw_records = load_jsonl(self.tools_path)
         if not raw_records:
             return []
 
-        self.rng.shuffle(raw_records)
-        problems: List[Problem] = []
-
+        # 1. Group valid records by scenario_type
+        buckets: Dict[str, List[Dict[str, Any]]] = {}
         for rec in raw_records:
             turns = rec.get("turns", [])
             if len(turns) < 2:
@@ -138,9 +139,11 @@ class RLDatasetBuilder:
             if not user_prompt:
                 continue
 
-            call_policy = rec.get("call_policy", "required")
+            call_policy = rec.get("call_policy", "required").lower()
+            if call_policy in ("forbidden", "prohibited"):
+                call_policy = "prohibited"
+
             scenario_type = rec.get("scenario_type", "single_call")
-            available_tools = rec.get("available_tools", [])
 
             # Extract ground-truth calls from assistant response
             extracted = self.tool_verifier.extract_tool_calls(asst_resp)
@@ -152,107 +155,156 @@ class RLDatasetBuilder:
             if call_policy == "required" and not expected_calls:
                 continue
 
-            # Assign difficulty level
-            if scenario_type == "parallel_calls" or len(expected_calls) > 1:
-                level = 3
-            elif scenario_type == "hard_negative" or call_policy == "prohibited":
-                level = 2
-            else:
-                level = 1
+            rec_clean = dict(rec)
+            rec_clean["_clean_user_prompt"] = user_prompt
+            rec_clean["_clean_asst_resp"] = asst_resp
+            rec_clean["_clean_call_policy"] = call_policy
+            rec_clean["_clean_expected_calls"] = expected_calls
+            rec_clean["_clean_scenario_type"] = scenario_type
 
-            verifier_config: Dict[str, Any] = {
-                "call_policy": call_policy,
-                "available_tools": available_tools,
-                "expected_calls": expected_calls,
-                "scenario_type": scenario_type,
-            }
+            buckets.setdefault(scenario_type, []).append(rec_clean)
 
-            prob = Problem(
-                id=f"rl_tool_{rec.get('id', len(problems))}",
-                domain=Domain.TOOLS.value,
-                prompt=user_prompt,
-                level=level,
-                metadata={"scenario_type": scenario_type, "asst_ground_truth": asst_resp},
-                verifier_config=verifier_config,
-            )
-            problems.append(prob)
+        # 2. Shuffle each bucket independently
+        for b in buckets.values():
+            self.rng.shuffle(b)
 
-            if len(problems) >= target_count:
-                break
+        # 3. Stratified round-robin selection across all scenarios with prompt deduplication
+        problems: List[Problem] = []
+        scenario_keys = sorted(list(buckets.keys()))
+        indices = {k: 0 for k in scenario_keys}
+        seen_prompts: set = set()
 
+        while len(problems) < target_count and any(indices[k] < len(buckets[k]) for k in scenario_keys):
+            for k in scenario_keys:
+                if len(problems) >= target_count:
+                    break
+                while indices[k] < len(buckets[k]):
+                    rec = buckets[k][indices[k]]
+                    indices[k] += 1
+
+                    user_prompt = rec["_clean_user_prompt"]
+                    norm_prompt = user_prompt.strip().lower()
+                    if norm_prompt in seen_prompts:
+                        continue
+                    seen_prompts.add(norm_prompt)
+
+                    asst_resp = rec["_clean_asst_resp"]
+                    call_policy = rec["_clean_call_policy"]
+                    expected_calls = rec["_clean_expected_calls"]
+                    scenario_type = rec["_clean_scenario_type"]
+                    available_tools = rec.get("available_tools", [])
+
+                    # Assign difficulty level
+                    if scenario_type == "parallel_calls" or len(expected_calls) > 1:
+                        level = 3
+                    elif scenario_type == "hard_negative" or call_policy == "prohibited":
+                        level = 2
+                    else:
+                        level = 1
+
+                    verifier_config: Dict[str, Any] = {
+                        "call_policy": call_policy,
+                        "available_tools": available_tools,
+                        "expected_calls": expected_calls,
+                        "scenario_type": scenario_type,
+                    }
+
+                    prob = Problem(
+                        id=f"rl_tool_{rec.get('id', len(problems))}",
+                        domain=Domain.TOOLS.value,
+                        prompt=user_prompt,
+                        level=level,
+                        metadata={"scenario_type": scenario_type, "asst_ground_truth": asst_resp},
+                        verifier_config=verifier_config,
+                    )
+                    problems.append(prob)
+                    break
+
+        self.rng.shuffle(problems)
         return problems
 
     def build_constraint_problems(self, target_count: int) -> List[Problem]:
-        """Converts synthetic constraint records into verifiable RL constraint problems."""
-        raw_records = load_jsonl(self.constraints_path)
-
-        # Auto-generate if not present on disk
-        if not raw_records:
+        """Pulls and parses Google Research IFEval multi-constraint problems with deterministic verifier rules."""
+        if not os.path.exists(self.constraints_path):
             try:
-                from llm.sft.data.constraints.synthetic_constraints import generate_dataset
-                raw_records = generate_dataset(target=max(target_count * 2, 200), seed=42)
-            except Exception:
-                raw_records = []
+                download_if_needed(self.constraints_url, self.constraints_path)
+            except Exception as e:
+                print(f"⚠️ Unable to download IFEval: {e}")
 
+        raw_records = load_jsonl(self.constraints_path)
         if not raw_records:
             return []
 
         self.rng.shuffle(raw_records)
         problems: List[Problem] = []
+        seen_prompts: set = set()
 
         for rec in raw_records:
-            msgs = rec.get("messages", [])
-            meta = rec.get("metadata", {})
-            cat = meta.get("category", "")
+            if len(problems) >= target_count:
+                break
+            prompt_text = rec.get("prompt", "").strip()
+            norm_prompt = prompt_text.lower()
+            if not prompt_text or norm_prompt in seen_prompts:
+                continue
+            seen_prompts.add(norm_prompt)
 
-            sys_msg = next((m["content"] for m in msgs if m.get("role") == "system"), "")
-            usr_msg = next((m["content"] for m in msgs if m.get("role") == "user"), "")
-            asst_resp = next((m["content"] for m in msgs if m.get("role") == "assistant"), "")
-
-            if not usr_msg:
+            instr_ids = rec.get("instruction_id_list", [])
+            kwargs_list = rec.get("kwargs", [])
+            key = rec.get("key", len(problems))
+            if not instr_ids:
                 continue
 
-            prompt = f"{sys_msg}\n\n{usr_msg}".strip() if sys_msg else usr_msg
             verifier_config: Dict[str, Any] = {}
-
-            if cat == "forbidden_terms":
-                verifier_config["negative_constraints"] = meta.get("forbidden_terms", [])
-            elif cat == "list":
-                verifier_config["exact_bullet_points"] = meta.get("exact_items", 3)
-            elif cat == "word_limit":
-                verifier_config["max_words"] = meta.get("max_words", 50)
-            elif cat in ("json", "yaml"):
-                verifier_config["format"] = "json" if cat == "json" else "yaml"
-            elif cat == "required_terms":
-                verifier_config["required_phrases"] = meta.get("required_terms", [])
-            else:
-                if "forbidden_terms" in meta:
-                    verifier_config["negative_constraints"] = meta["forbidden_terms"]
-                elif "exact_items" in meta:
-                    verifier_config["exact_bullet_points"] = meta["exact_items"]
-                elif "max_words" in meta:
-                    verifier_config["max_words"] = meta["max_words"]
-                else:
-                    continue
+            for instr, kwargs in zip(instr_ids, kwargs_list):
+                if not isinstance(kwargs, dict):
+                    kwargs = {}
+                if instr == "keywords:forbidden_words":
+                    forbidden = kwargs.get("forbidden_words", [])
+                    if forbidden:
+                        verifier_config.setdefault("negative_constraints", []).extend(forbidden)
+                elif instr == "punctuation:no_comma":
+                    verifier_config.setdefault("negative_constraints", []).append(",")
+                elif instr == "keywords:existence":
+                    kws = kwargs.get("keywords", [])
+                    if kws:
+                        verifier_config.setdefault("required_phrases", []).extend(kws)
+                elif instr == "detectable_format:number_bullet_lists":
+                    num_bullets = kwargs.get("num_bullets")
+                    if num_bullets is not None:
+                        verifier_config["exact_bullet_points"] = num_bullets
+                elif instr == "length_constraints:number_words":
+                    rel = kwargs.get("relation", "")
+                    nw = kwargs.get("num_words")
+                    if nw is not None:
+                        if "at least" in rel:
+                            verifier_config["min_words"] = nw
+                        elif "at most" in rel or "less than" in rel:
+                            verifier_config["max_words"] = nw
+                elif instr == "detectable_format:json_format":
+                    verifier_config["format"] = "json"
+                elif instr == "detectable_content:postscript":
+                    postscript_marker = kwargs.get("postscript_marker", "P.S.")
+                    verifier_config.setdefault("required_phrases", []).append(postscript_marker)
+                elif instr == "change_case:english_lowercase":
+                    verifier_config["casing"] = "lowercase"
+                elif instr == "change_case:english_capital":
+                    verifier_config["casing"] = "uppercase"
 
             if not verifier_config:
-                continue
+                verifier_config["min_words"] = 5
 
-            diff = meta.get("difficulty", "medium")
-            level = 1 if diff == "easy" else (3 if diff == "hard" else 2)
+            # Assign difficulty level based on count of active instructions
+            level = 1 if len(instr_ids) == 1 else (3 if len(instr_ids) >= 3 else 2)
 
             prob = Problem(
-                id=f"rl_cstr_{rec.get('id', len(problems))}",
+                id=f"rl_ifeval_{key}",
                 domain=Domain.CONSTRAINTS.value,
-                prompt=prompt,
+                prompt=prompt_text,
                 level=level,
-                metadata={"category": cat, "ground_truth": asst_resp},
+                metadata={"key": key, "instruction_id_list": instr_ids, "kwargs": kwargs_list},
                 verifier_config=verifier_config,
             )
             problems.append(prob)
-
-            if len(problems) >= target_count:
-                break
 
         return problems
 
@@ -270,33 +322,34 @@ class RLDatasetBuilder:
 
         self.rng.shuffle(raw_records)
         problems: List[Problem] = []
+        seen_prompts: set = set()
 
-        while len(problems) < target_count:
-            for rec in raw_records:
-                prompt_text = rec.get("text", "").strip()
-                test_list = rec.get("test_list", [])
-                if not prompt_text or not test_list:
-                    continue
+        for rec in raw_records:
+            if len(problems) >= target_count:
+                break
+            prompt_text = rec.get("text", "").strip()
+            norm_prompt = prompt_text.lower()
+            test_list = rec.get("test_list", [])
+            if not prompt_text or not test_list or norm_prompt in seen_prompts:
+                continue
+            seen_prompts.add(norm_prompt)
 
-                test_code = "\n".join(test_list)
-                task_id = rec.get("task_id", len(problems))
-                suffix = f"_{len(problems)}" if len(problems) >= len(raw_records) else ""
+            test_code = "\n".join(test_list)
+            task_id = rec.get("task_id", len(problems))
 
-                prob = Problem(
-                    id=f"rl_mbpp_{task_id}{suffix}",
-                    domain=Domain.CODING.value,
-                    prompt=f"{prompt_text}\nYour code should satisfy the tests.",
-                    level=2,
-                    metadata={
-                        "task_id": task_id,
-                        "reference_code": rec.get("code", ""),
-                        "test_list": test_list,
-                    },
-                    verifier_config={"test_code": test_code},
-                )
-                problems.append(prob)
-                if len(problems) >= target_count:
-                    break
+            prob = Problem(
+                id=f"rl_mbpp_{task_id}",
+                domain=Domain.CODING.value,
+                prompt=f"{prompt_text}\nYour code should satisfy the tests.",
+                level=2,
+                metadata={
+                    "task_id": task_id,
+                    "reference_code": rec.get("code", ""),
+                    "test_list": test_list,
+                },
+                verifier_config={"test_code": test_code},
+            )
+            problems.append(prob)
 
         return problems
 
@@ -314,36 +367,37 @@ class RLDatasetBuilder:
 
         self.rng.shuffle(raw_records)
         problems: List[Problem] = []
+        seen_prompts: set = set()
 
-        while len(problems) < target_count:
-            for idx, rec in enumerate(raw_records):
-                question = rec.get("question", "").strip()
-                answer_full = rec.get("answer", "").strip()
-                if not question or not answer_full:
-                    continue
+        for idx, rec in enumerate(raw_records):
+            if len(problems) >= target_count:
+                break
+            question = rec.get("question", "").strip()
+            norm_prompt = question.lower()
+            answer_full = rec.get("answer", "").strip()
+            if not question or not answer_full or norm_prompt in seen_prompts:
+                continue
+            seen_prompts.add(norm_prompt)
 
-                # GSM8K ground truth ends with #### <number>
-                match = re.search(r"####\s*(-?[0-9,]+(?:\.[0-9]+)?)", answer_full)
-                if not match:
-                    continue
+            # GSM8K ground truth ends with #### <number>
+            match = re.search(r"####\s*(-?[0-9,]+(?:\.[0-9]+)?)", answer_full)
+            if not match:
+                continue
 
-                ground_truth = match.group(1).replace(",", "").strip()
-                suffix = f"_{len(problems)}" if len(problems) >= len(raw_records) else ""
+            ground_truth = match.group(1).replace(",", "").strip()
 
-                prob = Problem(
-                    id=f"rl_gsm8k_{idx}{suffix}",
-                    domain=Domain.MATHEMATICS.value,
-                    prompt=f"{question}\nSolve this step by step and present your final answer clearly.",
-                    level=2,
-                    metadata={
-                        "ground_truth": ground_truth,
-                        "full_solution": answer_full,
-                    },
-                    verifier_config={"mode": "numeric"},
-                )
-                problems.append(prob)
-                if len(problems) >= target_count:
-                    break
+            prob = Problem(
+                id=f"rl_gsm8k_{idx}",
+                domain=Domain.MATHEMATICS.value,
+                prompt=f"{question}\nSolve this step by step and present your final answer clearly.",
+                level=2,
+                metadata={
+                    "ground_truth": ground_truth,
+                    "full_solution": answer_full,
+                },
+                verifier_config={"mode": "numeric"},
+            )
+            problems.append(prob)
 
         return problems
 
@@ -355,7 +409,7 @@ class RLDatasetBuilder:
         coding_ratio: float = 0.20,
         math_ratio: float = 0.20,
     ) -> List[Problem]:
-        """Assembles the balanced 4-pillar mixture, using config weights if defined."""
+        """Assembles the balanced 4-pillar mixture with guaranteed zero prompt repetition."""
         if self.config:
             pillars_cfg = self.config.get("pillars", {})
             tools_ratio = float(pillars_cfg.get("tools", {}).get("weight", tools_ratio))
@@ -366,7 +420,6 @@ class RLDatasetBuilder:
         n_tools = int(total_count * tools_ratio)
         n_constraints = int(total_count * constraints_ratio)
         n_coding = int(total_count * coding_ratio)
-        n_math = total_count - (n_tools + n_constraints + n_coding)
 
         print(f"  - Compiling {n_tools} Tool problems (target {tools_ratio*100:.0f}%)...")
         tool_probs = self.build_tool_problems(n_tools)
@@ -377,7 +430,9 @@ class RLDatasetBuilder:
         print(f"  - Compiling {n_coding} Coding problems from MBPP (target {coding_ratio*100:.0f}%)...")
         code_probs = self.build_coding_problems(n_coding)
 
-        print(f"  - Compiling {n_math} Mathematics problems from GSM8K (target {math_ratio*100:.0f}%)...")
+        # Allocate remainder dynamically to Math (GSM8K has >7000 unique questions)
+        n_math = total_count - (len(tool_probs) + len(cstr_probs) + len(code_probs))
+        print(f"  - Compiling {n_math} Mathematics problems from GSM8K (natural balance)...")
         math_probs = self.build_math_problems(n_math)
 
         combined = tool_probs + cstr_probs + code_probs + math_probs
@@ -410,6 +465,7 @@ def main():
     print(f"🚀 Compiling {target} verifiable RL problems using config: {args.config}...")
     all_problems = builder.compile_mixture(total_count=target)
 
+    # Stratified or prompt-disjoint splitting
     n_val = int(len(all_problems) * val_ratio)
     n_test = int(len(all_problems) * test_ratio)
     n_train = len(all_problems) - n_val - n_test
@@ -417,6 +473,21 @@ def main():
     train_set = all_problems[:n_train]
     val_set = all_problems[n_train : n_train + n_val]
     test_set = all_problems[n_train + n_val :]
+
+    # Assert 0 prompt overlap between splits
+    train_prompts = set(p.prompt.strip().lower() for p in train_set)
+    val_prompts = set(p.prompt.strip().lower() for p in val_set)
+    test_prompts = set(p.prompt.strip().lower() for p in test_set)
+
+    leak_tv = len(train_prompts.intersection(val_prompts))
+    leak_tt = len(train_prompts.intersection(test_prompts))
+    leak_vt = len(val_prompts.intersection(test_prompts))
+
+    if leak_tv > 0 or leak_tt > 0 or leak_vt > 0:
+        raise ValueError(
+            f"❌ Benchmark isolation failed! Data leakage detected: "
+            f"Train-Val: {leak_tv}, Train-Test: {leak_tt}, Val-Test: {leak_vt}"
+        )
 
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -426,10 +497,11 @@ def main():
     write_jsonl([p.to_dict() for p in test_set], str(out_dir / "test_problems.jsonl"))
 
     print(f"\n✨ Successfully compiled verifiable RL dataset:")
-    print(f"  - Output Dir: {out_dir}")
-    print(f"  - Train:      {len(train_set)} problems -> {out_dir / 'train_problems.jsonl'}")
-    print(f"  - Val:        {len(val_set)} problems -> {out_dir / 'val_problems.jsonl'}")
-    print(f"  - Test:       {len(test_set)} problems -> {out_dir / 'test_problems.jsonl'}")
+    print(f"  - Output Dir:            {out_dir}")
+    print(f"  - Train:                 {len(train_set)} problems -> {out_dir / 'train_problems.jsonl'}")
+    print(f"  - Val:                   {len(val_set)} problems -> {out_dir / 'val_problems.jsonl'}")
+    print(f"  - Test:                  {len(test_set)} problems -> {out_dir / 'test_problems.jsonl'}")
+    print(f"  - Train/Val/Test Leak:   0 prompts (100% disjoint benchmark isolation verified)")
 
 
 if __name__ == "__main__":

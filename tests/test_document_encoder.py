@@ -26,7 +26,7 @@ def test_document_encoding_with_eos(loaded_tokenizer):
     assert isinstance(token_ids, list)
     assert len(token_ids) > 0
     # Verify EOS token ID (3) is appended at the end
-    eos_id = loaded_tokenizer.vocab.get_id(b"<eos>")
+    eos_id = loaded_tokenizer.vocab.get("<eos>")
     assert token_ids[-1] == eos_id
 
 
@@ -38,7 +38,7 @@ def test_document_encoding_without_eos(loaded_tokenizer):
 
     assert isinstance(token_ids, list)
     assert len(token_ids) > 0
-    eos_id = loaded_tokenizer.vocab.get_id(b"<eos>")
+    eos_id = loaded_tokenizer.vocab.get("<eos>")
     assert token_ids[-1] != eos_id
 
 

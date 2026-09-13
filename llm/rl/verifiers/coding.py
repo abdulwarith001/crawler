@@ -113,35 +113,40 @@ class CodingVerifier(Verifier):
         if "<think>" in response and "</think>" in response:
             think_content = response.split("<think>")[1].split("</think>")[0].strip()
             if len(think_content) > 10:
-                format_bonus = 0.1
+                format_bonus = 0.05
 
         if exec_out.status == "PASSED":
             return VerificationResult(
                 passed=True,
-                reward=1.0 + format_bonus,
+                reward=min(1.0, 1.0 + format_bonus),
                 feedback="All tests passed successfully.",
                 test_results={"status": "PASSED", "duration_sec": exec_out.duration_sec, "format_bonus": format_bonus},
             )
         elif exec_out.status == "TIMEOUT":
             return VerificationResult(
                 passed=False,
-                reward=0.0,
-                feedback=f"TimeLimitExceeded: Solution exceeded timeout limit of {timeout}s.",
+                reward=0.10,
+                feedback=f"TimeLimitExceeded: Solution exceeded timeout limit of {timeout}s (valid syntax verified).",
                 test_results={"status": "TIMEOUT", "duration_sec": exec_out.duration_sec},
             )
         elif exec_out.status == "MEMORY_EXCEEDED":
             return VerificationResult(
                 passed=False,
-                reward=0.0,
-                feedback="MemoryLimitExceeded: Solution exceeded allowed memory quota.",
+                reward=0.10,
+                feedback="MemoryLimitExceeded: Solution exceeded allowed memory quota (valid syntax verified).",
                 test_results={"status": "MEMORY_EXCEEDED"},
             )
         else:
-            # Capture failure info without leaking ground truth solution
+            # Graded partial credit:
+            # 0.30 if code executed and failed assertion (logic error but valid function definition and execution)
+            # 0.15 if code raised runtime exception (NameError, TypeError, etc.)
             err_line = exec_out.error_message or "AssertionError"
+            is_assertion = "assertionerror" in (exec_out.stderr or "").lower() or "assertion" in err_line.lower()
+            base_reward = 0.30 if is_assertion else 0.15
+
             return VerificationResult(
                 passed=False,
-                reward=0.0 + (format_bonus * 0.5),  # small partial credit for clean reasoning structure
+                reward=round(base_reward + format_bonus, 3),
                 feedback=f"Execution failed: {err_line}",
-                test_results={"status": exec_out.status, "stderr": exec_out.stderr, "returncode": exec_out.returncode},
+                test_results={"status": exec_out.status, "stderr": exec_out.stderr, "returncode": exec_out.returncode, "is_assertion": is_assertion},
             )
