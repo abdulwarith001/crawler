@@ -3,7 +3,7 @@ Unit Tests for Communication Behavior & Persona Training System.
 """
 
 import unittest
-from llm.sft.data.persona.communication_behavior import COMMUNICATION_BEHAVIOR_SAMPLES
+from llm.sft.data.persona.nylon_identity import NYLON_V1_IDENTITY_SAMPLES as COMMUNICATION_BEHAVIOR_SAMPLES
 from llm.dpo.data.adapters import NylonIdentityDPOAdapter
 from llm.evaluation.persona_evaluator import PersonaEvaluator
 

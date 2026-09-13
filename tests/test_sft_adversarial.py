@@ -12,7 +12,8 @@ import pytest
 import torch
 from torch.utils.data import DataLoader
 
-from cli.generate.chat import generate_streaming_reply
+from cli.generate.chat import generate_streaming_chat_reply
+from llm.generate.sampler import SamplerConfig
 from cli.sft.train.encode_sft_corpus import encode_sft_jsonl
 from cli.sft.train.train_sft import sft_collate_fn
 from llm.config.defaults import get_preset
@@ -234,12 +235,13 @@ def test_actual_generation_secret_number_overfit(tokenizer):
 
         # Test generation with prompt
         prompt_text = SFTFormatter.format_inference_prompt([{"role": "user", "content": "What is the secret code?"}])
-        generated_reply = generate_streaming_reply(
+        sampler_cfg = SamplerConfig(max_new_tokens=20, temperature=0.0, device="cpu")
+        generated_reply = generate_streaming_chat_reply(
             model=reloaded_model,
             tokenizer=tokenizer,
             prompt_text=prompt_text,
-            max_new_tokens=20,
-            temperature=0.0,
+            sampler_cfg=sampler_cfg,
+            show_thoughts=False,
         )
 
         print(f"\nGenerated Reply: {generated_reply!r}")
