@@ -526,15 +526,19 @@ class TokenizerCorpusSampler:
 
 def main():
     parser = argparse.ArgumentParser(description="Production Tokenizer Corpus Sampler with YAML Config")
-    parser.add_argument("--config", type=str, default="config/yaml/prepare_tokenizer.yaml", help="Path to YAML config")
+    parser.add_argument("--config", type=str, default="config/yaml/tokenizer/prepare.yaml", help="Path to YAML config")
     parser.add_argument("--output", type=str, default=None, help="Override output corpus file path")
     parser.add_argument("--target-mb", type=int, default=None, help="Override target size in MB")
 
     args = parser.parse_args()
 
+    config_path = args.config
+    if not os.path.exists(config_path) and os.path.exists("config/yaml/prepare_tokenizer.yaml"):
+        config_path = "config/yaml/prepare_tokenizer.yaml"
+
     config_dict = {}
-    if os.path.exists(args.config):
-        with open(args.config, "r", encoding="utf-8") as f:
+    if os.path.exists(config_path):
+        with open(config_path, "r", encoding="utf-8") as f:
             config_dict = yaml.safe_load(f) or {}
 
     sampler = TokenizerCorpusSampler(config_dict=config_dict, cli_target_mb=args.target_mb)

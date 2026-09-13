@@ -1,9 +1,9 @@
 {
   "manifest_version": "1.0",
-  "timestamp": "2026-09-13T00:38:35.844415+00:00",
-  "git_commit": "674731702fcfcb400ca1089c03cfe3bae127fcfe",
-  "total_files": 42,
-  "total_bytes": 339446,
+  "timestamp": "2026-09-13T01:34:09.539081+00:00",
+  "git_commit": "9a470bc7dd777f03ae9e5b2ff1ebd92a538df1bf",
+  "total_files": 39,
+  "total_bytes": 322985,
   "files": [
     {
       "path": "config/book_discovery.json",
@@ -91,29 +91,14 @@
       "sha256": "2724899ab0d79077e948531e333c8ca2af91249959eb3994389acaf9d9520ed6"
     },
     {
-      "path": "config/yaml/benchmarks.yaml",
-      "size": 2394,
-      "sha256": "0d71ea609a22e4b9a668e4b3abc93c556ff3113297633e1b99b882b8d2dfde28"
+      "path": "config/yaml/benchmark/benchmark.yaml",
+      "size": 3376,
+      "sha256": "18ea7c70e8db5c1af44e5f138ac6509422fda658b79563e0eb4de032edf835f4"
     },
     {
-      "path": "config/yaml/custom_tool_generation.yaml",
-      "size": 3329,
-      "sha256": "fbb0aec6493bf94ee80ba6ccd3dabd8165ee9f397721f956660ee0215b435854"
-    },
-    {
-      "path": "config/yaml/data_pipeline.yaml",
-      "size": 5371,
-      "sha256": "d442b4d06300d0147e090e527d39b02ceeaa6cd3bb2a47387baa5a11cf7900b2"
-    },
-    {
-      "path": "config/yaml/data_pipeline_stage1.yaml",
-      "size": 5075,
-      "sha256": "945518e853a738d2757f043b419c8f727fbf40565123fe8edc49afabbbe06c35"
-    },
-    {
-      "path": "config/yaml/data_pipeline_stage2.yaml",
-      "size": 6330,
-      "sha256": "4bdfc3dbc75d6108dc43fa31b2da1422339d91192cb6c2f20a90873a41e8d074"
+      "path": "config/yaml/benchmark/benchmark_data.yaml",
+      "size": 2429,
+      "sha256": "180655a50b76e6681607ab00ea62196acab04843c4877850574df7e6bab76af1"
     },
     {
       "path": "config/yaml/dpo/dpo.yaml",
@@ -131,19 +116,14 @@
       "sha256": "3a71f08c8c62df3756ecaf1c29972288329bc0d90a80d0917ab4d4a0201e6c63"
     },
     {
-      "path": "config/yaml/eval.yaml",
-      "size": 3341,
-      "sha256": "06c64b101fb9f2d7de1f24cb83ca44720036708c91e7b9f61044234997ebfdbe"
+      "path": "config/yaml/generate/chat.yaml",
+      "size": 2450,
+      "sha256": "7ca6653034f6c1d782b0538a03fbef6edf4a6ac56edaf8f653c05ec7a31248d1"
     },
     {
-      "path": "config/yaml/generation.yaml",
-      "size": 1819,
-      "sha256": "2ef745f7cd6b606a99123f4d69fda77542a0da7e908b0b7c7033b77a13acc4ed"
-    },
-    {
-      "path": "config/yaml/prepare_tokenizer.yaml",
-      "size": 1409,
-      "sha256": "e1ea0af019a8fb9c1d73ab8d4272a6580841c4039dfe9cdbf126b520e824e994"
+      "path": "config/yaml/generate/generation.yaml",
+      "size": 1843,
+      "sha256": "0ee7204fe5df68b44cc74331ebde549b8c817c074ede1077207d09c2b4c96517"
     },
     {
       "path": "config/yaml/rl/rl.yaml",
@@ -206,14 +186,19 @@
       "sha256": "bfa06988ce83186a3f2559e713b31b4ad8de78d92741915c1374b70a2f0c5978"
     },
     {
-      "path": "config/yaml/tokenizer.yaml",
+      "path": "config/yaml/tokenizer/prepare.yaml",
+      "size": 1409,
+      "sha256": "e1ea0af019a8fb9c1d73ab8d4272a6580841c4039dfe9cdbf126b520e824e994"
+    },
+    {
+      "path": "config/yaml/tokenizer/train.yaml",
       "size": 473,
       "sha256": "831d206d4dfd6462b4e8099a31c25ea69d1469bf1e2849b3c94359baebacb7df"
     },
     {
-      "path": "config/yaml/train.yaml",
-      "size": 2229,
-      "sha256": "2b0d117fbb1dd7338121b0e7d2140de9a451ddfabcb5c7bfe8fe7e38151626df"
+      "path": "config/yaml/tools/custom_tool_generation.yaml",
+      "size": 3329,
+      "sha256": "fbb0aec6493bf94ee80ba6ccd3dabd8165ee9f397721f956660ee0215b435854"
     }
   ]
 }

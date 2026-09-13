@@ -53,29 +53,38 @@ from llm.evaluation.context_evaluator import ContextEvaluator
 from llm.evaluation.calibration import CalibrationEvaluator
 from llm.evaluation.contamination_auditor import ContaminationAuditor
 from llm.evaluation.report_generator import ReportGenerator
-from cli.eval.fetch_benchmarks import FETCHERS, load_config as load_benchmark_config
+from cli.benchmark.fetch_benchmarks import FETCHERS, load_config as load_benchmark_config
 
 
-def ensure_benchmark_file(benchmark_name: str, split: str = "validation", config_path: str = "config/yaml/benchmarks.yaml") -> str:
+def ensure_benchmark_file(benchmark_name: str, split: str = "validation", config_path: str = "config/yaml/benchmark/benchmark_data.yaml") -> str:
     """
     Ensure benchmark file exists on disk. If missing, automatically detect and download it.
     """
+    if not os.path.exists(config_path):
+        for alt in ["config/yaml/benchmark/benchmark_data.yaml", "config/yaml/eval/benchmarks.yaml", "config/yaml/benchmarks.yaml"]:
+            if os.path.exists(alt):
+                config_path = alt
+                break
+
+    cfg = load_benchmark_config(config_path) if os.path.exists(config_path) else {}
+    root_dir = cfg.get("output_dir", "output/benchmarks")
+
     candidate_paths = [
+        os.path.join(root_dir, benchmark_name, f"{split}.jsonl"),
+        os.path.join("output", "benchmarks", benchmark_name, f"{split}.jsonl"),
         os.path.join("evaluations", "benchmarks", benchmark_name, f"{split}.jsonl"),
-        os.path.join("evaluation", "benchmarks", benchmark_name, f"{split}.jsonl"),
+        os.path.join(root_dir, benchmark_name, "validation.jsonl"),
+        os.path.join("output", "benchmarks", benchmark_name, "validation.jsonl"),
         os.path.join("evaluations", "benchmarks", benchmark_name, "validation.jsonl"),
-        os.path.join("evaluation", "benchmarks", benchmark_name, "validation.jsonl"),
     ]
     for p in candidate_paths:
         if os.path.exists(p):
             return p
 
-    expected_path = os.path.join("evaluations", "benchmarks", benchmark_name, f"{split}.jsonl")
+    expected_path = os.path.join(root_dir, benchmark_name, f"{split}.jsonl")
     print(f"  📥 [Auto-Detect] '{benchmark_name}' ({split}) not found on disk. Automatically fetching official dataset...")
     try:
-        cfg = load_benchmark_config(config_path) if os.path.exists(config_path) else {}
         b_cfg = cfg.get("benchmarks", {}).get(benchmark_name, {})
-        root_dir = cfg.get("output_dir", "evaluations/benchmarks")
         if benchmark_name in FETCHERS:
             FETCHERS[benchmark_name](b_cfg, root_dir)
     except Exception as e:
@@ -85,13 +94,13 @@ def ensure_benchmark_file(benchmark_name: str, split: str = "validation", config
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Production Evaluation & Benchmarking Platform for Base Foundation Models"
+        description="Production Academic Benchmark & Evaluation Platform"
     )
     parser.add_argument(
         "--config",
         type=str,
-        default="config/yaml/eval.yaml",
-        help="Path to YAML configuration file (default: config/yaml/eval.yaml)",
+        default="config/yaml/benchmark/benchmark.yaml",
+        help="Path to YAML configuration file (default: config/yaml/benchmark/benchmark.yaml)",
     )
     parser.add_argument(
         "--checkpoint",
@@ -102,7 +111,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--tokenizer",
         type=str,
-        default="models/v2/tokenizer",
+        default="models/tokenizer",
         help="Path to trained tokenizer directory (default: models/v2/tokenizer)",
     )
     parser.add_argument(
@@ -130,13 +139,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output-dir",
         type=str,
-        default="evaluations/base",
+        default="evaluations/benchmark",
         help="Root directory for saving immutable evaluation run artifacts",
     )
     parser.add_argument(
         "--eval-data-dir",
         type=str,
-        default="data/v2_eval",
+        default="data/shards/stage1",
         help="Directory containing pre-tokenized binary evaluation datasets (.bin)",
     )
     parser.add_argument(
@@ -171,6 +180,49 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Limit number of evaluated examples/batches (for fast development smoke tests)",
     )
+    parser.add_argument(
+        "--mcq-scoring-policy",
+        type=str,
+        default="length_normalized",
+        choices=["length_normalized", "raw_sum"],
+        help="Multiple-choice log-likelihood scoring policy",
+    )
+    parser.add_argument(
+        "--sandbox-timeout-seconds",
+        type=float,
+        default=3.0,
+        help="CPU execution timeout per coding test in seconds",
+    )
+    parser.add_argument(
+        "--sandbox-max-memory-mb",
+        type=int,
+        default=256,
+        help="Subprocess virtual memory cap in megabytes",
+    )
+    parser.add_argument(
+        "--reasoning-max-new-tokens",
+        type=int,
+        default=256,
+        help="Maximum tokens generated during math reasoning steps",
+    )
+    parser.add_argument(
+        "--reasoning-temperature",
+        type=float,
+        default=0.0,
+        help="Sampling temperature for math reasoning steps",
+    )
+    parser.add_argument(
+        "--contamination-ngram-size",
+        type=int,
+        default=13,
+        help="N-gram shingle length for overlap scanning",
+    )
+    parser.add_argument(
+        "--domains",
+        nargs="*",
+        default=None,
+        help="Explicit list of pretraining domains to evaluate for language modeling",
+    )
     return parser
 
 
@@ -178,7 +230,12 @@ def parse_args() -> argparse.Namespace:
     parser = build_parser()
     args, unknown = parser.parse_known_args()
 
-    config_file = args.config or "config/yaml/eval.yaml"
+    config_file = args.config or "config/yaml/benchmark/benchmark.yaml"
+    if not os.path.exists(config_file):
+        for alt in ["config/yaml/benchmark/benchmark.yaml", "config/yaml/eval/eval.yaml", "config/yaml/eval.yaml"]:
+            if os.path.exists(alt):
+                config_file = alt
+                break
     yaml_config = {}
     if os.path.exists(config_file):
         try:
@@ -340,6 +397,7 @@ def main() -> int:
                 base_eval_dir=args.eval_data_dir,
                 split_name=args.split,
                 max_batches_per_domain=args.limit,
+                domains=getattr(args, "domains", None),
             )
             lm_out_path = os.path.join(run_mgr.lm_dir, "domain_breakdown.json")
             with open(lm_out_path, "w", encoding="utf-8") as f:
@@ -357,7 +415,7 @@ def main() -> int:
             tokenizer=tokenizer,
             device=device,
             dtype=dtype,
-            scoring_policy="length_normalized",
+            scoring_policy=getattr(args, "mcq_scoring_policy", "length_normalized"),
         )
 
         adapters = [
@@ -370,8 +428,9 @@ def main() -> int:
         for adapter in adapters:
             b_name = adapter.name
             print(f"  • Evaluating {b_name.upper()}...")
-            ensure_benchmark_file(b_name, split=args.split)
-            examples = adapter.load_examples(split=args.split)
+            b_file = ensure_benchmark_file(b_name, split=args.split)
+            b_dir = os.path.dirname(b_file) if b_file and os.path.exists(b_file) else None
+            examples = adapter.load_examples(split=args.split, data_dir=b_dir)
             if examples:
                 b_res = mcq_engine.evaluate_benchmark(
                     benchmark_name=b_name,
@@ -385,7 +444,7 @@ def main() -> int:
                     json.dump(asdict(b_res) if hasattr(b_res, "__dataclass_fields__") else vars(b_res), f, indent=2)
                 print(f"    - {b_name.upper()} Accuracy: {b_res.accuracy * 100:.2f}% (N={b_res.completed_examples})")
             else:
-                print(f"    - {b_name.upper()} dataset file not found in evaluation-config/benchmarks/{b_name}/, skipping.")
+                print(f"    - {b_name.upper()} dataset file not found in {b_dir or 'output/benchmarks'}, skipping.")
 
     # ─── SUITE 3: Mathematical Reasoning ─────────────────────────────
     if "reasoning" in enabled_suites or "all" in enabled_suites:
@@ -395,7 +454,7 @@ def main() -> int:
             tokenizer=tokenizer,
             device=device,
             dtype=dtype,
-            max_new_tokens=256,
+            max_new_tokens=getattr(args, "reasoning_max_new_tokens", 256),
         )
         gsm8k_path = ensure_benchmark_file("gsm8k", split=args.split)
         if os.path.exists(gsm8k_path):
@@ -416,8 +475,8 @@ def main() -> int:
             tokenizer=tokenizer,
             device=device,
             dtype=dtype,
-            timeout_seconds=3.0,
-            max_memory_mb=256,
+            timeout_seconds=getattr(args, "sandbox_timeout_seconds", 3.0),
+            max_memory_mb=getattr(args, "sandbox_max_memory_mb", 256),
         )
         humaneval_path = ensure_benchmark_file("humaneval", split=args.split)
         if os.path.exists(humaneval_path):
@@ -452,7 +511,9 @@ def main() -> int:
     # ─── SUITE 6: Contamination Auditing ─────────────────────────────
     if "contamination" in enabled_suites or "all" in enabled_suites:
         print("\n▶ [6/6] Auditing Pretraining Corpus Contamination...")
-        contam_auditor = ContaminationAuditor(ngram_size=13)
+        contam_auditor = ContaminationAuditor(
+            ngram_size=getattr(args, "contamination_ngram_size", 13)
+        )
         corpus_paths = []
         clean_split_dir = "output/split_clean"
         if os.path.exists(clean_split_dir):

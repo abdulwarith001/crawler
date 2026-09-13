@@ -30,7 +30,15 @@ class HellaSwagAdapter(BaseBenchmarkAdapter):
         split: str = "validation",
         data_dir: Optional[str] = None,
     ) -> List[MultipleChoiceExample]:
-        base_dir = data_dir or (os.path.join("evaluations", "benchmarks", "hellaswag") if os.path.exists(os.path.join("evaluations", "benchmarks", "hellaswag")) else os.path.join("evaluation", "benchmarks", "hellaswag"))
+        if data_dir and os.path.exists(data_dir):
+            base_dir = data_dir
+        else:
+            candidates = [
+                os.path.join("output", "benchmarks", "hellaswag"),
+                os.path.join("evaluations", "benchmarks", "hellaswag"),
+                os.path.join("evaluation", "benchmarks", "hellaswag"),
+            ]
+            base_dir = next((c for c in candidates if os.path.exists(c)), candidates[0])
         split_file = os.path.join(base_dir, f"{split}.jsonl")
         if not os.path.exists(split_file) and os.path.exists(os.path.join(base_dir, "validation.jsonl")):
             split_file = os.path.join(base_dir, "validation.jsonl")

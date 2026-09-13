@@ -27,11 +27,16 @@ from typing import Any, Dict, List, Optional
 import yaml
 
 
-DEFAULT_CONFIG_PATH = "config/yaml/benchmarks.yaml"
+DEFAULT_CONFIG_PATH = "config/yaml/benchmark/benchmark_data.yaml"
 
 
 def load_config(config_path: str = DEFAULT_CONFIG_PATH) -> Dict[str, Any]:
     """Load benchmark configuration from YAML file."""
+    if not os.path.exists(config_path):
+        for alt_path in ["config/yaml/benchmark/benchmark_data.yaml", "config/yaml/eval/benchmarks.yaml", "config/yaml/benchmarks.yaml"]:
+            if os.path.exists(alt_path):
+                config_path = alt_path
+                break
     if not os.path.exists(config_path):
         raise FileNotFoundError(f"Benchmark configuration file not found at '{config_path}'")
     with open(config_path, "r", encoding="utf-8") as f:
@@ -266,7 +271,7 @@ def main() -> int:
     args = parser.parse_args()
 
     config = load_config(args.config)
-    root_dir = config.get("output_dir", "evaluations/benchmarks")
+    root_dir = config.get("output_dir", "output/benchmarks")
     benchmarks_cfg = config.get("benchmarks", {})
 
     print("================================================================")

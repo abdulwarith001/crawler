@@ -30,7 +30,15 @@ class OpenBookQAAdapter(BaseBenchmarkAdapter):
         split: str = "validation",
         data_dir: Optional[str] = None,
     ) -> List[MultipleChoiceExample]:
-        base_dir = data_dir or (os.path.join("evaluations", "benchmarks", "openbookqa") if os.path.exists(os.path.join("evaluations", "benchmarks", "openbookqa")) else os.path.join("evaluation", "benchmarks", "openbookqa"))
+        if data_dir and os.path.exists(data_dir):
+            base_dir = data_dir
+        else:
+            candidates = [
+                os.path.join("output", "benchmarks", "openbookqa"),
+                os.path.join("evaluations", "benchmarks", "openbookqa"),
+                os.path.join("evaluation", "benchmarks", "openbookqa"),
+            ]
+            base_dir = next((c for c in candidates if os.path.exists(c)), candidates[0])
         split_file = os.path.join(base_dir, f"{split}.jsonl")
         if not os.path.exists(split_file) and os.path.exists(os.path.join(base_dir, "validation.jsonl")):
             split_file = os.path.join(base_dir, "validation.jsonl")

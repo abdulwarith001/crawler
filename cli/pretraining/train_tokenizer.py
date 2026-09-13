@@ -65,8 +65,8 @@ def main(args_list: List[str] = None) -> int:
         "--config",
         "-c",
         type=str,
-        default=None,
-        help="Path to YAML configuration file (e.g. config/yaml/tokenizer.yaml)",
+        default="config/yaml/tokenizer/train.yaml",
+        help="Path to YAML configuration file (e.g. config/yaml/tokenizer/train.yaml)",
     )
     parser.add_argument(
         "--stats",
@@ -76,12 +76,16 @@ def main(args_list: List[str] = None) -> int:
 
     args = parser.parse_args(args_list)
 
-    # Optional YAML config loading
+    # Optional YAML config loading with fallback
+    config_path = args.config
+    if config_path and not os.path.exists(config_path) and os.path.exists("config/yaml/tokenizer.yaml"):
+        config_path = "config/yaml/tokenizer.yaml"
+
     yaml_config = {}
-    if args.config and os.path.exists(args.config):
+    if config_path and os.path.exists(config_path):
         try:
             import yaml
-            with open(args.config, "r", encoding="utf-8") as f:
+            with open(config_path, "r", encoding="utf-8") as f:
                 yaml_config = yaml.safe_load(f) or {}
         except ImportError:
             pass

@@ -192,9 +192,11 @@ class LanguageModelingHarness:
         base_eval_dir: str = "data/v2_eval",
         split_name: str = "validation",
         max_batches_per_domain: Optional[int] = None,
+        domains: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Evaluates overall split dataset and each individual domain split under base_eval_dir.
+        Dynamically auto-discovers domain directories and shards, with optional explicit YAML overrides.
         """
         results: Dict[str, Any] = {
             "split": split_name,
@@ -214,24 +216,55 @@ class LanguageModelingHarness:
             )
             results["global"] = global_res
 
-        # 2. Evaluate Individual Domain Files if available under domains/
+        # 2. Determine target domains: explicit list > filesystem auto-discovery > KNOWN_DOMAINS fallback
         domains_dir = os.path.join(base_eval_dir, "domains")
+        if domains is not None and len(domains) > 0:
+            target_domains = list(domains)
+        else:
+            target_domains = []
+            if os.path.exists(base_eval_dir):
+                for entry in sorted(os.listdir(base_eval_dir)):
+                    entry_path = os.path.join(base_eval_dir, entry)
+                    if os.path.isdir(entry_path) and not entry.startswith(".") and entry != "domains":
+                        target_domains.append(entry)
+
+            if os.path.exists(domains_dir):
+                for f in sorted(os.listdir(domains_dir)):
+                    if f.endswith(f"_{split_name}.bin"):
+                        dom_name = f[:-len(f"_{split_name}.bin")]
+                        if dom_name not in target_domains:
+                            target_domains.append(dom_name)
+
+            if not target_domains:
+                target_domains = list(dict.fromkeys(KNOWN_DOMAINS + ["educational", "african_data", "general", "text", "math", "code"]))
+
         domain_losses = []
         domain_tokens_list = []
 
-        if os.path.exists(domains_dir):
-            for dom in KNOWN_DOMAINS:
-                dom_bin = os.path.join(domains_dir, f"{dom}_{split_name}.bin")
-                if os.path.exists(dom_bin):
-                    dom_res = self.evaluate_binary_split(
-                        dataset_path=dom_bin,
-                        split_name=split_name,
-                        max_batches=max_batches_per_domain,
-                        domain_name=dom,
-                    )
-                    results["domains"][dom] = dom_res
-                    domain_losses.append(dom_res["cross_entropy_loss"] * dom_res["total_tokens_evaluated"])
-                    domain_tokens_list.append(dom_res["total_tokens_evaluated"])
+        for dom in target_domains:
+            candidate_bins = [
+                os.path.join(domains_dir, f"{dom}_{split_name}.bin"),
+                os.path.join(base_eval_dir, dom, split_name, "shard_00000.bin"),
+                os.path.join(base_eval_dir, dom, f"{split_name}.bin"),
+            ]
+            dom_split_dir = os.path.join(base_eval_dir, dom, split_name)
+            if os.path.isdir(dom_split_dir):
+                for f in sorted(os.listdir(dom_split_dir)):
+                    if f.endswith(".bin"):
+                        candidate_bins.append(os.path.join(dom_split_dir, f))
+                        break
+
+            dom_bin = next((b for b in candidate_bins if os.path.exists(b)), None)
+            if dom_bin:
+                dom_res = self.evaluate_binary_split(
+                    dataset_path=dom_bin,
+                    split_name=split_name,
+                    max_batches=max_batches_per_domain,
+                    domain_name=dom,
+                )
+                results["domains"][dom] = dom_res
+                domain_losses.append(dom_res["cross_entropy_loss"] * dom_res["total_tokens_evaluated"])
+                domain_tokens_list.append(dom_res["total_tokens_evaluated"])
 
         # If individual domains were evaluated but global was missing, aggregate mathematically
         if not results.get("global") and domain_tokens_list:

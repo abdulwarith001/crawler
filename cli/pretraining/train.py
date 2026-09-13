@@ -541,7 +541,7 @@ def main(args_list=None) -> int:
         description="Stage 1 Pre-training CLI for GPT Foundation Models (Single-GPU & Multi-GPU DDP)",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--config", "-cfg", type=str, default="config/yaml/train.yaml", help="Path to Stage 1 YAML config file")
+    parser.add_argument("--config", "-cfg", type=str, default="config/yaml/stage1/train.yaml", help="Path to Stage 1 YAML config file")
     parser.add_argument("--preset", "-p", type=str, default=None, help="Preset architecture ('tiny', 'medium', etc.)")
     parser.add_argument("--epochs", "-e", type=int, default=None, help="Training epochs")
     parser.add_argument("--batch-size", "-b", type=int, default=None, help="Per-GPU micro-batch size")
@@ -561,8 +561,12 @@ def main(args_list=None) -> int:
 
     args = parser.parse_args(args_list)
 
+    config_path = args.config
+    if not os.path.exists(config_path) and os.path.exists("config/yaml/train.yaml"):
+        config_path = "config/yaml/train.yaml"
+
     # 1. Load base YAML config
-    config_dict = load_yaml_config(args.config) if os.path.exists(args.config) else {}
+    config_dict = load_yaml_config(config_path) if os.path.exists(config_path) else {}
 
     # 2. Merge CLI overrides
     merged_config = merge_cli_args(config_dict, args, parser=parser, raw_args=args_list)

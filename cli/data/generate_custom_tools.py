@@ -99,7 +99,7 @@ def link_tool_arguments(
 
 def main():
     parser = argparse.ArgumentParser(description="Production Controlled Synthetic Tool Generation Engine")
-    parser.add_argument("--config", type=str, default="config/yaml/custom_tool_generation.yaml", help="Path to YAML config")
+    parser.add_argument("--config", type=str, default="config/yaml/tools/custom_tool_generation.yaml", help="Path to YAML config")
     parser.add_argument("--target-tokens", type=int, default=None, help="Override target token budget")
     parser.add_argument("--max-trajectories", type=int, default=None, help="Max trajectories to generate (for test/dry-runs)")
     parser.add_argument("--output-dir", type=str, default=None, help="Override output directory")
@@ -113,7 +113,11 @@ def main():
 
     cli_args = parser.parse_args()
 
-    config = SyntheticToolConfig.from_yaml(cli_args.config)
+    config_path = cli_args.config
+    if not os.path.exists(config_path) and os.path.exists("config/yaml/custom_tool_generation.yaml"):
+        config_path = "config/yaml/custom_tool_generation.yaml"
+
+    config = SyntheticToolConfig.from_yaml(config_path)
     output_dir = cli_args.output_dir or config.output.output_dir
     quarantine_dir = config.output.quarantine_dir
     os.makedirs(output_dir, exist_ok=True)

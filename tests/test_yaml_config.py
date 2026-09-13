@@ -74,4 +74,4 @@ def test_valid_configuration():
     required_keys = ["preset", "learning_rate", "batch_size"]
 
     # Should not raise exception
-    validate_required_config(resolved_valid, required_keys, config_path="config/yaml/train.yaml")
+    validate_required_config(resolved_valid, required_keys, config_path="config/yaml/stage1/train.yaml")

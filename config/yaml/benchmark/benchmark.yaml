@@ -3,15 +3,15 @@
 # ==============================================================================
 #
 # Usage:
-#   python -m cli.eval.run --config config/yaml/eval.yaml
-#   python -m cli.eval.run --config config/yaml/eval.yaml --suite language_modeling
-#   python -m cli.eval.run --config config/yaml/eval.yaml --limit 20
+#   python3 -m cli.benchmark.run --config config/yaml/benchmark/benchmark.yaml
+#   python3 -m cli.benchmark.run --config config/yaml/benchmark/benchmark.yaml --suite reasoning
+#   python3 -m cli.benchmark.run --config config/yaml/benchmark/benchmark.yaml --limit 20
 # ==============================================================================
 
-checkpoint: checkpoints/v2/best_checkpoint_medium.pt  # Target PyTorch model checkpoint (.pt)
-tokenizer: models/v2/tokenizer                              # Trained Tokenizer directory
-eval_data_dir: data/v2                                      # Pre-tokenized binary evaluation datasets directory (.bin)
-output_dir: evaluations/base                                # Root directory for saving immutable evaluation run reports
+checkpoint: checkpoints/best_checkpoint.pt              # Target PyTorch model checkpoint (.pt)
+tokenizer: models/tokenizer                             # Trained Tokenizer directory
+eval_data_dir: data/shards/stage1                       # Pre-tokenized binary evaluation datasets directory (.bin)
+output_dir: evaluations/benchmark                       # Root directory for saving evaluation run reports
 
 # ─── 2. Evaluation Scope & Split ──────────────────────────────────────────────
 # Enabled Suites:

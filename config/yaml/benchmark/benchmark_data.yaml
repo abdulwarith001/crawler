@@ -3,11 +3,11 @@
 # ==============================================================================
 #
 # Usage:
-#   python -m cli.eval.fetch_benchmarks --config config/yaml/benchmarks.yaml
-#   python -m cli.eval.fetch_benchmarks --config config/yaml/benchmarks.yaml --all
+#   python3 -m cli.benchmark.fetch_benchmarks --config config/yaml/benchmark/benchmark_data.yaml
+#   python3 -m cli.benchmark.fetch_benchmarks --config config/yaml/benchmark/benchmark_data.yaml --all
 # ==============================================================================
 
-output_dir: "evaluations/benchmarks"
+output_dir: "output/benchmarks"
 
 # ─── 1. Academic & Industry Benchmark Configurations ──────────────────────────
 benchmarks:

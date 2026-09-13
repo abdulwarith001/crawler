@@ -52,7 +52,7 @@ from llm.tokenizer import Tokenizer
 
 def main():
     parser = argparse.ArgumentParser(description="8-Stage Data Curation & Sharding Engine")
-    parser.add_argument("--config", type=str, default="config/yaml/data_pipeline.yaml", help="Path to data_pipeline.yaml")
+    parser.add_argument("--config", type=str, default="config/yaml/stage1/data_pipeline.yaml", help="Path to data_pipeline.yaml")
     parser.add_argument("--source", type=str, default=None, help="Execute specific source only")
     parser.add_argument("--tokens-per-shard", type=int, default=None, help="Override tokens per shard")
     parser.add_argument("--max-shards", type=int, default=None, help="Max number of binary shards to generate per source")
@@ -63,12 +63,16 @@ def main():
 
     args = parser.parse_args()
 
+    config_path = args.config
+    if not os.path.exists(config_path) and os.path.exists("config/yaml/data_pipeline.yaml"):
+        config_path = "config/yaml/data_pipeline.yaml"
+
     print("=" * 80)
     print("      🚀 PRODUCTION 8-STAGE DATA CURATION & SHARDING ENGINE")
     print("=" * 80)
-    print(f"  Configuration File : {args.config}")
+    print(f"  Configuration File : {config_path}")
 
-    config = DataPipelineConfig.from_yaml(args.config)
+    config = DataPipelineConfig.from_yaml(config_path)
     output_base_dir = args.output_dir or config.sharding.output_base_dir
     tokens_per_shard = args.tokens_per_shard or config.sharding.tokens_per_shard
     max_shards = args.max_shards if args.max_shards is not None else config.sharding.max_shards

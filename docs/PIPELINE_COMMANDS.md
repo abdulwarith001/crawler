@@ -270,7 +270,7 @@ npm run prepare:tokenizer
 
 2. Train 32,768-vocab BPE subword vocabulary and merge rules (~20 seconds):
 ```bash
-PYTHONPATH=. python3 cli/pretraining/train_tokenizer.py --config config/yaml/tokenizer.yaml --stats
+PYTHONPATH=. python3 cli/pretraining/train_tokenizer.py --config config/yaml/tokenizer/train.yaml --stats
 ```
 **Output:** `models/v2/tokenizer/` (`tokenizer.json`, `vocab.json`, `merges.txt`, `metadata.json`)
 
@@ -305,15 +305,15 @@ Comprehensive Guide: [docs/MULTI_GPU_TRAINING.md](file:///Users/engmare/personal
 #### Option A: Multi-GPU Training (`torchrun` DDP on RunPod / Cloud)
 ```bash
 # Auto-detect all available GPUs on the node (2x, 4x, or 8x GPUs):
-torchrun --standalone --nproc_per_node=gpu cli/pretraining/train.py --config config/yaml/train.yaml
+torchrun --standalone --nproc_per_node=gpu cli/pretraining/train.py --config config/yaml/stage1/train.yaml
 
 # Or explicitly launch on 4 GPUs:
-torchrun --standalone --nproc_per_node=4 cli/pretraining/train.py --config config/yaml/train.yaml
+torchrun --standalone --nproc_per_node=4 cli/pretraining/train.py --config config/yaml/stage1/train.yaml
 ```
 
 #### Option B: Single-GPU Training (Preserves Existing Path)
 ```bash
-PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/train.yaml
+PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/stage1/train.yaml
 ```
 
 > [!TIP]
@@ -321,7 +321,7 @@ PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/train.yaml
 > Run inside `tmux` so training continues uninterrupted across SSH disconnects:
 > ```bash
 > tmux new -s train
-> torchrun --standalone --nproc_per_node=gpu cli/pretraining/train.py --config config/yaml/train.yaml
+> torchrun --standalone --nproc_per_node=gpu cli/pretraining/train.py --config config/yaml/stage1/train.yaml
 > # Detach with Ctrl+B then D. Re-attach later with: tmux attach -t train
 > ```
 
@@ -330,7 +330,7 @@ PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/train.yaml
 > If training stops or a spot instance is preempted, resume seamlessly from any saved step checkpoint with exact sample cursor and RNG state restoration:
 > ```bash
 > torchrun --standalone --nproc_per_node=gpu cli/pretraining/train.py \
->     --config config/yaml/train.yaml \
+>     --config config/yaml/stage1/train.yaml \
 >     --resume checkpoints/v2/checkpoint_medium_step_25000.pt
 > ```
 
@@ -399,16 +399,18 @@ PYTHONPATH=. python3 inspect_model.py --checkpoint checkpoints/v1/best_checkpoin
 Runs automated prompt benchmarks, collects token diagnostics, and compares checkpoints side-by-side:
 
 ```bash
-# 1. Run complete base model evaluation battery (MMLU, GSM8K, HumanEval, ARC, HellaSwag, 9-Domain PPL)
-PYTHONPATH=. python3 -m cli.eval.run --config config/yaml/eval.yaml
+# 1. Fetch benchmark datasets (HumanEval, GSM8K, MMLU, ARC, HellaSwag)
+PYTHONPATH=. python3 -m cli.benchmark.fetch_benchmarks --config config/yaml/benchmark/benchmark_data.yaml
 
-# 2. Or pass options directly via CLI flags
-PYTHONPATH=. python3 -m cli.eval.run \
-    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
-    --tokenizer models/v2/tokenizer \
+# 2. Run academic benchmark evaluation on any checkpoint
+PYTHONPATH=. python3 -m cli.benchmark.run --config config/yaml/benchmark/benchmark.yaml
+
+# 3. Or pass options directly via CLI flags
+PYTHONPATH=. python3 -m cli.benchmark.run \
+    --checkpoint checkpoints/best_checkpoint.pt \
+    --tokenizer models/tokenizer \
     --suite all \
-    --split validation \
-    --dtype bfloat16
+    --split validation
 ```
 
 **Output:** Immutable run directory `evaluations/base/<model_name>/<checkpoint_tag>/<run_id>/` containing `eval_manifest.json`, `summary.json`, `summary.md`, and per-pillar breakdown JSONs. See [EVALUATION.md](file:///Users/engmare/personal-projects/crawler/docs/pipeline/EVALUATION.md) for full details.
@@ -571,22 +573,22 @@ python3 -m cli.rl.experiments.run_ablation --config config/yaml/rl/rl.yaml
 
 ```bash
 # 1. Prepare quota-enforced multi-domain tokenizer dataset (35% Code, 25% Math, 25% Edu, 15% African)
-PYTHONPATH=. python3 cli/data/prepare_tokenizer_sample.py --config config/yaml/prepare_tokenizer.yaml
+PYTHONPATH=. python3 cli/data/prepare_tokenizer_sample.py --config config/yaml/tokenizer/prepare.yaml
 
 # 2. Train production 65,536-vocabulary tokenizer
-PYTHONPATH=. python3 cli/pretraining/train_tokenizer.py --config config/yaml/tokenizer.yaml --verbose --stats
+PYTHONPATH=. python3 cli/pretraining/train_tokenizer.py --config config/yaml/tokenizer/train.yaml --verbose --stats
 
 # 3. Curate & Shard full corpus into 50M-token binary chunks (8-Stage AST/MinHash/13-gram)
-PYTHONPATH=. python3 cli/data/curate_and_shard.py --config config/yaml/data_pipeline.yaml
+PYTHONPATH=. python3 cli/data/curate_and_shard.py --config config/yaml/stage1/data_pipeline.yaml
 
 # 4. Inspect binary shard tokens
 PYTHONPATH=. python3 cli/data/inspect_shards.py --manifest data/shards/corpus_manifest.json --tokenizer models/v3/tokenizer
 
 # 5. Run diagnostic pilot pre-training validation
-PYTHONPATH=. python3 cli/pretraining/validate_pilot.py --config config/yaml/train.yaml --preset 500m
+PYTHONPATH=. python3 cli/pretraining/validate_pilot.py --config config/yaml/stage1/train.yaml --preset 500m
 
 # 6. Launch full Stage 1 Pre-Training (500M, 1B, 3B, or 5B preset)
-PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/train.yaml
+PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/stage1/train.yaml
 ```
 
 ---

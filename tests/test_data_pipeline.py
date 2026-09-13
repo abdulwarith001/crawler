@@ -65,27 +65,26 @@ class TestDataPipelineConfig:
     """Tests for DataPipelineConfig YAML loading."""
 
     def test_load_yaml_config(self):
-        config = DataPipelineConfig.from_yaml("config/yaml/data_pipeline.yaml")
-        assert config.corpus.target_tokens == 150_000_000_000
-        assert config.corpus.min_tokens_required == 50_000_000_000
-        assert config.corpus.name == "v3"
+        config = DataPipelineConfig.from_yaml("config/yaml/stage1/data_pipeline.yaml")
+        assert config.corpus.target_tokens == 120_000_000_000
+        assert config.corpus.min_tokens_required == 108_000_000_000
+        assert config.corpus.name == "stage1_foundation_120b"
         assert config.quality_policy.never_pad_with_low_quality_data is True
         assert config.quality_policy.allow_underfill is True
         assert config.tokenizer.vocab_size == 65536
         assert config.tokenizer.dtype in ("uint16", "uint32")
         assert config.sharding.tokens_per_shard == 50000000
         assert "knowledge_pool" in config.sources
-        assert "conversation_pool" in config.sources
+        assert "dialogue_foundation_pool" in config.sources
         assert "code_pool" in config.sources
         assert "math_pool" in config.sources
-        assert "tool_pool" in config.sources
+        assert "general_pool" in config.sources
         
         # Sub-sources composition assertions
-        assert len(config.sources["knowledge_pool"].sub_sources) == 4
-        assert len(config.sources["conversation_pool"].sub_sources) == 3
-        assert len(config.sources["code_pool"].sub_sources) == 3
-        assert len(config.sources["math_pool"].sub_sources) == 2
-        assert len(config.sources["tool_pool"].sub_sources) >= 1
+        assert len(config.sources["knowledge_pool"].sub_sources) == 2
+        assert len(config.sources["dialogue_foundation_pool"].sub_sources) == 2
+        assert len(config.sources["code_pool"].sub_sources) == 5
+        assert len(config.sources["math_pool"].sub_sources) == 3
 
 
 class TestNormalizerAndFilters:
