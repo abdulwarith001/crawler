@@ -300,7 +300,7 @@ Trains autoregressive language model on the binary token stream:
 
 ### Step 5: GPT Foundation Model Pre-training (Single & Multi-GPU DDP)
 
-Comprehensive Guide: [docs/MULTI_GPU_TRAINING.md](file:///Users/engmare/personal-projects/crawler/docs/MULTI_GPU_TRAINING.md)
+Comprehensive Guide: [docs/operations/MULTI_GPU_TRAINING.md](operations/MULTI_GPU_TRAINING.md)
 
 #### Option A: Multi-GPU Training (`torchrun` DDP on RunPod / Cloud)
 ```bash
@@ -334,33 +334,28 @@ PYTHONPATH=. python3 cli/pretraining/train.py --config config/yaml/stage1/train.
 >     --resume checkpoints/v2/checkpoint_medium_step_25000.pt
 > ```
 
-### Step 6: Automated Model Evaluation & Benchmarking
+### Step 6: Automated Foundation Model Academic Benchmarking
 
-Detailed reference: [docs/EVALUATION_GUIDE.md](file:///Users/engmare/personal-projects/crawler/docs/EVALUATION_GUIDE.md)
+Detailed reference: [docs/benchmarks/README.md](benchmarks/README.md) (Data platform: [docs/benchmarks/BENCHMARK_DATA.md](benchmarks/BENCHMARK_DATA.md), Runner manual: [docs/benchmarks/BENCHMARK_PLATFORM.md](benchmarks/BENCHMARK_PLATFORM.md))
 
 ```bash
-# 1. Fast Validation Perplexity & Loss Evaluation
-PYTHONPATH=. python3 cli/pretraining/evaluate_loss.py \
-    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
-    --dataset data/v2/validation.bin \
-    --context-length 2048
+# 1. Fetch and cache official academic benchmark datasets
+python3 -m cli.benchmark.fetch_benchmarks --config config/yaml/benchmark/benchmark_data.yaml --all
 
-# 2. Run Comprehensive 9-Domain Benchmark Suite (Coding, CP, Docs, CS, Debugging)
-PYTHONPATH=. python3 cli/pretraining/evaluate_model.py \
-    --checkpoint checkpoints/v2/checkpoint_medium_step_15000.pt \
-    --tokenizer models/v2/tokenizer \
-    --prompts evaluation-config/v2_benchmarks.json \
-    --output evaluations/v2 \
-    --temperature 0.7
+# 2. Run Comprehensive Full Benchmark Pass (All 6 Suites across 8 Pillars)
+python3 -m cli.benchmark.run --config config/yaml/benchmark/benchmark.yaml
 
-# 3. Compare Multiple Checkpoints Side-by-Side
-PYTHONPATH=. python3 cli/pretraining/compare_evaluations.py \
-    evaluations/v2/step_5000 \
-    evaluations/v2/step_10000 \
-    evaluations/v2/step_20000
+# 3. Fast Multi-Domain Language Modeling & Perplexity Evaluation
+python3 -m cli.benchmark.run --config config/yaml/benchmark/benchmark.yaml --suite language_modeling
+
+# 4. Mathematical Reasoning Benchmark (OpenAI GSM8K CoT numeric extraction)
+python3 -m cli.benchmark.run --config config/yaml/benchmark/benchmark.yaml --suite reasoning --limit 50
+
+# 5. Sandboxed Python Code Execution Benchmark (HumanEval & MBPP Pass@1)
+python3 -m cli.benchmark.run --config config/yaml/benchmark/benchmark.yaml --suite code
 ```
 
-**Output:** Self-contained step directory `evaluations/v2/step_*/` containing `metadata.json`, `statistics.json`, `result.json`, and prompt diagnostics.
+**Output:** Versioned run report under `evaluations/benchmark/` containing `summary_report.md`, `summary_report.json`, and per-suite breakdown payloads.
 
 ---
 

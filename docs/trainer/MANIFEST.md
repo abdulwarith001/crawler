@@ -261,11 +261,11 @@ python inspect_model.py --json
 ══════════════════════════════════════════════════════════════
 ```
 
-### Evaluate Test Set (updates manifest automatically)
+### Benchmark / Test Evaluation (Language Modeling Suite)
 
 ```bash
-python cli/evaluate.py --checkpoint checkpoints/best_checkpoint_small.pt
-# → Updates checkpoints/manifest/model_manifest.json with test_evaluation section
+python3 -m cli.benchmark.run --config config/yaml/benchmark/benchmark.yaml --suite language_modeling
+# → Evaluates test perplexity and loss across all domain shards
 ```
 
 ---
@@ -287,4 +287,4 @@ python cli/evaluate.py --checkpoint checkpoints/best_checkpoint_small.pt
 | `llm/trainer/checkpoint_manager.py` | Checkpoint serialization (embeds model_config + version) |
 | `llm/trainer/trainer.py` | Wires manifest into training lifecycle |
 | `cli/inspect_model.py` | CLI inspector tool |
-| `cli/evaluate.py` | Updates manifest with test evaluation results |
+| `cli/benchmark/run.py` | Runs language modeling & benchmark evaluations |

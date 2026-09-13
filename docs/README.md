@@ -1,16 +1,20 @@
 # 📖 Documentation Hub
 
-Central documentation hub for the AI Multi-Source Data Crawler, Processing Pipeline, and Custom GPT Training Engine.
+Central documentation hub for the AI Multi-Source Data Crawler, Sharding Pipeline, Nylon 1.06B Pre-Training Engine, and Post-Training Alignment Stack (SFT, Verifiable RL, DPO).
 
 ---
 
-## 🗺️ Master Command References
+## 🗺️ Master Command References & Runbooks
 
 | Guide | Location | Description |
 |:------|:---------|:------------|
-| **[PIPELINE_COMMANDS.md](PIPELINE_COMMANDS.md)** | `docs/PIPELINE_COMMANDS.md` | **Master command reference** — all 10 pipeline stages + training commands, copy-paste ready. |
+| **[TWO_STAGE_RUNBOOK.md](operations/TWO_STAGE_RUNBOOK.md)** | `docs/operations/TWO_STAGE_RUNBOOK.md` | **Core pretraining runbook** — Stage 1 Foundation (120B target) & Stage 2 Specialist Annealing (7.43B target). |
+| **[PIPELINE_COMMANDS.md](PIPELINE_COMMANDS.md)** | `docs/PIPELINE_COMMANDS.md` | **Master command reference** — all pipeline stages, sharding, and training commands, copy-paste ready. |
+| **[MULTI_GPU_TRAINING.md](operations/MULTI_GPU_TRAINING.md)** | `docs/operations/MULTI_GPU_TRAINING.md` | Distributed DDP execution guide, batch invariant calculations, and GPU cluster topology. |
+| **[DISPOSABLE_SERVER_GUIDE.md](operations/DISPOSABLE_SERVER_GUIDE.md)** | `docs/operations/DISPOSABLE_SERVER_GUIDE.md` | Complete RunPod / disposable cloud GPU setup and execution guide. |
+| **[DEPLOYMENT_AND_EXPORT.md](operations/DEPLOYMENT_AND_EXPORT.md)** | `docs/operations/DEPLOYMENT_AND_EXPORT.md` | Model artifact export, Hugging Face publishing, and GGUF quantization. |
+| **[BUDGET_CHUNKED_TRAINING.md](operations/BUDGET_CHUNKED_TRAINING.md)** | `docs/operations/BUDGET_CHUNKED_TRAINING.md` | Hardware memory planning, chunked dataset pretraining, and VRAM management. |
 | **[ARCHITECTURE.md](ARCHITECTURE.md)** | `docs/ARCHITECTURE.md` | High-level system architecture diagrams and stage responsibility matrix. |
-| **[DISPOSABLE_SERVER_GUIDE.md](DISPOSABLE_SERVER_GUIDE.md)** | `docs/DISPOSABLE_SERVER_GUIDE.md` | Complete RunPod / disposable cloud GPU setup and execution guide. |
 
 ---
 
@@ -33,23 +37,31 @@ Detailed architectural documentation for each of the 10 data preparation stages:
 
 ---
 
-## 🧠 Model Training Stack (`docs/trainer/`)
+## 🧠 Model Pre-Training Stack (`docs/trainer/`)
 
-Documentation for custom BPE Tokenizer training, binary stream encoding, and PyTorch GPT pretraining:
+Documentation for custom BPE Tokenizer training, zero-copy binary sharded streaming, and PyTorch Nylon 1.06B distributed pretraining:
 
 | Document | Location | What it covers |
 |:---------|:---------|:---------------|
-| **[TRAINING_GUIDE.md](trainer/TRAINING_GUIDE.md)** | `docs/trainer/TRAINING_GUIDE.md` | **4-step training manual**: Tokenizer (`32,768` vocab) → Encode Binary (`2048` context) → Train GPT (`336M`) → Inference REPL. |
+| **[TRAINING_GUIDE.md](trainer/TRAINING_GUIDE.md)** | `docs/trainer/TRAINING_GUIDE.md` | **Nylon 1.06B Manual**: Tokenizer (`65,536` vocab) → High-throughput binary sharding → Foundation Pretraining (24L, 2048D, 4096 context) → Inference REPL. |
 | **[MANIFEST.md](trainer/MANIFEST.md)** | `docs/trainer/MANIFEST.md` | Checkpoint metadata, manifest specifications, and reproducibility tracking. |
 | **[MODEL_FINDINGS.md](trainer/MODEL_FINDINGS.md)** | `docs/trainer/MODEL_FINDINGS.md` | Empirical training results, loss curves, and data distribution analysis. |
 
 ---
 
-## 🎯 Post-Training & Alignment Stack
+## 🎯 Post-Training Alignment & Evaluation Stack
 
-| Guide | Location | Description |
-|:------|:---------|:------------|
-| **[SFT.md](SFT.md)** | `docs/SFT.md` | Stage 2 Supervised Fine-Tuning instruction format, capability pillars & data pipeline. |
-| **[DPO Docs Hub](dpo/README.md)** | `docs/dpo/README.md` | Stage 3 Direct Preference Optimization: [Data Platform](dpo/DATA_PLATFORM.md), [Training Engine](dpo/TRAINING.md), [Evaluation](dpo/EVALUATION.md). |
-| **[EVALUATION_GUIDE.md](EVALUATION_GUIDE.md)** | `docs/EVALUATION_GUIDE.md` | Multi-benchmark automated evaluation harness (HumanEval, MBPP, perplexity). |
-| **[EVALUATION_DEEP_DIVE.md](EVALUATION_DEEP_DIVE.md)** | `docs/EVALUATION_DEEP_DIVE.md` | In-depth breakdown of evaluation metrics, scoring formulas, and side-by-side comparison. |
+| Subsystem | Documentation Hub | Core Guides | What it covers |
+|:----------|:------------------|:------------|:---------------|
+| **Stage 3 SFT** | **[SFT Docs Hub](sft/README.md)** | • [Data Platform](sft/DATA_PLATFORM.md)<br>• [Training Engine](sft/TRAINING.md)<br>• [Evaluation](sft/EVALUATION.md) | 5-pillar instruction mixture (60k samples), document-isolated sequence packing, NEFTune, and Pass@1 benchmarks. |
+| **Stage 4 RL** | **[RL Docs Hub](rl/README.md)** | • [Data Platform](rl/DATA_PLATFORM.md)<br>• [Training Engine](rl/TRAINING.md)<br>• [Evaluation](rl/EVALUATION.md) | Verifiable Reasoning Reinforcement Learning (GRPO), sandboxed execution verifiers, multi-attempt reflection. |
+| **Stage 5 DPO** | **[DPO Docs Hub](dpo/README.md)** | • [Data Platform](dpo/DATA_PLATFORM.md)<br>• [Training Engine](dpo/TRAINING.md)<br>• [Evaluation](dpo/EVALUATION.md) | Direct Preference Optimization (20k pairs), zero-preamble directness, non-preachy safety, length normalization. |
+| **Academic Benchmarks** | **[Benchmarks Hub](benchmarks/README.md)** | • [Data Platform](benchmarks/BENCHMARK_DATA.md)<br>• [Execution Manual](benchmarks/BENCHMARK_PLATFORM.md) | Multi-benchmark automated evaluation harness (GSM8K, HumanEval, MBPP, MMLU, ARC, HellaSwag, OpenBookQA). |
+
+---
+
+## 🗺️ Architecture & Roadmaps
+
+| Document | Location | Description |
+|:---------|:---------|:------------|
+| **[NYLON_V2_ROADMAP.md](roadmaps/NYLON_V2_ROADMAP.md)** | `docs/roadmaps/NYLON_V2_ROADMAP.md` | Nylon V2 scaling roadmap, GQA (8 KV heads), RoPE positional embeddings, and 1.5B–3B targets. |
