@@ -1,28 +1,10 @@
 """
-Unit tests for TrainingConfig and GenerationConfig dataclasses.
+Unit tests for GenerationConfig dataclass.
 """
 
 import pytest
 from llm.config.exceptions import InvalidModelConfigError
 from llm.config.generation_config import GenerationConfig
-from llm.config.training_config import TrainingConfig
-
-
-def test_training_config_defaults_and_effective_batch_size():
-    config = TrainingConfig(batch_size=16, gradient_accumulation_steps=4)
-
-    assert config.batch_size == 16
-    assert config.learning_rate == 3e-4
-    assert config.effective_batch_size == 64
-    assert config.mixed_precision == "fp16"
-
-
-def test_training_config_invalid_params():
-    with pytest.raises(InvalidModelConfigError):
-        TrainingConfig(learning_rate=-0.01)
-
-    with pytest.raises(InvalidModelConfigError):
-        TrainingConfig(batch_size=0)
 
 
 def test_generation_config_defaults():

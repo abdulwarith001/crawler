@@ -1,5 +1,5 @@
 """
-Unit tests for HeadSplitter, HeadMerger, CausalMask, ScaledDotProductAttention, and CausalSelfAttention.
+Unit tests for QKVProjection, HeadSplitter, HeadMerger, CausalMask, ScaledDotProductAttention, and CausalSelfAttention.
 """
 
 import os
@@ -13,19 +13,65 @@ from llm.attention.exceptions import InvalidAttentionError
 from llm.attention.head_merger import HeadMerger
 from llm.attention.head_splitter import HeadSplitter
 from llm.attention.multi_head_attention import CausalSelfAttention
+from llm.attention.projections import QKVProjection
 from llm.attention.scaled_dot_product import ScaledDotProductAttention
 from llm.config.model_config import ModelConfig
+
+
+def test_fused_qkv_projection_forward_shape():
+    config = ModelConfig(vocab_size=32000, context_length=512, embedding_dim=768, num_heads=12)
+    qkv_proj = QKVProjection(config)
+
+    assert qkv_proj.embedding_dim == 768
+    assert qkv_proj.fused is True
+    assert qkv_proj.c_attn.weight.shape == (2304, 768)
+
+    x = torch.randn(4, 16, 768)
+    query, key, value = qkv_proj(x)
+
+    assert query.shape == (4, 16, 768)
+    assert key.shape == (4, 16, 768)
+    assert value.shape == (4, 16, 768)
+    assert query.dtype == torch.float32
+
+
+def test_separate_qkv_projection_forward_shape():
+    attn_cfg = AttentionConfig(embedding_dim=256, num_heads=4, fused_qkv=False)
+    qkv_proj = QKVProjection(attn_cfg)
+
+    assert qkv_proj.fused is False
+    assert qkv_proj.q_proj.weight.shape == (256, 256)
+    assert qkv_proj.k_proj.weight.shape == (256, 256)
+    assert qkv_proj.v_proj.weight.shape == (256, 256)
+
+    x = torch.randn(2, 8, 256)
+    query, key, value = qkv_proj(x)
+
+    assert query.shape == (2, 8, 256)
+    assert key.shape == (2, 8, 256)
+    assert value.shape == (2, 8, 256)
+
+
+def test_qkv_projection_invalid_shape():
+    config = ModelConfig(embedding_dim=768)
+    qkv_proj = QKVProjection(config)
+
+    x_1d = torch.randn(768)
+    with pytest.raises(InvalidAttentionError):
+        qkv_proj(x_1d)
+
+    x_mismatch = torch.randn(4, 16, 512)
+    with pytest.raises(InvalidAttentionError):
+        qkv_proj(x_mismatch)
 
 
 def test_head_splitter_and_merger():
     batch_size, seq_len, d_model, num_heads = 4, 16, 256, 4
     x = torch.randn(batch_size, seq_len, d_model)
 
-    # 1. Split: (4, 16, 256) -> (4, 4, 16, 64)
     x_heads = HeadSplitter.split(x, num_heads)
     assert x_heads.shape == (4, 4, 16, 64)
 
-    # 2. Merge: (4, 4, 16, 64) -> (4, 16, 256)
     x_merged = HeadMerger.merge(x_heads)
     assert x_merged.shape == (4, 16, 256)
     assert torch.equal(x, x_merged)
@@ -38,7 +84,6 @@ def test_causal_mask():
     assert mask.shape == (1, 1, 8, 8)
     assert mask.dtype == torch.bool
 
-    # Verify lower-triangular structure (1s at/below diagonal, 0s above)
     mask_2d = mask[0, 0]
     for i in range(seq_len):
         for j in range(seq_len):
@@ -60,11 +105,9 @@ def test_scaled_dot_product_attention_causal():
     assert context.shape == (2, 4, 8, 32)
     assert weights.shape == (2, 4, 8, 8)
 
-    # Softmax row sum must equal 1.0 across all heads
     row_sums = weights.sum(dim=-1)
     assert torch.allclose(row_sums, torch.ones_like(row_sums), atol=1e-5)
 
-    # Verify upper triangular positions (future tokens) have exactly 0.0 attention weight
     for i in range(seq_len):
         for j in range(i + 1, seq_len):
             assert torch.all(weights[:, :, i, j] == 0.0)
