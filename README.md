@@ -1,307 +1,156 @@
-# Generic Web Crawler & Custom GPT Training Engine
+<div align="center">
 
-A production-grade, generic web crawler, text extractor, transformer, corpus builder, and custom **Decoder-Only GPT Language Model** training framework built from scratch in TypeScript and PyTorch.
+# 🧵 Nylon Engine
 
----
+### *An end-to-end language model training stack built from first principles.*
 
-## Features
+<br/>
 
-- **Multi-Source Data Crawling**: Dedicated collectors for GitHub, StackOverflow, Documentation sites, and Wikipedia.
-- **Text Processing & Deduplication**: High-speed SimHash/MinHash deduplication, section classifiers, QA classifiers, and corpus builders.
-- **Custom BPE Tokenizer**: Built-in Byte-Pair Encoding tokenizer with vocabulary generation and binary stream serialization (`train.bin`, `validation.bin`, `test.bin`).
-- **Decoder-Only GPT Model**: PyTorch GPT-2/GPT-3 style Transformer supporting Rotary Position Embeddings (RoPE), LayerNorm, FlashAttention, and Weight Tying.
-- **Versioned Checkpoints**: Every training run produces an isolated output directory (`checkpoints/v1/`, `checkpoints/v2/`, etc.) containing state checkpoints and a self-contained `model_manifest.json`.
-- **Model Inspector CLI**: Auto-discovers and inspects checkpoints, printing detailed parameter counts and architecture reports.
-- **Remote Hugging Face Backup**: Atomic, chunked HF dataset uploader for syncing datasets and model checkpoints without timeouts.
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Node.js 20+](https://img.shields.io/badge/node-20+-green.svg?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
+[![PyTorch 2.x](https://img.shields.io/badge/PyTorch-2.x-EE4C2C.svg?style=flat-square&logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-purple.svg?style=flat-square)](LICENSE)
+[![Tests: 414 Passing](https://img.shields.io/badge/tests-414%20passed-brightgreen.svg?style=flat-square)](tests/)
 
----
-
-## 🚀 Quick Start Guide
-
-### Step 1: Clone Repository & Install Node.js Dependencies
-
-Prerequisites: **Node.js 20+** and **Python 3.10+**.
-
-#### If Node.js / npm is not installed on Linux:
-```bash
-# Ubuntu/Debian: Install Node.js 20 LTS via NodeSource
-apt-get update && apt-get install -y curl
-curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-apt-get install -y nodejs
-```
-
-#### Clone & Install Dependencies:
-```bash
-# Clone the repository
-git clone <your-repo-url>
-cd crawler
-
-# Install TypeScript/Node.js dependencies
-npm install
-```
-
-### Step 2: Python Virtual Environment & Dependencies
-
-```bash
-# 1. Create virtual environment
-python3 -m venv .venv
-
-# 2. Activate virtual environment
-source .venv/bin/activate
-
-# 3. Upgrade pip
-pip install --upgrade pip
-
-# 4. Install PyTorch:
-# For GPU (CUDA 12.1 Server - Recommended for training):
-pip install torch --index-url https://download.pytorch.org/whl/cu121
-
-# For CPU / Mac:
-pip install torch
-
-# 5. Install remaining Python packages
-pip install -r requirements.txt
-```
-
-### Step 3: Configure Environment Variables (`.env`)
-
-Copy `.env.example` to `.env` in the project root:
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env` to add your API credentials:
-
-```env
-# GitHub Personal Access Token (increases API rate limit from 60 to 5,000 req/hr)
-GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-
-# Stack Exchange API Key (increases daily quota from 300 to 10,000 req/day)
-STACK_EXCHANGE_KEY=xxxxxxxxxxxxxxxxxxxxxxxxx
-
-# Hugging Face Access Token (used by backup/backup.py for remote dataset/model sync)
-HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-```
+</div>
 
 ---
 
-## 🔑 Environment Variables Reference
-
-| Variable | Description | Where Used | Mandatory? |
-|:---|:---|:---|:---|
-| `GITHUB_TOKEN` | GitHub Personal Access Token (PAT). Increases API rate limits from 60 to 5,000 requests/hour. | `npm run collect:github` | Recommended for GitHub crawling |
-| `STACK_EXCHANGE_KEY` | Stack Exchange API key. Increases daily quota from 300 to 10,000 requests/day. | `npm run collect:stack` | Recommended for Stack Overflow crawling |
-| `HF_TOKEN` | Hugging Face user access token with write permissions for dataset backup. | `python3 backup/backup.py` | Optional (required for HF backup) |
-| `NODE_OPTIONS` | Heap memory allocation parameter (e.g. `NODE_OPTIONS="--max-old-space-size=40960"`). | All TypeScript CLI scripts | Recommended for large datasets |
+Nylon is a research and engineering project for building compact, high-efficiency language models from raw data collection through distributed pretraining, post-training, and inference.
 
 ---
 
-## 🛠️ Complete Pipeline Workflow
+## 🎯 Why Nylon?
 
-> **Note on Heap Memory**: For large datasets, prefix Node.js commands with `NODE_OPTIONS="--max-old-space-size=40960"` (40GB heap) to prevent JavaScript out-of-memory errors.
+The central research thesis of Nylon is **high-efficiency compact intelligence**:
 
-### 1. Data Crawling & Harvesting (TypeScript)
+> **Can a relatively compact language model compete with substantially larger models on targeted coding, reasoning, and technical workloads through higher-density data composition, architectural discipline, specialist annealing, and verifiable post-training?**
 
-```bash
-# 9 Multi-Source Pretraining Harvest Collectors:
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:github
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:stack
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki:dump
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:devdocs
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:books
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:reddit
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:cp
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:cc
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc
+Rather than treating model training as a black box that consumes commodity public datasets, Nylon treats the entire lifecycle—from data collection and AST-aware extraction to reward verification and inference—as a single engineering system.
+
+---
+
+## 📍 Current Status
+
+Nylon is in active development with core subsystems implemented and tested:
+
+- **Data Platform**: 10-stage asynchronous crawling, AST-aware extraction, MinHash LSH deduplication, and zero-leakage stratified dataset splitting.
+- **Tokenization & Sharding**: Custom 65k-vocabulary BPE tokenizer with memory-mapped `uint16` binary sharding.
+- **Architecture & Pretraining**: Decoder-only transformer (RoPE, GQA, SwiGLU, RMSNorm) with PyTorch DDP distributed execution and two-stage pretraining (Foundation + Specialist Annealing).
+- **Post-Training Stack**: Supervised Fine-Tuning (SFT with document isolation), Verifiable Reasoning RL (GRPO with sandboxed code execution), and Direct Preference Optimization (DPO with length penalty normalization).
+- **Inference Kernel**: Streaming autoregressive sampler with lookahead stop-string buffers, reasoning trace streaming, and multi-turn chat REPL.
+- **Verification**: Automated academic benchmark harness (GSM8K, HumanEval, MBPP, etc.) and a 414-test regression suite.
+
+---
+
+## 💡 Building from First Principles
+
+Nylon is built around a straightforward engineering conviction: **understand and control the critical layers of the system rather than hiding them behind high-level framework abstractions.**
+
+- **No monolithic model-training framework**: Rather than relying on frameworks such as Hugging Face Transformers/Trainer or Megatron-LM, the transformer architecture, training loops, loss functions, dataloaders, post-training algorithms, and evaluation harnesses are implemented directly on top of native PyTorch.
+- **Data as a first-class training component**: Data curation is treated with the same engineering rigor as modeling. Crawlers, AST extractors, MinHash deduplicators, and binary tokenizers transform unstructured sources into memory-mapped training shards.
+- **Verifiable alignment over pure preference**: The post-training stack balances preference tuning (DPO) with verifiable reasoning reinforcement learning (VRRL / GRPO) backed by sandboxed execution environments.
+
+---
+
+## 🏛️ Architecture Overview
+
+The codebase combines an asynchronous TypeScript data engine with a native PyTorch modeling and training backbone:
+
 ```
-
-### 2. Extract & Transform Data
-
-```bash
-# Extract structured content from raw formats:
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:github
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:stack
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:wiki
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:devdocs
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:books
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:reddit
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:cp
-NODE_OPTIONS="--max-old-space-size=40960" npm run extract:doc
-
-# Transform into standardized pretraining JSONL:
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:github
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:stack
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:wiki
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:devdocs
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:books
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:reddit
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:cp
-NODE_OPTIONS="--max-old-space-size=40960" npm run transform:doc
-```
-
-### 3. Modular 5-Stage Dataset Finalization Pipeline
-
-```bash
-# Stage 1: Universal Quality & Schema Validation -> output/validated/
-NODE_OPTIONS="--max-old-space-size=40960" npm run validate
-
-# Stage 2: Global Cross-Source Deduplication (Exact + SimHash/MinHash) -> output/deduplicated/
-NODE_OPTIONS="--max-old-space-size=40960" npm run dedup
-
-# Stage 3: Soft-Budget Source & Language Selection -> output/selected/
-NODE_OPTIONS="--max-old-space-size=40960" npm run select:corpus
-
-# Stage 4: Stratified 95/3/2 Dataset Split -> output/split/{train,validation,test}/
-NODE_OPTIONS="--max-old-space-size=40960" npm run split:dataset
-
-# Stage 5: Final Master Corpus Assembly -> output/final/{train,validation,test}.{jsonl,txt}
-NODE_OPTIONS="--max-old-space-size=40960" npm run build:corpus
-
-# Stage 6: Export ZSTD Parquet & Upload to Hugging Face
-python3 backup/export_parquet.py --dataset-dir output/final --repo-id your-hf-repo --upload
+                            THE NYLON PIPELINE
+ ┌────────────────────────────────────────────────────────────────────────┐
+ │                         DATA PLATFORM                                  │
+ │                     (TypeScript & Node.js)                             │
+ │                                                                        │
+ │   GitHub • StackOverflow • DevDocs • Wikipedia • Common Crawl • Books  │
+ │                                  │                                     │
+ │    ┌─────────────────────────────┴─────────────────────────────┐       │
+ │    ▼                                                           ▼       │
+ │  Parallel AST Extractors                          5-Stage Deduplication │
+ │  (Markdown, Syntax Trees)                         (SimHash & MinHash)  │
+ └──────────────────────────────────┬─────────────────────────────────────┘
+                                    │ Clean Text Corpus
+                                    ▼
+ ┌────────────────────────────────────────────────────────────────────────┐
+ │                   TOKENIZATION & BINARY SHARDING                       │
+ │                    (Custom Byte-Pair Encoder)                          │
+ │                                                                        │
+ │  • 65,536-Vocabulary Byte-Pair Encoder with byte-level fallbacks       │
+ │  • Memory-Mapped Binary Token Streams (uint16 format)                  │
+ │  • Stratified Partitioning (95% train / 3% val / 2% test)              │
+ └──────────────────────────────────┬─────────────────────────────────────┘
+                                    │ Binary Token Shards
+                                    ▼
+ ┌────────────────────────────────────────────────────────────────────────┐
+ │                      DISTRIBUTED PRETRAINING                           │
+ │                           (Native PyTorch)                             │
+ │                                                                        │
+ │  • Decoder-Only Transformer (RoPE, GQA, SwiGLU, RMSNorm)               │
+ │  • Distributed Data Parallel (DDP) Streaming Engine                    │
+ │  • Two-Stage Protocol: Stage 1 Foundation & Stage 2 Specialist Anneal  │
+ └──────────────────────────────────┬─────────────────────────────────────┘
+                                    │ Pretrained Checkpoints
+                                    ▼
+ ┌────────────────────────────────────────────────────────────────────────┐
+ │                         POST-TRAINING STACK                            │
+ │                                                                        │
+ │   Stage 3: SFT             Stage 4: Reasoning RL       Stage 5: DPO    │
+ │   • Multi-Pillar Mixture   • Verifiable GRPO           • Length-Normed │
+ │   • Document Isolation     • Sandbox Execution         • Zero-Preamble │
+ └──────────────────────────────────┬─────────────────────────────────────┘
+                                    │ Aligned Checkpoints
+                                    ▼
+ ┌────────────────────────────────────────────────────────────────────────┐
+ │                          INFERENCE KERNEL                              │
+ │                                                                        │
+ │  • Streaming Autoregressive Sampler with Safe Stop-String Buffers      │
+ │  • Reasoning Trace Streaming & Filtering                               │
+ │  • Interactive Multi-Turn Conversational Chat REPL                     │
+ └────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 🧹 Cleaning & Resetting Data (Start Fresh)
+## ⚙️ Engineering Principles
 
-If you made a mistake or want to delete raw output folders and resume checkpoints to start a collection from scratch:
+### 1. Domain-Driven Decoupling
+The codebase strictly separates concerns into clean domains. Data collection and extraction operate independently of tensor geometry; transformer blocks operate independently of networking and storage protocols. Subsystems communicate exclusively through typed, declarative contracts.
 
-### Option 1: Delete Folders Manually (Per Source)
+### 2. Algorithmic Rigor & Determinism
+Every mathematical operation—from causal attention shift masking to nucleus probability filtering and cosine learning rate schedules—is validated by comprehensive unit tests. Training and data processing pipelines are built for deterministic reproduction where supported by the underlying hardware, drivers, and numerical kernels.
 
-```bash
-# Clean Documentation raw data & cache
-rm -rf output/raw/documentation .cache/documentation
+### 3. Declarative Single Source of Truth
+No hidden globals or magic configuration constants. All training runs, architecture configurations, sampling parameters, and data mixtures are defined in version-controlled YAML files under `config/yaml/`.
 
-# Clean Stack Overflow raw data & cache
-rm -rf output/raw/stackoverflow .cache/stackoverflow
+### 4. Efficient Memory-Mapped Streaming
+To prevent host memory bottlenecks when training across large token corpora, datasets are pretokenized and serialized into memory-mapped binary shards (`uint16`). This minimizes CPU-side memory allocation and copying overhead while feeding batches continuously to GPU workers.
 
-# Clean GitHub raw data & cache
-rm -rf output/raw/github .cache/github
-
-# Clean Wikipedia raw data & cache
-rm -rf output/raw/wikipedia .cache/wikipedia
-
-# Clean ALL raw collected data, caches, and extracted outputs at once:
-rm -rf output/raw/* output/extracted/* output/transformed/* .cache/*
-```
-
-### Option 2: Use `--fresh` Flag (Automatic Cache Bypass)
-
-You can pass `--fresh` to any collector script to ignore existing cache checkpoints and force a fresh crawl:
-
-```bash
-# Force fresh collection without manual folder deletion
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:doc -- --fresh
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:stack -- --fresh
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:github -- --fresh
-NODE_OPTIONS="--max-old-space-size=40960" npm run collect:wiki -- --fresh
-```
+### 5. Verifiable Reward Signals
+Post-training incorporates ground-truth verification alongside preference optimization:
+- **Coding & Quantitative Reasoning** outputs are verified against sandboxed unit tests and arithmetic checks.
+- **Instruction Encoders** enforce document-isolated causal attention masks on packed multi-turn sequences to prevent attention across independent training examples.
+- **Preference Optimization (DPO)** incorporates length-penalty normalization to prevent verbosity bias from compromising conciseness.
 
 ---
 
-## 🤖 Model Training & Inspection
+## 🗺️ Documentation & Navigation
 
-### Train GPT Model
+All operational guides, deployment runbooks, and command references are maintained in the documentation hub:
 
-```bash
-# Local fast test (Tiny preset, 15M params)
-PYTHONPATH=. python3 cli/train.py --preset tiny --epochs 3 --batch-size 4 --context-length 512
-
-# GPU Training (Small preset ~124M params, saved to checkpoints/v1/)
-PYTHONPATH=. python3 cli/train.py --preset small --epochs 5 --batch-size 16 --context-length 1024 --learning-rate 3e-4
-
-# Train with explicit version tag (saved to checkpoints/v1_experiment/)
-PYTHONPATH=. python3 cli/train.py --preset small --version v1_experiment --epochs 5
-```
-
-### Inspect Model & Checkpoints
-
-```bash
-# Auto-discover highest version checkpoint (checkpoints/v2/ > checkpoints/v1/)
-python inspect_model.py
-
-# Inspect specific checkpoint
-python inspect_model.py --checkpoint checkpoints/v1/best_checkpoint_small.pt
-
-# Output raw JSON manifest
-python inspect_model.py --json
-```
-
-### Evaluate Test Set & Text Generation
-
-```bash
-# Evaluate test set (auto-updates model_manifest.json)
-PYTHONPATH=. python3 cli/evaluate.py --checkpoint checkpoints/v1/best_checkpoint_small.pt --tokenizer models/tokenizer --split test
-
-# Interactive terminal chat / generation REPL
-PYTHONPATH=. python3 cli/generate.py --checkpoint checkpoints/v1/best_checkpoint_small.pt --tokenizer models/tokenizer
-```
+| Guide | Description |
+|:---|:---|
+| 📖 **[Documentation Hub](docs/README.md)** | The master directory and overview of all subsystem documentation. |
+| ⚡ **[Pipeline Command Reference](docs/PIPELINE_COMMANDS.md)** | Complete command ledger for all 10 data stages, tokenization, training, and evaluation. |
+| 🏗️ **[Systems Architecture](docs/operations/PROJECT_ARCHITECTURE.md)** | Deep technical specification detailing module hierarchies, tensor shapes, and CLI design. |
+| 🚂 **[Two-Stage Pretraining Runbook](docs/operations/TWO_STAGE_RUNBOOK.md)** | Execution guide for foundation training and specialist domain annealing. |
+| 🎯 **[Post-Training Platforms](docs/sft/README.md)** | Architectural manuals for Supervised Fine-Tuning (SFT), Verifiable Reasoning RL (GRPO), and DPO. |
+| 💬 **[Inference & Chat Guide](docs/generate/README.md)** | Reference for raw token generation (`cli.generate.run`), conversational chat (`cli.generate.chat`), and the sampling engine. |
 
 ---
 
-## 🎓 Stage 2: Supervised Fine-Tuning (SFT) Platform (Nylon V1)
+## 👤 Author
 
-Transform base pretrained models into **Nylon V1**, an instruction-following conversational assistant created by **Abdulwarith**.
+**Abdulwahab Abdulwarith**  
+Website: [www.enigmare.xyz](https://www.enigmare.xyz)
 
-```bash
-# 1. Build Multi-Pillar 50k SFT Dataset (Code 35%, Reasoning 30%, Chat 25%, Constraints 10%)
-python -m cli.sft.data.build_dataset --config config/yaml/sft/sft_data.yaml --target 50000
-
-# 2. Train SFT Model (Loss-masked on assistant turns)
-python -m cli.sft.train.train_sft --config config/yaml/sft/sft.yaml
-
-# 3. Run Post-SFT Instruction & Generation Evaluation (IFEval, Persona, Code Sandbox, Math, Safety)
-python -m cli.sft.eval --config config/yaml/sft/sft_eval.yaml
-
-# 4. Interactive Streaming Chat REPL
-python -m cli.generate.chat --checkpoint checkpoints/sft/nylon_v1_final.pt
-```
-
----
-
-## 📦 Remote Backup & Restore
-
-```bash
-# Remote backup to Hugging Face
-python3 backup/backup.py --repo your-username/crawler-backup --private
-
-# Backup specific stages (e.g. checkpoints and models only)
-python3 backup/backup.py --repo your-username/crawler-backup --only checkpoints models --private
-```
-
----
-
-## 📁 Directory Structure
-
-```
-.
-├── backup/           # Hugging Face remote backup & restore tools
-├── checkpoints/      # Versioned training checkpoints (checkpoints/v1/, checkpoints/v2/)
-│   └── v1/
-│       ├── best_checkpoint_small.pt
-│       ├── checkpoint_small_final.pt
-│       └── model_manifest.json
-├── cli/              # Python CLI entrypoints (train, evaluate, generate, inspect)
-├── config/           # Crawler source configurations (github, stackoverflow, docs, wiki)
-├── data/             # Binary dataset files (train.bin, validation.bin, test.bin)
-├── docs/             # Complete documentation & guides
-├── llm/              # Core PyTorch GPT engine (model, loss, optimizer, scheduler, trainer)
-├── models/           # Tokenizer vocabulary models
-├── src/              # TypeScript crawler, extractor, transformer, and deduplication logic
-├── requirements.txt  # Python package dependencies
-└── package.json      # Node.js TypeScript dependencies
-```
-
----
-
-## 🧪 Testing
-
-```bash
-# Run TypeScript test suite
-npm test
-
-# Run Python test suite
-pytest
-```
