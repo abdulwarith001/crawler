@@ -99,7 +99,7 @@ export class DatasetSplitter {
     onProgress?: SplitterProgressCallback
   ): Promise<{ manifest: SplitManifest; report: SplitReport }> {
     const startTime = Date.now();
-    const config = this.configLoader.load(inputConfig, 'config/splitter.json');
+    const config = this.configLoader.load(inputConfig, 'config/json/splitter.json');
 
     const log = (msg: string) => {
       if (onProgress) onProgress(msg);

@@ -5,7 +5,19 @@ import { RedditConfigSchema } from '../plugins/reddit/types/index.js';
 
 async function main() {
   const args = process.argv.slice(2);
-  const configPath = args[0] || 'config/reddit.json';
+  const candidate = args[0] || 'config/json/reddit.json';
+  const candidatePaths = [
+    candidate,
+    candidate.includes('config/json/') ? candidate.replace('config/json/', 'config/') : candidate.replace('config/', 'config/json/'),
+  ];
+  let configPath = candidate;
+  for (const p of candidatePaths) {
+    try {
+      await fs.access(p);
+      configPath = p;
+      break;
+    } catch {}
+  }
 
   console.log(`[CLI] Launching Reddit Harvesting with config: "${configPath}"...`);
 

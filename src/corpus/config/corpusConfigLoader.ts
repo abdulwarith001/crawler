@@ -17,10 +17,16 @@ export class CorpusConfigLoader {
   public load(input?: CorpusConfigInput): CorpusConfig {
     let fileConfig: any = {};
     try {
-      const diskPath = path.resolve('config/corpus.json');
-      if (fs.existsSync(diskPath)) {
-        const raw = fs.readFileSync(diskPath, 'utf-8');
-        fileConfig = JSON.parse(raw);
+      const candidatePaths = [
+        path.resolve('config/json/corpus.json'),
+        path.resolve('config/corpus.json'),
+      ];
+      for (const diskPath of candidatePaths) {
+        if (fs.existsSync(diskPath)) {
+          const raw = fs.readFileSync(diskPath, 'utf-8');
+          fileConfig = JSON.parse(raw);
+          break;
+        }
       }
     } catch {
       // ignore

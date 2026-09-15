@@ -11,7 +11,7 @@ interface CliArgs {
 function parseArgs(args: string[]): CliArgs {
   const parsed: CliArgs = {
     inputFile: 'output/discovered/books.json',
-    configFile: 'config/books.json',
+    configFile: 'config/json/books.json',
     dryRun: false,
   };
 
@@ -88,11 +88,27 @@ async function main() {
 
   // 2. Read Target Books Config
   let booksConfig: any = { remoteLinks: [], localSources: [] };
+  const targetCandidates = [
+    cliArgs.configFile,
+    cliArgs.configFile.includes('config/json/')
+      ? cliArgs.configFile.replace('config/json/', 'config/')
+      : cliArgs.configFile.replace('config/', 'config/json/'),
+  ];
+  let effectiveConfigFile = cliArgs.configFile;
+  for (const candidate of targetCandidates) {
+    try {
+      await fs.access(candidate);
+      effectiveConfigFile = candidate;
+      break;
+    } catch {}
+  }
+
   try {
-    const raw = await fs.readFile(cliArgs.configFile, 'utf-8');
+    const raw = await fs.readFile(effectiveConfigFile, 'utf-8');
     booksConfig = JSON.parse(raw);
+    cliArgs.configFile = effectiveConfigFile;
   } catch (err: any) {
-    console.warn(`[BOOKS APPEND] ⚠️ Config "${cliArgs.configFile}" does not exist. Creating a new one.`);
+    console.warn(`[BOOKS APPEND] ⚠️ Config "${effectiveConfigFile}" does not exist. Creating a new one.`);
   }
 
   const existingLinks = booksConfig.remoteLinks || [];

@@ -5,7 +5,9 @@ import { DocumentationCollector } from '../plugins/documentation/documentationCo
 
 async function main() {
   const args = process.argv.slice(2);
-  const centralConfigPath = path.join('config', 'documentation.json');
+  const centralConfigPath = (await fileExists(path.join('config', 'json', 'documentation.json')))
+    ? path.join('config', 'json', 'documentation.json')
+    : path.join('config', 'documentation.json');
   const pluginDefaultPath = path.join('src', 'plugins', 'documentation', 'docs.json');
 
   const collector = new DocumentationCollector();

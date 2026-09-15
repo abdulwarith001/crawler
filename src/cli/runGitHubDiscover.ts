@@ -5,13 +5,19 @@ import { GitHubDiscoveryConfigSchema, GitHubDiscoveryConfig } from '../plugins/g
 import { GitHubDiscoveryEngine } from '../plugins/github/discovery/githubDiscoveryEngine.js';
 
 async function loadConfig(): Promise<GitHubDiscoveryConfig> {
-  const configPath = path.resolve('config/github_discovery.json');
+  const candidateConfigPaths = [
+    path.resolve('config/json/github_discovery.json'),
+    path.resolve('config/github_discovery.json'),
+  ];
   let fileConfig: any = {};
-  try {
-    const raw = await fs.readFile(configPath, 'utf-8');
-    fileConfig = JSON.parse(raw);
-  } catch {
-    // defaults
+  for (const configPath of candidateConfigPaths) {
+    try {
+      const raw = await fs.readFile(configPath, 'utf-8');
+      fileConfig = JSON.parse(raw);
+      break;
+    } catch {
+      // try next
+    }
   }
   return GitHubDiscoveryConfigSchema.parse(fileConfig);
 }

@@ -5,7 +5,9 @@ import { WikipediaCollector } from '../plugins/wikipedia/wikipediaCollector.js';
 
 async function main() {
   const args = process.argv.slice(2);
-  const centralConfigPath = path.join('config', 'wikipedia.json');
+  const centralConfigPath = (await fileExists(path.join('config', 'json', 'wikipedia.json')))
+    ? path.join('config', 'json', 'wikipedia.json')
+    : path.join('config', 'wikipedia.json');
   const pluginDefaultPath = path.join('src', 'plugins', 'wikipedia', 'seeds.json');
 
   const collector = new WikipediaCollector();

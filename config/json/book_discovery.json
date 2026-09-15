@@ -28,5 +28,5 @@
   "allowedFormats": ["pdf", "epub", "txt", "html", "md"],
   "minFileSizeBytes": 10240,
   "outputFile": "output/discovered/books.json",
-  "existingBooksConfigPath": "config/books.json"
+  "existingBooksConfigPath": "config/json/books.json"
 }

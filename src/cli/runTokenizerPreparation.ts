@@ -3,7 +3,7 @@ import { TokenizerPreparer } from '../tokenizer/tokenizerPreparer.js';
 
 async function main() {
   const args = process.argv.slice(2);
-  let configPath = 'config/tokenizer_preparation.json';
+  let configPath = 'config/json/tokenizer_preparation.json';
 
   // Parse optional CLI overrides
   let targetTokensOverride: number | undefined;

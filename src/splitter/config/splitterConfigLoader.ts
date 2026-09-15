@@ -13,12 +13,22 @@ export class SplitterConfigLoader {
   public load(input?: SplitterConfigInput, configPath?: string): SplitterConfig {
     let fileConfig: Record<string, any> = {};
 
-    if (configPath && fs.existsSync(configPath)) {
-      try {
-        const raw = fs.readFileSync(configPath, 'utf-8');
-        fileConfig = JSON.parse(raw);
-      } catch {
-        // Fallback
+    if (configPath) {
+      const candidatePaths = [
+        configPath,
+        configPath.includes('config/json/') ? configPath.replace('config/json/', 'config/') : configPath.replace('config/', 'config/json/'),
+      ];
+
+      for (const p of candidatePaths) {
+        if (fs.existsSync(p)) {
+          try {
+            const raw = fs.readFileSync(p, 'utf-8');
+            fileConfig = JSON.parse(raw);
+            break;
+          } catch {
+            // Fallback
+          }
+        }
       }
     }
 

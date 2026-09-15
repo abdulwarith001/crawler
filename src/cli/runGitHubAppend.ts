@@ -4,7 +4,18 @@ import path from 'path';
 
 async function main() {
   const selectedPath = path.resolve('output/github/selected.jsonl');
-  const configPath = path.resolve('config/github.json');
+  const candidateConfigPaths = [
+    path.resolve('config/json/github.json'),
+    path.resolve('config/github.json'),
+  ];
+  let configPath = candidateConfigPaths[0];
+  for (const p of candidateConfigPaths) {
+    try {
+      await fs.access(p);
+      configPath = p;
+      break;
+    } catch {}
+  }
 
   console.log('[CLI] Running GitHub Append Workflow...');
 

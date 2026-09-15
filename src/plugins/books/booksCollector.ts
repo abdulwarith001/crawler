@@ -20,8 +20,26 @@ export class BooksCollector {
     this.config = config;
   }
 
-  static async fromConfigFile(configPath: string = 'config/books.json'): Promise<BooksCollector> {
-    const raw = await fs.readFile(configPath, 'utf-8');
+  static async fromConfigFile(configPath?: string): Promise<BooksCollector> {
+    const candidate = configPath || 'config/json/books.json';
+    const candidatePaths = [
+      candidate,
+      candidate.includes('config/json/') ? candidate.replace('config/json/', 'config/') : candidate.replace('config/', 'config/json/'),
+    ];
+
+    let raw: string | null = null;
+    for (const p of candidatePaths) {
+      try {
+        raw = await fs.readFile(p, 'utf-8');
+        break;
+      } catch {
+        // try next
+      }
+    }
+
+    if (raw === null) {
+      raw = await fs.readFile(candidate, 'utf-8');
+    }
     const parsed = JSON.parse(raw);
     const validated = BooksConfigSchema.parse(parsed);
     return new BooksCollector(validated);

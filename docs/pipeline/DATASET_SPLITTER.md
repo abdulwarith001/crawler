@@ -70,7 +70,7 @@ output/split/
 
 ---
 
-## ⚙️ Configuration (`config/splitter.json`)
+## ⚙️ Configuration (`config/json/splitter.json`)
 
 ```json
 {

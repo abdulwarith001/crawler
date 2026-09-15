@@ -5,13 +5,19 @@ import { CommonCrawlConfigSchema, CommonCrawlConfig } from '../plugins/commoncra
 import { CommonCrawlCollector } from '../plugins/commoncrawl/collector/commonCrawlCollector.js';
 
 async function loadConfig(): Promise<CommonCrawlConfig> {
-  const configPath = path.resolve('config/commoncrawl.json');
+  const candidateConfigPaths = [
+    path.resolve('config/json/commoncrawl.json'),
+    path.resolve('config/commoncrawl.json'),
+  ];
   let fileConfig: any = {};
-  try {
-    const raw = await fs.readFile(configPath, 'utf-8');
-    fileConfig = JSON.parse(raw);
-  } catch {
-    // defaults
+  for (const configPath of candidateConfigPaths) {
+    try {
+      const raw = await fs.readFile(configPath, 'utf-8');
+      fileConfig = JSON.parse(raw);
+      break;
+    } catch {
+      // defaults
+    }
   }
 
   // CLI Arguments Override

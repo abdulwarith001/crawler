@@ -28,7 +28,7 @@ output/transformed/ ──→ [validate] ──→ output/validated/
 
 ---
 
-## ⚙️ Configuration (`config/selection.json`)
+## ⚙️ Configuration (`config/json/selection.json`)
 
 ```json
 {
@@ -119,7 +119,7 @@ Tier 2: Unlisted Languages Headroom Fill
 ## 💻 CLI Commands
 
 ```bash
-# Run source selection using default config/selection.json:
+# Run source selection using default config/json/selection.json:
 npm run select:corpus
 
 # Shortcut:

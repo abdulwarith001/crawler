@@ -38,7 +38,7 @@ export const DiscoveryConfigSchema = z.object({
   allowedDomains: z.array(z.string()).default([]),
   allowedFormats: z.array(BookFormatSchema).default(['pdf', 'epub', 'txt', 'html', 'md']),
   outputFile: z.string().default('output/discovered/books.json'),
-  existingBooksConfigPath: z.string().default('config/books.json'),
+  existingBooksConfigPath: z.string().default('config/json/books.json'),
   minFileSizeBytes: z.number().int().nonnegative().default(10240), // 10 KB min to avoid stubs
   userAgent: z.string().default('Mozilla/5.0 (Windows NT 10.0; Win64; x64) BookDiscoveryBot/1.0'),
 });

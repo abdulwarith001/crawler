@@ -101,7 +101,7 @@ npm run collect:wiki -- "Artificial intelligence" 1000 3 --fresh
 ```bash
 npm run collect:wiki -- <seeds> [maxPages] [maxDepth] [--fresh]
 ```
-* **Central Seeds List**: Edit [`config/wikipedia.json`](file:///Users/engmare/personal-projects/crawler/config/wikipedia.json) to configure default seed topics.
+* **Central Seeds List**: Edit [`config/json/wikipedia.json`](file:///Users/engmare/personal-projects/crawler/config/json/wikipedia.json) to configure default seed topics.
 * **`seeds`**: Comma-separated list of Wikipedia seed topics or URLs, or path to custom JSON file.
 * **`maxPages`**: Maximum articles to collect per seed (default `50`).
 * **`maxDepth`**: BFS link hop depth limit (default `3`).
@@ -118,7 +118,7 @@ High-throughput, single-pass streaming engine that downloads and decompresses th
 npm run collect:wiki:dump
 ```
 
-#### Configuration Reference ([`config/wikipedia_dump.json`](file:///Users/engmare/personal-projects/crawler/config/wikipedia_dump.json)):
+#### Configuration Reference ([`config/json/wikipedia_dump.json`](file:///Users/engmare/personal-projects/crawler/config/json/wikipedia_dump.json)):
 ```json
 {
   "dumpUrl": "https://dumps.wikimedia.org/enwiki/latest/enwiki-latest-pages-articles.xml.bz2",
@@ -167,7 +167,7 @@ npm run books:discover -- --clean-cache
 # 2. Append newly discovered books to master catalog:
 npm run books:append
 
-# 3. Ingest and download all books listed in config/books.json:
+# 3. Ingest and download all books listed in config/json/books.json:
 npm run collect:books
 
 # Force redownload of all books ignoring cache:
@@ -176,8 +176,8 @@ npm run collect:books -- --force
 
 ### Parameters & Configuration:
 * **Configuration Files**:
-  - Discovery: [`config/book_discovery.json`](file:///Users/engmare/personal-projects/crawler/config/book_discovery.json) (Tags, Providers, Timeout, Concurrency).
-  - Books Catalog: [`config/books.json`](file:///Users/engmare/personal-projects/crawler/config/books.json) (Curated URL seeds and local file paths).
+  - Discovery: [`config/json/book_discovery.json`](file:///Users/engmare/personal-projects/crawler/config/json/book_discovery.json) (Tags, Providers, Timeout, Concurrency).
+  - Books Catalog: [`config/json/books.json`](file:///Users/engmare/personal-projects/crawler/config/json/books.json) (Curated URL seeds and local file paths).
 * **Multi-Adapter Support**:
   - **`GutendexAdapter`**: Sub-second Gutenberg JSON API queries for direct `.txt.utf-8` and `.epub`.
   - **`OpenStaxAdapter`**: College-level PDF and HTML textbook harvesting.
@@ -193,7 +193,7 @@ Streams technical, academic, and scientific Reddit discussions using open zero-a
 
 ### Command Usage:
 ```bash
-# Collect discussions for all subreddits configured in config/reddit.json:
+# Collect discussions for all subreddits configured in config/json/reddit.json:
 npm run collect:reddit
 
 # Custom configuration file:
@@ -201,7 +201,7 @@ npm run collect:reddit -- config/custom_reddit.json
 ```
 
 ### Parameters & Configuration:
-* **Configuration File**: [`config/reddit.json`](file:///Users/engmare/personal-projects/crawler/config/reddit.json).
+* **Configuration File**: [`config/json/reddit.json`](file:///Users/engmare/personal-projects/crawler/config/json/reddit.json).
 * **Target Subreddits**: `MachineLearning`, `LocalLLaMA`, `AskScience`, `programming`, `math`, `physics`, `philosophy`, `explainlikeimfive`, `python`, `rust`, etc.
 * **Output Location**: Saved to `output/raw/reddit/{subreddit}.json`.
 
@@ -213,7 +213,7 @@ High-throughput WET stream ingestion engine designed for scaling pre-training da
 
 ### Command Usage:
 ```bash
-# Standard execution (reads config/commoncrawl.json):
+# Standard execution (reads config/json/commoncrawl.json):
 npm run collect:cc
 
 # RunPod cloud execution with custom concurrency and token targets:
@@ -221,7 +221,7 @@ npm run collect:cc -- --concurrency 16 --target-tokens 500000000 --max-files 25
 ```
 
 ### Parameters & Configuration:
-* **Configuration File**: [`config/commoncrawl.json`](file:///Users/engmare/personal-projects/crawler/config/commoncrawl.json).
+* **Configuration File**: [`config/json/commoncrawl.json`](file:///Users/engmare/personal-projects/crawler/config/json/commoncrawl.json).
 * **Dual Termination Criteria**: Stops when **either** `targetTokens` (e.g. 500M) OR `maxWetFiles` (e.g. 25) is reached.
 * **Stream-Level Quality Scoring**:
   - **Soft Quality Signals**: Tables, lists, code, and math symbols feed into a composite `qualityScore >= 0.45` rather than being discarded.
@@ -238,12 +238,12 @@ High-throughput, zero-scraping documentation harvester that downloads pre-compil
 
 ### Command Usage:
 ```bash
-# Collect all technologies configured in config/devdocs.json:
+# Collect all technologies configured in config/json/devdocs.json:
 npm run collect:devdocs
 ```
 
 ### Parameters & Configuration:
-* **Configuration File**: [`config/devdocs.json`](file:///Users/engmare/personal-projects/crawler/config/devdocs.json).
+* **Configuration File**: [`config/json/devdocs.json`](file:///Users/engmare/personal-projects/crawler/config/json/devdocs.json).
 * **Target Technologies**: 85+ premier stacks (React, TypeScript, Python 3.12, Rust, Go, C++, Linux Man pages, Ansible, Tailwind CSS, PyTorch, Docker, Kubernetes, etc.).
 * **Key Features**:
   * **Automatic Slug Resolution**: Automatically detects unversioned queries (e.g. `"django"` $\rightarrow$ `"django~5.1"`, `"pytorch"` $\rightarrow$ `"pytorch~2.9"`).
@@ -263,7 +263,7 @@ High-throughput algorithmic problem ingestion engine designed to harvest **50M+ 
 npm run collect:cp
 ```
 
-### Parameters & Configuration ([`config/cp.json`](file:///Users/engmare/personal-projects/crawler/config/cp.json)):
+### Parameters & Configuration ([`config/json/cp.json`](file:///Users/engmare/personal-projects/crawler/config/json/cp.json)):
 ```json
 {
   "targetTokens": 50000000,

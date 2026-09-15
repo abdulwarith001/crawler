@@ -80,9 +80,22 @@ async function loadConfigFromDisk(configPath: string): Promise<Partial<Discovery
   }
 }
 
-async function appendBooksToConfig(discoveredBooks: any[], configPath: string = 'config/books.json'): Promise<number> {
+async function appendBooksToConfig(discoveredBooks: any[], configPath: string = 'config/json/books.json'): Promise<number> {
+  const candidatePaths = [
+    configPath,
+    configPath.includes('config/json/') ? configPath.replace('config/json/', 'config/') : configPath.replace('config/', 'config/json/'),
+  ];
+  let effectivePath = configPath;
+  for (const p of candidatePaths) {
+    try {
+      await fs.access(p);
+      effectivePath = p;
+      break;
+    } catch {}
+  }
+
   try {
-    const raw = await fs.readFile(configPath, 'utf-8');
+    const raw = await fs.readFile(effectivePath, 'utf-8');
     const config = JSON.parse(raw);
     const existing = config.remoteLinks || [];
 
@@ -106,10 +119,10 @@ async function appendBooksToConfig(discoveredBooks: any[], configPath: string = 
     }
 
     config.remoteLinks = existing;
-    await fs.writeFile(configPath, JSON.stringify(config, null, 2), 'utf-8');
+    await fs.writeFile(effectivePath, JSON.stringify(config, null, 2), 'utf-8');
     return addedCount;
   } catch (err: any) {
-    console.error(`[DISCOVERY] ⚠️ Failed to append to "${configPath}": ${err.message}`);
+    console.error(`[DISCOVERY] ⚠️ Failed to append to "${effectivePath}": ${err.message}`);
     return 0;
   }
 }
@@ -119,8 +132,15 @@ async function main() {
 
   let configToLoad = cliArgs.configPath;
   if (!configToLoad && cliArgs.sources.length === 0) {
-    // Automatically fallback to config/book_discovery.json if present
-    const candidatePaths = ['config/book_discovery.json', 'config/books_discovery.json', 'config/discovery.json'];
+    // Automatically fallback to config/json/book_discovery.json (or config/book_discovery.json) if present
+    const candidatePaths = [
+      'config/json/book_discovery.json',
+      'config/book_discovery.json',
+      'config/json/books_discovery.json',
+      'config/books_discovery.json',
+      'config/json/discovery.json',
+      'config/discovery.json',
+    ];
     for (const p of candidatePaths) {
       try {
         await fs.access(p);

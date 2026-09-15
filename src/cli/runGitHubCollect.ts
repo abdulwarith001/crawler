@@ -7,7 +7,9 @@ async function loadEnvFile() {
   const envCandidates = [
     path.join(process.cwd(), '.env'),
     path.join(process.cwd(), 'env.txt'),
+    path.join(process.cwd(), 'config', 'json', 'keys.json'),
     path.join(process.cwd(), 'config', 'keys.json'),
+    path.join(process.cwd(), 'config', 'json', 'env.json'),
     path.join(process.cwd(), 'config', 'env.json'),
   ];
 
@@ -44,7 +46,9 @@ async function loadEnvFile() {
 async function main() {
   await loadEnvFile();
   const args = process.argv.slice(2);
-  const centralConfigPath = path.join('config', 'github.json');
+  const centralConfigPath = (await fileExists(path.join('config', 'json', 'github.json')))
+    ? path.join('config', 'json', 'github.json')
+    : path.join('config', 'github.json');
   const pluginDefaultPath = path.join('src', 'plugins', 'github', 'repos.json');
 
   let input: unknown;
