@@ -36,6 +36,7 @@ evaluations/
 *.tmp.jsonl
 *.embeddings.json
 *.corpus.txt
+*.pdf
 
 # OS & Environment Files
 .env
