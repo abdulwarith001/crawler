@@ -2,12 +2,12 @@
 # 🛠️ SYNTHETIC TOOL DATA GENERATION & AUDITING CONFIGURATION
 # ==============================================================================
 # Token-Budgeted Generation Engine for Stage 2 Annealing, SFT, and Held-Out Benchmark
-# Target: 3.0 Billion Verified Tokens across 50 Enterprise Tools & 10 Domains
+# Target: 150 Million Verified Tokens across 56 Enterprise & Nigerian Ops Tools (11 Domains)
 # ==============================================================================
 
 generation:
-  target_tokens: 3000000000       # 3.0B tokens production target for Stage 2 Annealing
-  minimum_tokens: 2200000000      # 2.2B tokens acceptance floor
+  target_tokens: 150000000        # 150M tokens production target for v2 custom tools expansion
+  minimum_tokens: 100000000       # 100M tokens acceptance floor
   max_trajectory_tokens: 4096     # Maximum tokens per multi-turn trajectory
   max_attempts_per_sample: 3      # Maximum retry attempts before discarding failed sample
   tokenizer_path: "models/v3/tokenizer"
@@ -16,7 +16,7 @@ generation:
 llm_client:
   backend: "deepseek"             # "deepseek" | "groq" | "ollama" | "openai"
   base_url: "https://api.deepseek.com/v1"
-  model: "deepseek-v4-flash"        # DeepSeek-V4-Flash Ultra-Fast Teacher ($0.007/1M cache hit)
+  model: "deepseek-flash"         # Verified current recommended DeepSeek API model ID (base_url: https://api.deepseek.com/v1)
   timeout_seconds: 60
   max_retries: 5
   temperatures:
@@ -29,12 +29,11 @@ structural_splits:
   held_out_domains:
     - "analytics"                 # Reserved exclusively for evaluation benchmark (100% OOD)
   held_out_tools:
-    - "revoke_api_key"            # Specific edge tools withheld from training
-    - "void_invoice"
+    - "void_invoice"              # Specific edge tool withheld from training (verified in TOOL_REGISTRY)
   split_ratios:
-    anneal: 0.80                  # Stage 2 Pretraining Annealing (2.4B tokens)
-    sft: 0.15                     # Stage 3 Supervised Fine-Tuning (450M tokens)
-    eval: 0.05                    # Held-Out Generalization Benchmark (150M tokens)
+    anneal: 0.75                  # Stage 2 Pretraining Annealing (112.5M tokens)
+    sft: 0.15                     # Stage 3 Supervised Fine-Tuning (22.5M tokens)
+    eval: 0.10                    # Held-Out Generalization Benchmark (15.0M tokens)
 
 scenarios:
   target_distribution:
@@ -53,7 +52,7 @@ quality_gates:
   context_aware_slop_filter: true # Detect unnecessary prefaces, pleasantries, circularity
 
 output:
-  output_dir: "output/custom_tools"
-  quarantine_dir: "output/custom_tools/quarantine"
-  manifest_path: "output/custom_tools/manifest.json"
+  output_dir: "output/custom_tools_v2"
+  quarantine_dir: "output/custom_tools_v2/quarantine"
+  manifest_path: "output/custom_tools_v2/manifest.json"
 

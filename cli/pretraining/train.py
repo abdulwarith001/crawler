@@ -12,6 +12,7 @@ Usage:
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import sys
@@ -241,10 +242,10 @@ def run_training(
         )
     )
 
-    # Direct CUDA + BF16 instantiation to avoid 60GB host RAM overhead
+    # Direct device instantiation in FP32 master weights (BF16 compute handled by AMP autocast)
     if target_device.type == "cuda":
-        with torch.device("cuda"):
-            model = GPTModel(model_config).to(dtype=torch.bfloat16)
+        with torch.device(target_device):
+            model = GPTModel(model_config)
     else:
         model = GPTModel(model_config)
 
@@ -368,24 +369,26 @@ def run_training(
                     # Auto-proportional weighting derived strictly from usable tokens on disk
                     d_weight = domain_usable_tokens[d_name] / max(1, total_usable_tokens)
 
+                domain_seed_offset = int(hashlib.sha256(d_name.encode("utf-8")).hexdigest()[:8], 16) % 1000
                 sub_ds = ShardedGPTDataset(
                     shard_paths=d_bin_list,
                     context_length=context_length,
                     dtype=shard_dtype,
                     rank=rank,
                     world_size=world_size,
-                    seed=seed + hash(d_name) % 1000,
+                    seed=seed + domain_seed_offset,
                     infinite=False,
                 )
                 train_sources[d_name] = (sub_ds, float(d_weight))
 
             allow_replay = bool(resolved_config.get("allow_replay", False)) if resolved_config else False
+            rank_usable_samples = sum(len(ds) for ds, _ in train_sources.values())
             sharded_ds = WeightedDataMixer(
                 sources=train_sources,
                 seed=seed,
                 deterministic_quota=True,
                 allow_replay=allow_replay,
-                total_samples=total_usable_samples,
+                total_samples=rank_usable_samples,
             )
             if is_rank_0():
                 print(f"\n[Dataset] Dynamic Multi-Domain WeightedDataMixer initialized across {len(domain_train_map)} domains (TRAIN):")
@@ -506,12 +509,13 @@ def run_training(
             json.dump(fingerprint, fp, indent=2)
 
     # Loss function with Z-Loss and Label Smoothing regularization
+    # Pretraining datasets (ShardedGPTDataset & SampleGenerator) already shift (x=chunk[:-1], y=chunk[1:])
     from llm.loss import GPTCrossEntropyLoss
     label_smoothing = float(resolved_config.get("label_smoothing", 0.0)) if resolved_config else 0.0
     loss_fn = GPTCrossEntropyLoss(
         z_loss_weight=z_loss_weight,
         label_smoothing=label_smoothing,
-        shift_labels=True,
+        shift_labels=False,
     )
 
     # Optimizer and WSD / Cosine Scheduler

@@ -105,14 +105,22 @@ class GPTTrainer:
                 if is_rank_0():
                     print(f"[Trainer Warning] torch.compile not supported on this environment: {e}")
 
-        # 3. Wrap in DistributedDataParallel if running in multi-GPU distributed mode
+        # 3. Wrap in DistributedDataParallel if running in multi-GPU distributed mode (skip if already FSDP/DDP wrapped)
         if is_distributed():
-            device_ids = [get_local_rank()] if self.device.type == "cuda" else None
-            self.model = torch.nn.parallel.DistributedDataParallel(
-                self.model,
-                device_ids=device_ids,
-                find_unused_parameters=False,
-            )
+            already_wrapped = isinstance(self.model, torch.nn.parallel.DistributedDataParallel)
+            if not already_wrapped:
+                try:
+                    from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
+                    already_wrapped = isinstance(self.model, FSDP)
+                except Exception:
+                    pass
+            if not already_wrapped:
+                device_ids = [get_local_rank()] if self.device.type == "cuda" else None
+                self.model = torch.nn.parallel.DistributedDataParallel(
+                    self.model,
+                    device_ids=device_ids,
+                    find_unused_parameters=False,
+                )
 
         # 4. Instantiate Loss Function
         self.loss_fn = (loss_fn or GPTCrossEntropyLoss(self.model_config)).to(self.device)

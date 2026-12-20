@@ -1,15 +1,16 @@
 # ==============================================================================
 # 🚀 STAGE 2: SPECIALIST ANNEALING BASE PRE-TRAINING CONFIGURATION
 # ==============================================================================
-# Model Target: Nylon 1.06B Foundation (L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
+# Model Target: Nylon 1.35B Foundation (L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632; 1.08B non-embed / 1.35B total)
 # Objective: Anneal base checkpoint with saturated tool-calling schemas, structured
 #            instructions, multi-turn dialogues, and code/math/knowledge replay anchors.
 # Schedule: WSD Anneal / Cooldown Phase (Cosine decay 1.5e-4 -> 1e-5 across 7.43B tokens)
 # ==============================================================================
 
 preset: 1b
+version: v3
 checkpoint_dir: checkpoints/v3_specialist
-resume_checkpoint: checkpoints/v3_base/latest.pt
+resume_checkpoint: checkpoints/v3_base/v3/latest.pt
 weights_only: true                    # Specialist Annealing: Initialize weights only, fresh optimizer & schedule
 tokenizer_path: models/v3/tokenizer
 
@@ -26,9 +27,9 @@ dataset_dir: data/shards/stage2
 manifest_path: data/shards/stage2/corpus_manifest.json
 
 # Batch Invariant Configuration
-# - batch_size: per-GPU micro-batch size (8 on 80GB A100 / H100)
-# - global_batch_size: 512 sequences * 4096 = 2,097,152 tokens/step
-batch_size: 8
+# - batch_size: per-GPU micro-batch size (4 fits 1x or 2x 40GB/48GB/80GB GPUs with activation checkpointing)
+# - global_batch_size: 512 sequences * 4096 = 2,097,152 tokens/step (grad_accum = 128 on 1 GPU, 64 on 2 GPUs)
+batch_size: 4
 global_batch_size: 512
 
 # Optimization & Annealing Schedule
@@ -49,7 +50,7 @@ label_smoothing: 0.0
 mixed_precision: bf16
 compile: false
 use_fsdp: false
-activation_checkpointing: false      # 1.06B uses ~38GB VRAM on 80GB GPUs (+28.5% throughput boost)
+activation_checkpointing: true       # Safe VRAM footprint for 1x/2x non-H100 GPUs
 
 # Checkpointing & Intervals
 max_checkpoints: 5

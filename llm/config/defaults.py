@@ -17,7 +17,7 @@ def get_preset(name: str = "small", vocab_size: int = 32000, context_length: int
     - 'base': 24 layers, 16 heads, 1024 embed dim (~350M params). Standard GPT-2 Medium.
     - 'large': 36 layers, 20 heads, 1280 embed dim (~774M params). Standard GPT-2 Large.
     - '500m': 24 layers, 16 heads, 4 kv heads, 1024 embed dim, SwiGLU, RMSNorm, RoPE (~450M params).
-    - '1b': 24 layers, 16 heads, 4 kv heads, 1536 embed dim, SwiGLU, RMSNorm, RoPE (~1.1B params).
+    - '1b': 24 layers, 16 heads, 4 kv heads, 2048 embed dim, SwiGLU, RMSNorm, RoPE (~1.35B total / ~1.08B non-embed params).
     - '3b': 32 layers, 32 heads, 8 kv heads, 2560 embed dim, SwiGLU, RMSNorm, RoPE (~3.0B params).
     
     Args:

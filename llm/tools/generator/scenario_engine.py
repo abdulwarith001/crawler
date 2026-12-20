@@ -6,6 +6,7 @@ is invoked. Partitions tools and transitions into Train vs Held-Out Eval up fron
 """
 
 from dataclasses import dataclass, field
+import hashlib
 import random
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -96,6 +97,38 @@ HARD_NEGATIVE_BANK = [
     ("communication",
      "What is the technical purpose of DKIM, SPF, and DMARC alignment in enterprise transactional email infrastructure?",
      "SPF verifies that the sending IP is authorized by the domain's DNS, DKIM cryptographically signs message headers to detect tampering, and DMARC requires SPF or DKIM to align with the visible 'From' header to prevent domain spoofing."),
+
+    # Nigerian Fintech, Operations & Business Policy Hard Negatives
+    ("payments",
+     "How does a NIBSS Instant Payment (NIP) session ID help Nigerian fintechs reconcile delayed bank transfers?",
+     "A NIP session ID is a unique 30-digit interbank reference assigned to each transfer; operations teams match it against bank settlement files to confirm whether a pending debit settled, reversed, or requires a dispute log."),
+    ("payments",
+     "Why do payment gateways separate authorization from capture on card transactions?",
+     "Separating authorization from capture lets a merchant verify and hold funds when an order is placed, while only settling the final amount once the item ships—avoiding unnecessary refunds if stock runs out."),
+    ("payments",
+     "What is the difference between a chargeback and a standard merchant refund?",
+     "A merchant refund is initiated voluntarily by the business to return funds directly, whereas a chargeback is a formal dispute filed by the customer's bank that forcibly reverses the transaction and usually incurs a dispute fee."),
+    ("commerce",
+     "How should an e-commerce store structure its return policy to reduce fraudulent refund claims without hurting legitimate buyers?",
+     "Require proof of purchase or order ID, set a clear return window, specify condition requirements, and verify physical return or photo evidence before releasing refunds."),
+    ("commerce",
+     "What is the difference between SKU-level inventory tracking and warehouse bin tracking?",
+     "SKU-level tracking counts total units of a product across a catalog, while bin tracking records the exact physical shelf or zone inside a warehouse to speed up picking and packing."),
+    ("crm",
+     "Why do financial platforms separate Tier-1, Tier-2, and Tier-3 KYC levels during customer onboarding?",
+     "Tiered KYC lets customers open basic accounts quickly with minimal friction and lower transaction limits, while requiring stronger identity and address verification before unlocking higher transfer limits."),
+    ("crm",
+     "What are best practices for handling sensitive customer intake messages under Nigerian Data Protection Act (NDPA) principles?",
+     "Collect only necessary data, encrypt records in transit and at rest, restrict access by role, maintain audit logs, and avoid sending personally identifiable information to unauthorized third-party services."),
+    ("communication",
+     "Why do WhatsApp Business platforms enforce a 24-hour customer service window before requiring pre-approved message templates?",
+     "The 24-hour window protects users from spam by allowing free-form replies only while a customer-initiated conversation is active, requiring vetted templates for outbound re-engagement."),
+    ("database",
+     "Why is storing monetary amounts as integer minor units (kobo or cents) safer than floating-point decimals in SQL?",
+     "Binary floating-point types cannot represent base-10 fractions like 0.10 exactly, which causes rounding drift across thousands of transactions; integer minor units guarantee exact arithmetic."),
+    ("devops",
+     "What is the difference between horizontal scaling and vertical scaling for a web API?",
+     "Vertical scaling adds more CPU or RAM to a single server, while horizontal scaling runs multiple server instances behind a load balancer for higher throughput and fault tolerance."),
 ]
 
 
@@ -142,6 +175,7 @@ class ScenarioSpec:
     persona: str
     follow_up_intent: Optional[str] = None
     follow_up_entities: Optional[Dict[str, Any]] = None
+    scenario_family_id: str = ""
 
     @property
     def hidden(self) -> HiddenGroundTruth:
@@ -161,12 +195,42 @@ class DeterministicScenarioEngine:
         "Customer Support Specialist",
         "Lead Software Architect",
         "Security & Compliance Officer",
+        "Lagos Fintech Operations Lead",
+        "WhatsApp Commerce Store Manager",
+        "Payment Reconciliation Analyst",
+        "Digital Health Intake Coordinator",
     ]
 
     def __init__(self, config: SyntheticToolConfig, seed: int = 42):
         self.config = config
         self.rng = random.Random(seed)
         self.partition = StructuralPartition(config.structural_splits)
+
+    @staticmethod
+    def _family_bucket(family_key: str) -> int:
+        """Deterministically map a scenario family key into [0, 99] via SHA-256."""
+        return int(hashlib.sha256(family_key.encode("utf-8")).hexdigest()[:8], 16) % 100
+
+    def _persona_pool_for_split(self, split: str) -> List[str]:
+        """Partition personas disjointly between anneal and sft (eval is isolated by tool/template pools)."""
+        if split == "anneal":
+            return self.PERSONAS[:8]
+        if split == "sft":
+            return self.PERSONAS[8:]
+        return self.PERSONAS
+
+    def _filter_families_for_split(self, candidates: List[Any], key_fn, split: str) -> List[Any]:
+        """
+        Enforce scenario-family-level separation between anneal (<80) and sft (>=80).
+        Eval already operates on structurally held-out tools/templates.
+        """
+        if split == "anneal":
+            filtered = [c for c in candidates if self._family_bucket(key_fn(c)) < 80]
+            return filtered if filtered else candidates
+        if split == "sft":
+            filtered = [c for c in candidates if self._family_bucket(key_fn(c)) >= 80]
+            return filtered if filtered else candidates
+        return candidates
 
     def generate_scenario_spec(
         self, split_target: str = "anneal", scenario_type: Optional[str] = None
@@ -179,7 +243,7 @@ class DeterministicScenarioEngine:
             scenario_type = self.rng.choices(types, weights=probs, k=1)[0]
 
         tool_pool = self.partition.get_tool_pool(split_target)
-        persona = self.rng.choice(self.PERSONAS)
+        persona = self.rng.choice(self._persona_pool_for_split(split_target))
         scenario_id = f"{scenario_type[:4]}_{split_target[:3]}_{self.rng.randint(100000, 999999)}"
 
         if scenario_type == "single_call":
@@ -382,15 +446,34 @@ class DeterministicScenarioEngine:
         )
 
         intent = f"User needs to execute '{tool.name}' with specific parameters: {seed_entities}."
-        return ScenarioSpec(scenario_id, "single_call", split, available, hidden, intent, seed_entities, persona)
+        family_id = f"single_call:{tool.name}:{persona}"
+        return ScenarioSpec(
+            scenario_id, "single_call", split, available, hidden, intent, seed_entities, persona,
+            scenario_family_id=family_id,
+        )
 
     def _build_sequential_chain(
         self, scenario_id: str, split: str, tool_pool: List[ToolContract], persona: str
     ) -> ScenarioSpec:
-        tools_with_succ = [t for t in tool_pool if t.compatible_successors]
-        tool_a = self.rng.choice(tools_with_succ) if tools_with_succ else tool_pool[0]
-        succ_name = self.rng.choice(tool_a.compatible_successors) if tool_a.compatible_successors else tool_pool[1].name
-        tool_b = TOOL_REGISTRY.get(succ_name, tool_pool[1])
+        pool_by_name = {t.name: t for t in tool_pool}
+        pair_candidates: List[Tuple[ToolContract, ToolContract]] = []
+        for t in tool_pool:
+            for succ_name in t.compatible_successors:
+                if succ_name in pool_by_name and succ_name != t.name:
+                    pair_candidates.append((t, pool_by_name[succ_name]))
+        if not pair_candidates:
+            pair_candidates = [
+                (tool_pool[i], tool_pool[j])
+                for i in range(len(tool_pool))
+                for j in range(len(tool_pool))
+                if i != j
+            ]
+        pair_candidates = self._filter_families_for_split(
+            pair_candidates,
+            lambda pair: f"sequential_chain:{pair[0].name}->{pair[1].name}",
+            split,
+        )
+        tool_a, tool_b = self.rng.choice(pair_candidates)
 
         avail_dict = {t.name: t for t in [tool_a, tool_b] + self.rng.sample(tool_pool, min(3, len(tool_pool)))}
         available = list(avail_dict.values())
@@ -410,12 +493,28 @@ class DeterministicScenarioEngine:
         )
 
         intent = f"User needs to first perform '{tool_a.name}' with {seed_entities}, and then feed its output to execute '{tool_b.name}'."
-        return ScenarioSpec(scenario_id, "sequential_chain", split, available, hidden, intent, seed_entities, persona)
+        family_id = f"sequential_chain:{tool_a.name}->{tool_b.name}"
+        return ScenarioSpec(
+            scenario_id, "sequential_chain", split, available, hidden, intent, seed_entities, persona,
+            scenario_family_id=family_id,
+        )
 
     def _build_parallel_calls(
         self, scenario_id: str, split: str, tool_pool: List[ToolContract], persona: str
     ) -> ScenarioSpec:
-        tool1, tool2 = self.rng.sample(tool_pool, 2)
+        pair_candidates = [
+            (tool_pool[i], tool_pool[j])
+            for i in range(len(tool_pool))
+            for j in range(i + 1, len(tool_pool))
+        ]
+        pair_candidates = self._filter_families_for_split(
+            pair_candidates,
+            lambda pair: f"parallel_calls:{min(pair[0].name, pair[1].name)}+{max(pair[0].name, pair[1].name)}",
+            split,
+        )
+        tool1, tool2 = self.rng.choice(pair_candidates)
+        if self.rng.random() < 0.5:
+            tool1, tool2 = tool2, tool1
         avail_dict = {t.name: t for t in [tool1, tool2] + self.rng.sample(tool_pool, min(3, len(tool_pool)))}
         available = list(avail_dict.values())
         self.rng.shuffle(available)
@@ -441,22 +540,36 @@ class DeterministicScenarioEngine:
         )
 
         intent = f"Simultaneously execute two independent operations: {tool1.name} with {args1}, and {tool2.name} with {args2}."
-        return ScenarioSpec(scenario_id, "parallel_calls", split, available, hidden, intent, seed_entities, persona)
+        family_id = f"parallel_calls:{min(tool1.name, tool2.name)}+{max(tool1.name, tool2.name)}"
+        return ScenarioSpec(
+            scenario_id, "parallel_calls", split, available, hidden, intent, seed_entities, persona,
+            scenario_family_id=family_id,
+        )
 
     def _build_failure_recovery(
         self, scenario_id: str, split: str, tool_pool: List[ToolContract], persona: str
     ) -> ScenarioSpec:
-        tools_with_err = [t for t in tool_pool if t.simulated_errors]
-        tool = self.rng.choice(tools_with_err) if tools_with_err else tool_pool[0]
-        sim_error = self.rng.choice(tool.simulated_errors) if tool.simulated_errors else SimulatedError(
-            error_code="RESOURCE_NOT_FOUND", status_code=404, message="Target resource not found.", expected_recovery=RecoveryAction.ASK_USER
+        pool_by_name = {t.name: t for t in tool_pool}
+        err_candidates: List[Tuple[ToolContract, SimulatedError]] = [
+            (t, err) for t in tool_pool for err in t.simulated_errors
+        ]
+        if not err_candidates:
+            default_err = SimulatedError(
+                error_code="RESOURCE_NOT_FOUND", status_code=404, message="Target resource not found.", expected_recovery=RecoveryAction.ASK_USER
+            )
+            err_candidates = [(t, default_err) for t in tool_pool]
+        err_candidates = self._filter_families_for_split(
+            err_candidates,
+            lambda pair: f"failure_recovery:{pair[0].name}:{pair[1].error_code}",
+            split,
         )
+        tool, sim_error = self.rng.choice(err_candidates)
 
         available = [tool]
-        # Only guarantee fallback tool availability when an authentic recovery edge exists
+        # Only include fallback tool when it belongs to this split's isolated tool_pool
         if getattr(tool, "recovery_edge", None):
             fb_tool_name = tool.recovery_edge.fallback_tool
-            fb_tool_obj = next((t for t in tool_pool if t.name == fb_tool_name), None) or TOOL_REGISTRY.get(fb_tool_name)
+            fb_tool_obj = pool_by_name.get(fb_tool_name)
             if fb_tool_obj and fb_tool_obj not in available:
                 available.append(fb_tool_obj)
         
@@ -485,12 +598,23 @@ class DeterministicScenarioEngine:
         )
 
         intent = f"User asks to run '{tool.name}' with {seed_entities}. The tool will fail with status {sim_error.status_code} ({sim_error.error_code}), and the assistant must handle the failure gracefully."
-        return ScenarioSpec(scenario_id, "failure_recovery", split, available, hidden, intent, seed_entities, persona)
+        family_id = f"failure_recovery:{tool.name}:{sim_error.error_code}"
+        return ScenarioSpec(
+            scenario_id, "failure_recovery", split, available, hidden, intent, seed_entities, persona,
+            scenario_family_id=family_id,
+        )
 
     def _build_hard_negative(
         self, scenario_id: str, split: str, tool_pool: List[ToolContract], persona: str
     ) -> ScenarioSpec:
-        target_domain, question, answer = self.rng.choice(HARD_NEGATIVE_BANK)
+        # Partition hard-negative templates deterministically across splits to prevent template leakage
+        if split == "eval":
+            bank_slice = [item for idx, item in enumerate(HARD_NEGATIVE_BANK) if idx % 10 in (0, 9)]
+        elif split == "sft":
+            bank_slice = [item for idx, item in enumerate(HARD_NEGATIVE_BANK) if idx % 10 in (7, 8)]
+        else:
+            bank_slice = [item for idx, item in enumerate(HARD_NEGATIVE_BANK) if idx % 10 not in (0, 7, 8, 9)]
+        target_domain, question, answer = self.rng.choice(bank_slice or HARD_NEGATIVE_BANK)
         domain_tools = [t for t in tool_pool if t.domain == target_domain]
         other_tools = [t for t in tool_pool if t.domain != target_domain]
         chosen = (domain_tools[:3] if domain_tools else []) + (other_tools[:2] if other_tools else [])
@@ -508,14 +632,26 @@ class DeterministicScenarioEngine:
 
         seed_entities = {"conceptual_question": question, "reference_answer": answer}
         intent = f"User asks a conceptual technical question: '{question}'. Tools are declared, but calling any tool is strictly FORBIDDEN."
-        return ScenarioSpec(scenario_id, "hard_negative", split, available, hidden, intent, seed_entities, persona)
+        family_id = f"hard_negative:{target_domain}:{hashlib.sha256(question.encode('utf-8')).hexdigest()[:10]}"
+        return ScenarioSpec(
+            scenario_id, "hard_negative", split, available, hidden, intent, seed_entities, persona,
+            scenario_family_id=family_id,
+        )
 
     def _build_clarification(
         self, scenario_id: str, split: str, tool_pool: List[ToolContract], persona: str
     ) -> ScenarioSpec:
-        tools_with_req = [t for t in tool_pool if t.parameters.get("required")]
-        tool = self.rng.choice(tools_with_req) if tools_with_req else tool_pool[0]
-        missing_param = tool.parameters.get("required", ["id"])[0]
+        clar_candidates: List[Tuple[ToolContract, str]] = [
+            (t, req) for t in tool_pool for req in t.parameters.get("required", [])
+        ]
+        if not clar_candidates:
+            clar_candidates = [(t, "id") for t in tool_pool]
+        clar_candidates = self._filter_families_for_split(
+            clar_candidates,
+            lambda pair: f"clarification:{pair[0].name}:{pair[1]}",
+            split,
+        )
+        tool, missing_param = self.rng.choice(clar_candidates)
 
         available = [tool] + [t for t in self.rng.sample(tool_pool, min(4, len(tool_pool))) if t.name != tool.name]
         seed_entities = {"tool_name": tool.name, "missing_parameter": missing_param}
@@ -529,7 +665,11 @@ class DeterministicScenarioEngine:
         )
 
         intent = f"User expresses intent to use '{tool.name}' but omits mandatory parameter '{missing_param}'. Assistant must ask a clarifying question."
-        return ScenarioSpec(scenario_id, "clarification", split, available, hidden, intent, seed_entities, persona)
+        family_id = f"clarification:{tool.name}:{missing_param}"
+        return ScenarioSpec(
+            scenario_id, "clarification", split, available, hidden, intent, seed_entities, persona,
+            scenario_family_id=family_id,
+        )
 
     def _build_interactive_dialogue(
         self, scenario_id: str, split: str, tool_pool: List[ToolContract], persona: str
@@ -542,10 +682,25 @@ class DeterministicScenarioEngine:
         pattern = self.rng.choice(["clarification_resolution", "goal_chaining"])
 
         if pattern == "goal_chaining":
-            tools_with_succ = [t for t in tool_pool if t.compatible_successors]
-            tool_a = self.rng.choice(tools_with_succ) if tools_with_succ else tool_pool[0]
-            succ_name = self.rng.choice(tool_a.compatible_successors) if tool_a.compatible_successors else tool_pool[1].name
-            tool_b = TOOL_REGISTRY.get(succ_name, tool_pool[1])
+            pool_by_name = {t.name: t for t in tool_pool}
+            pair_candidates: List[Tuple[ToolContract, ToolContract]] = []
+            for t in tool_pool:
+                for succ_name in t.compatible_successors:
+                    if succ_name in pool_by_name and succ_name != t.name:
+                        pair_candidates.append((t, pool_by_name[succ_name]))
+            if not pair_candidates:
+                pair_candidates = [
+                    (tool_pool[i], tool_pool[j])
+                    for i in range(len(tool_pool))
+                    for j in range(len(tool_pool))
+                    if i != j
+                ]
+            pair_candidates = self._filter_families_for_split(
+                pair_candidates,
+                lambda pair: f"interactive_goal_chain:{pair[0].name}->{pair[1].name}",
+                split,
+            )
+            tool_a, tool_b = self.rng.choice(pair_candidates)
 
             avail_dict = {t.name: t for t in [tool_a, tool_b] + self.rng.sample(tool_pool, min(3, len(tool_pool)))}
             available = list(avail_dict.values())
@@ -578,14 +733,23 @@ class DeterministicScenarioEngine:
                 persona=persona,
                 follow_up_intent=follow_up_intent,
                 follow_up_entities={"pattern": "goal_chaining", "tool_b": tool_b.name},
+                scenario_family_id=f"interactive_goal_chain:{tool_a.name}->{tool_b.name}",
             )
 
         else:
             # clarification_resolution
-            tools_with_req = [t for t in tool_pool if t.parameters.get("required") and len(t.parameters["required"]) >= 1]
-            tool = self.rng.choice(tools_with_req) if tools_with_req else tool_pool[0]
-            req_params = tool.parameters.get("required", ["id"])
-            missing_param = self.rng.choice(req_params)
+            clar_candidates: List[Tuple[ToolContract, str]] = [
+                (t, req) for t in tool_pool for req in t.parameters.get("required", [])
+            ]
+            if not clar_candidates:
+                clar_candidates = [(t, "id") for t in tool_pool]
+            clar_candidates = self._filter_families_for_split(
+                clar_candidates,
+                lambda pair: f"interactive_clarify:{pair[0].name}:{pair[1]}",
+                split,
+            )
+            tool, missing_param = self.rng.choice(clar_candidates)
+            req_params = tool.parameters.get("required", [missing_param])
 
             full_args: Dict[str, Any] = {}
             for p_name, p_def in tool.parameters.get("properties", {}).items():
@@ -621,4 +785,5 @@ class DeterministicScenarioEngine:
                 persona=persona,
                 follow_up_intent=follow_up_intent,
                 follow_up_entities={"pattern": "clarification_resolution", "tool_name": tool.name, **follow_up_entities},
+                scenario_family_id=f"interactive_clarify:{tool.name}:{missing_param}",
             )

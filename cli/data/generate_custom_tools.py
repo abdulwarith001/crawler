@@ -15,6 +15,7 @@ Executes token-budgeted data generation across 50 enterprise tools:
 import argparse
 import concurrent.futures
 from datetime import datetime
+import hashlib
 import itertools
 import json
 import logging
@@ -46,6 +47,52 @@ from llm.tools.library import TOOL_REGISTRY
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
+
+
+def _trajectory_fingerprint(record: Dict[str, Any]) -> str:
+    """Compute a normalized SHA-256 fingerprint over trajectory turns for exact deduplication."""
+    turns = record.get("turns", [])
+    canonical = "\n".join(
+        f"{t.get('role', '').strip()}:{str(t.get('content', '')).strip().lower()}"
+        for t in turns
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def load_existing_fingerprints(paths: List[str]) -> set:
+    """Pre-load trajectory SHA-256 fingerprints from existing JSONL files to prevent duplication."""
+    seen = set()
+    for path in paths:
+        if not path or not os.path.exists(path):
+            continue
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                    seen.add(_trajectory_fingerprint(rec))
+                except Exception:
+                    continue
+    return seen
+
+
+def select_split_target(
+    accumulated_tokens: Dict[str, int],
+    split_targets: Dict[str, int],
+) -> str:
+    """
+    Select the next split ('anneal', 'sft', or 'eval') using lowest fill-fraction
+    proportional balancing so all three splits populate from trajectory #1.
+    """
+    candidates = [
+        s for s in ("anneal", "sft", "eval")
+        if split_targets.get(s, 0) > 0 and accumulated_tokens.get(s, 0) < split_targets[s]
+    ]
+    if not candidates:
+        return "anneal"
+    return min(candidates, key=lambda s: accumulated_tokens.get(s, 0) / max(1, split_targets[s]))
 
 
 def link_tool_arguments(
@@ -110,6 +157,8 @@ def main():
     parser.add_argument("--concurrency", type=int, default=6, help="Number of concurrent worker threads (default: 6)")
     parser.add_argument("--delay", type=float, default=0.0, help="Delay in seconds between requests per worker (default: 0.0s)")
     parser.add_argument("--append", action="store_true", help="Append to existing jsonl files instead of overwriting")
+    parser.add_argument("--seed", type=int, default=None, help="Override random seed (use a new seed like 2027 for expansion runs)")
+    parser.add_argument("--dedup-against", nargs="*", default=[], help="Existing JSONL file(s) to deduplicate newly generated trajectories against")
 
     cli_args = parser.parse_args()
 
@@ -119,7 +168,12 @@ def main():
 
     config = SyntheticToolConfig.from_yaml(config_path)
     output_dir = cli_args.output_dir or config.output.output_dir
-    quarantine_dir = config.output.quarantine_dir
+    if cli_args.output_dir:
+        quarantine_dir = os.path.join(output_dir, "quarantine")
+        manifest_path = os.path.join(output_dir, "manifest.json")
+    else:
+        quarantine_dir = config.output.quarantine_dir
+        manifest_path = config.output.manifest_path
     os.makedirs(output_dir, exist_ok=True)
     os.makedirs(quarantine_dir, exist_ok=True)
 
@@ -167,26 +221,45 @@ def main():
     else:
         print(f"  ⚠️ Warning: LLM endpoint unreachable at {client.base_url}")
 
-    scenario_engine = DeterministicScenarioEngine(config=config, seed=config.generation.random_seed)
+    effective_seed = cli_args.seed if cli_args.seed is not None else config.generation.random_seed
+    scenario_engine = DeterministicScenarioEngine(config=config, seed=effective_seed)
     realizer = LinguisticRealizer(client=client, config=config)
     validator = BehavioralValidator()
+
+    # Load existing fingerprints for zero-duplication expansion runs
+    dedup_paths = list(cli_args.dedup_against or [])
+    if cli_args.append:
+        dedup_paths.extend([
+            os.path.join(output_dir, "anneal.jsonl"),
+            os.path.join(output_dir, "sft.jsonl"),
+            os.path.join(output_dir, "eval.jsonl"),
+        ])
+    seen_fingerprints = load_existing_fingerprints(dedup_paths)
+    if seen_fingerprints:
+        print(f"  🛡️  Deduplication Guard: Pre-loaded {len(seen_fingerprints):,} existing trajectory hashes (zero duplicates).")
 
     # Split targets
     ratios = config.structural_splits.split_ratios
     target_anneal_tokens = int(target_tokens * ratios.get("anneal", 0.70))
     target_sft_tokens = int(target_tokens * ratios.get("sft", 0.20))
     target_eval_tokens = int(target_tokens * ratios.get("eval", 0.10))
+    split_targets = {
+        "anneal": target_anneal_tokens,
+        "sft": target_sft_tokens,
+        "eval": target_eval_tokens,
+    }
 
     accumulated_tokens = {"anneal": 0, "sft": 0, "eval": 0}
     accepted_counts = {"anneal": 0, "sft": 0, "eval": 0}
     scenario_counts: Dict[str, int] = {}
+    domain_counts: Dict[str, int] = {}
     rejection_counts: Dict[str, int] = {}
+    dedup_preloaded_count = len(seen_fingerprints)
 
     total_accepted_tokens = 0
     total_trajectories = 0
     total_attempts = 0
 
-    manifest_path = config.output.manifest_path
     if cli_args.append and os.path.exists(manifest_path):
         try:
             with open(manifest_path, "r", encoding="utf-8") as f:
@@ -228,14 +301,7 @@ def main():
             return
 
         with state_lock:
-            if accumulated_tokens["anneal"] < target_anneal_tokens:
-                split_target = "anneal"
-            elif accumulated_tokens["sft"] < target_sft_tokens:
-                split_target = "sft"
-            elif accumulated_tokens["eval"] < target_eval_tokens:
-                split_target = "eval"
-            else:
-                split_target = "anneal"
+            split_target = select_split_target(accumulated_tokens, split_targets)
 
             with engine_lock:
                 spec = scenario_engine.generate_scenario_spec(split_target=split_target)
@@ -414,9 +480,14 @@ def main():
                 return
             total_attempts += 1
             if validation.is_valid:
+                fp = _trajectory_fingerprint(candidate_dict)
+                if fp in seen_fingerprints:
+                    rejection_counts["DUPLICATE_TRAJECTORY"] = rejection_counts.get("DUPLICATE_TRAJECTORY", 0) + 1
+                    return
                 full_text = " ".join(t["content"] for t in candidate_dict["turns"])
                 tokens = len(tok.encode(full_text).ids)
                 if tokens <= config.generation.max_trajectory_tokens:
+                    seen_fingerprints.add(fp)
                     target_file = file_map[split_target]
                     target_file.write(json.dumps(candidate_dict) + "\n")
                     target_file.flush()
@@ -426,6 +497,17 @@ def main():
                     total_accepted_tokens += tokens
                     total_trajectories += 1
                     scenario_counts[spec.scenario_type] = scenario_counts.get(spec.scenario_type, 0) + 1
+                    primary_tool_name = (
+                        spec.hidden.expected_tools_ordered[0]
+                        if spec.hidden.expected_tools_ordered
+                        else (spec.available_tools[0].name if spec.available_tools else None)
+                    )
+                    primary_domain = (
+                        TOOL_REGISTRY[primary_tool_name].domain
+                        if primary_tool_name and primary_tool_name in TOOL_REGISTRY
+                        else "general"
+                    )
+                    domain_counts[primary_domain] = domain_counts.get(primary_domain, 0) + 1
 
                     elapsed = time.time() - start_time
                     tok_s = int(total_accepted_tokens / max(1.0, elapsed))
@@ -505,27 +587,35 @@ def main():
             print(f"  • {code:32s}: {r_count:,}")
 
         # Write Reproducibility Manifest
+        total_rejections = max(0, total_attempts - total_trajectories)
         manifest = {
             "metadata": {
                 "generated_at": datetime.utcnow().isoformat(),
                 "config_file": cli_args.config,
-                "backend": config.llm_client.backend,
+                "backend": backend,
                 "model": config.llm_client.model,
-                "random_seed": config.generation.random_seed,
+                "random_seed": effective_seed,
+                "tokenizer_path": tokenizer_path,
+                "dedup_preloaded_hashes": dedup_preloaded_count,
                 "total_elapsed_seconds": round(elapsed, 2),
             },
             "token_accounting": {
                 "target_tokens": target_tokens,
+                "minimum_tokens": config.generation.minimum_tokens,
+                "target_split_ratios": ratios,
                 "total_verified_tokens": total_accepted_tokens,
                 "splits": accumulated_tokens,
             },
             "trajectory_accounting": {
                 "total_accepted": total_trajectories,
+                "total_rejected": total_rejections,
                 "total_attempts": total_attempts,
                 "acceptance_rate": round(total_trajectories / max(1, total_attempts), 4),
+                "rejection_rate": round(total_rejections / max(1, total_attempts), 4),
                 "splits": accepted_counts,
             },
             "scenario_distribution": scenario_counts,
+            "domain_distribution": domain_counts,
             "rejection_breakdown": rejection_counts,
             "files": {
                 "anneal": os.path.join(output_dir, "anneal.jsonl"),
@@ -535,7 +625,6 @@ def main():
             },
         }
 
-        manifest_path = config.output.manifest_path
         with open(manifest_path, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2)
 

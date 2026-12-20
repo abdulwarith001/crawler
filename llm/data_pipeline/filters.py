@@ -46,6 +46,27 @@ class CodeQualityFilter:
             if len(l) > self.max_line_length:
                 return False, f"Line {i+1} exceeds max length ({len(l)} > {self.max_line_length})"
 
+        # Reject bulk SQL INSERT dumps and raw numeric CSV/TSV data tables
+        sample_lines = [l.strip() for l in lines[:50] if l.strip()]
+        if len(sample_lines) >= 5:
+            sql_dump_hits = sum(
+                1 for l in sample_lines
+                if l.upper().startswith("INSERT INTO ") or l.upper().startswith("VALUES (") or l.upper().startswith("VALUES(")
+            )
+            if sql_dump_hits / len(sample_lines) >= 0.40:
+                return False, f"Suspected bulk SQL INSERT data dump ({sql_dump_hits}/{len(sample_lines)} lines)"
+
+            tabular_hits = 0
+            for l in sample_lines:
+                delim = "\t" if l.count("\t") >= 3 else ("," if l.count(",") >= 3 else None)
+                if delim:
+                    cells = [c.strip() for c in l.split(delim) if c.strip()]
+                    num_cells = sum(1 for c in cells if re.match(r"^-?\d+(\.\d+)?([eE][+-]?\d+)?$", c))
+                    if len(cells) >= 4 and (num_cells / len(cells)) >= 0.50:
+                        tabular_hits += 1
+            if tabular_hits / len(sample_lines) >= 0.50:
+                return False, f"Suspected raw numeric CSV/TSV data table ({tabular_hits}/{len(sample_lines)} lines)"
+
         # Python AST syntax validation
         if language.lower() in ("python", "py") and self.ast_check:
             try:
@@ -155,7 +176,7 @@ class CompositeQualityFilter:
         dom = domain.lower()
 
         try:
-            if dom == "code":
+            if dom in ("code", "code_anchor"):
                 lang = (
                     metadata.get("language")
                     or metadata.get("lang")

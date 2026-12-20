@@ -1,18 +1,20 @@
 # ==============================================================================
 # 🚀 STAGE 1: FOUNDATION BASE PRE-TRAINING CONFIGURATION
 # ==============================================================================
-# Model Target: Nylon 1.06B Foundation (L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632)
+# Model Target: Nylon 1.35B Foundation (L=24, d=2048, h_q=16, h_kv=4, d_mlp=5632; 1.08B non-embed / 1.35B total)
 # Objective: Build broad reasoning, language fluency, code comprehension, and math logic.
 # Schedule: WSD (Warmup-Stable-Decay) - Stable Phase (Constant peak LR 3e-4)
 # ==============================================================================
 
 preset: 1b
+version: v3
 checkpoint_dir: checkpoints/v3_base
 tokenizer_path: models/v3/tokenizer
 
 # Target Corpus Accounting
-target_tokens: 120000000000        # 120 Billion Tokens Target
+target_tokens: 120000000000        # 120 Billion Tokens Target (120.07B actual train tokens on HF)
 min_tokens_required: 108000000000   # 108B Minimum Tokens Floor (90%)
+max_steps: 57278                   # Safe 8x H100 DDP cutoff (~118.5B tokens; strictly below 59-shard math rank ceiling ~56,900 steps)
 
 # Sequence & Model Hyperparameters (Architecture defined by preset: 1b)
 context_length: 4096
@@ -23,10 +25,10 @@ dataset_dir: data/shards/stage1
 manifest_path: data/shards/stage1/corpus_manifest.json
 
 # Batch Invariant Configuration
-# - batch_size: per-GPU micro-batch size (16 for 8x H100 SXM 80GB)
+# - batch_size: per-GPU micro-batch size (4 for 8x H100 SXM 80GB with FP32 master weights + BF16 autocast)
 # - global_batch_size: 512 sequences * 4096 = 2,097,152 tokens/step
-# - gradient_accumulation_steps = 512 // (16 * 8) = 4 steps (~57,220 Total Steps for 120B tokens)
-batch_size: 16
+# - gradient_accumulation_steps = 512 // (4 * 8) = 16 steps (~57,220 Total Steps for 120B tokens)
+batch_size: 4
 global_batch_size: 512
 
 # Optimization & Warmup-Stable-Decay (WSD) Schedule
@@ -35,7 +37,7 @@ min_learning_rate: 3.0e-5
 weight_decay: 0.1
 scheduler: wsd
 warmup_steps: 1500
-decay_ratio: 0.15                  # 15% 1-cosine decay at the end of training
+decay_ratio: 0.0                   # WSD Stable Phase (constant 3e-4 peak); cooldown runs in Stage 2
 epochs: 1
 seed: 42
 
@@ -47,7 +49,7 @@ label_smoothing: 0.0
 mixed_precision: bf16
 compile: true
 use_fsdp: false
-activation_checkpointing: false    # 1.06B uses ~48GB VRAM on 80GB GPUs (+28.5% throughput boost)
+activation_checkpointing: false    # 1.35B with batch_size=4 uses ~53GB VRAM on 80GB H100 GPUs
 
 # Checkpointing & Intervals
 max_checkpoints: 5

@@ -1,6 +1,6 @@
 # 💰 Budget-Chunked Pre-Training & Graceful Resumption Runbook
 
-This guide details how to train **Nylon 1.06B** (1,060,110,336 parameters) intermittently in modular budget chunks ($100–$250) without losing training progress, skipping data, or duplicating tokens.
+This guide details how to train **Nylon 1.35B** (1,350,666,240 total parameters; 1,082,228,736 non-embedding) intermittently in modular budget chunks ($100–$250) without losing training progress, skipping data, or duplicating tokens.
 
 ---
 
@@ -89,7 +89,7 @@ touch training/STOP
 **What the Trainer does immediately**:
 - Detects the `STOP` file at the end of the current micro-step.
 - Finishes the active gradient accumulation step.
-- Saves an emergency checkpoint: `checkpoints/v1/checkpoint_nylon-1.06b_emergency_step_<step>.pt`.
+- Saves an emergency checkpoint: `checkpoints/v1/checkpoint_nylon-1.35b_emergency_step_<step>.pt`.
 - Flushes the exact `dataset_state` (`shard_idx`, `token_offset`) to disk.
 - Removes the `STOP` file and exits cleanly.
 
@@ -104,18 +104,22 @@ If you are running the process interactively in your foreground shell:
 - It finishes the step, writes the emergency checkpoint, and shuts down safely.
 
 ### Method 3: Pre-set Step Limit (`max_steps` — Set and Sleep)
-Use the built-in **Budget Sprint Calculator** to calculate exact optimizer steps for any dollar budget and GPU hourly rate:
+Use the built-in **Budget Sprint Calculator** in either direction—from a dollar budget (`--budget`) or from a target token count (`--target-tokens`):
 
 ```bash
-# Calculate steps for $100 budget on an 8x H100 node ($28.00/hr) and auto-apply to train.yaml:
-python3 cli/pretraining/budget_calculator.py --budget 100 --hourly-rate 28.0 --apply
+# Forward mode: Calculate steps for a $100 budget on an 8x H100 node ($20.00/hr) and auto-apply to train.yaml:
+python3 cli/pretraining/budget_calculator.py --budget 100 --hourly-rate 20.0 --apply
+
+# Reverse mode: Calculate required dollar funding & steps for a 10B-token sprint (supports 10B, 500M, 1.5B, or raw integers):
+python3 cli/pretraining/budget_calculator.py --target-tokens 10B --hourly-rate 20.0 --apply
 
 # Resuming an existing checkpoint? Pass --checkpoint to add onto your current step:
-python3 cli/pretraining/budget_calculator.py --budget 100 --hourly-rate 28.0 --checkpoint checkpoints/v3_base/checkpoint_v3_step_1556.pt --apply
+python3 cli/pretraining/budget_calculator.py --budget 100 --hourly-rate 20.0 --checkpoint checkpoints/v3_base/v3/latest.pt --apply
 ```
 
 **What the Budget Calculator does**:
-- Automatically reserves a **20-minute safety buffer** for emergency checkpoint saving and Hugging Face uploading so your balance never hits $0.00 mid-step.
+- Supports both **forward budgeting** (`--budget` → steps & tokens) and **reverse funding estimation** (`--target-tokens` → required USD funding & steps).
+- Automatically reserves a **20-minute safety buffer** for emergency checkpoint saving and Hugging Face uploading so your balance never hits \$0.00 mid-step.
 - Calculates exact seconds, steps, and tokens achievable.
 - Automatically writes `max_steps: <target>` into `config/yaml/stage1/train.yaml` when `--apply` is passed.
 - When `max_steps` is reached, the trainer flushes checkpoints to disk and exits cleanly.
@@ -160,7 +164,7 @@ bash bin/train_ddp.sh config/yaml/stage1/train.yaml
 ### 4. Verification of Resumption & Strict Topology Lock
 In the training logs, look for:
 ```text
-[Trainer] Resuming from checkpoint: checkpoints/v1/checkpoint_nylon-1.06b_emergency_step_1520.pt
+[Trainer] Resuming from checkpoint: checkpoints/v1/checkpoint_nylon-1.35b_emergency_step_1520.pt
 [Dataset Rank 0] Resumed streaming pointer at Shard 18, Token Offset 14,285,120.
 [Dataset Rank 1] Resumed streaming pointer at Shard 18, Token Offset 14,285,120.
 ...

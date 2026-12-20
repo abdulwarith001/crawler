@@ -86,6 +86,17 @@ class WorldState:
         self.deployments: Dict[str, Dict[str, Any]] = {}
         self.calendar_events: Dict[str, Dict[str, Any]] = {}
         self.idempotency_keys: Dict[str, Any] = {}
+        self.payment_methods: Dict[str, List[Dict[str, Any]]] = {}
+        self.notifications: Dict[str, Dict[str, Any]] = {}
+        self.sent_emails: List[Dict[str, Any]] = []
+        self.sent_sms: List[Dict[str, Any]] = []
+        self.customer_activities: Dict[str, List[Dict[str, Any]]] = {}
+        self.custom_events: List[Dict[str, Any]] = []
+        self.services: Dict[str, Dict[str, Any]] = {}
+        self.nip_transfers: Dict[str, Dict[str, Any]] = {}
+        self.kyc_profiles: Dict[str, Dict[str, Any]] = {}
+        self.whatsapp_messages: List[Dict[str, Any]] = []
+        self.intake_routes: Dict[str, Dict[str, Any]] = {}
 
         # Relational SQL Tables for real in-memory queries
         self.sql_tables: Dict[str, List[Dict[str, Any]]] = {
@@ -105,34 +116,120 @@ class WorldState:
         self._seed_baseline()
 
     def _seed_baseline(self) -> None:
-        """Seed a handful of realistic entities for immediate querying."""
-        cus_id = "cus_1001"
-        self.customers[cus_id] = {
-            "customer_id": cus_id,
-            "name": "Acme Corp",
-            "email": "billing@acme.com",
-            "tier": "enterprise",
-            "phone": "+1-555-0199",
-            "balance_cents": 50000,
+        """Seed diverse, internally consistent enterprise & Nigerian business entities."""
+        baseline_customers = [
+            ("cus_1001", "Acme Corp", "billing@acme.com", "enterprise", "+1-555-0199", 50000),
+            ("cus_1002", "Kora Logistics Lagos", "ops@koralogistics.ng", "business", "+234-803-555-0142", 1850000),
+            ("cus_1003", "Amina Yusuf", "amina.yusuf@lagosmart.ng", "standard", "+234-809-555-0188", 42500),
+            ("cus_1004", "Chidi Okafor", "chidi@paybridge.ng", "enterprise", "+234-701-555-0115", 920000),
+            ("cus_1005", "Zainab Bello", "zainab@abujacrafts.ng", "business", "+234-805-555-0174", 134000),
+            ("cus_1006", "Tunde Adeyemi", "tunde@ibadanfoods.ng", "standard", "+234-812-555-0163", 0),
+        ]
+        for cid, name, email, tier, phone, bal in baseline_customers:
+            self.customers[cid] = {
+                "customer_id": cid,
+                "name": name,
+                "email": email,
+                "tier": tier,
+                "phone": phone,
+                "balance_cents": bal,
+            }
+            self.payment_methods[cid] = [
+                {"payment_method_id": f"pm_{cid[-4:]}_01", "type": "card", "is_default": True}
+            ]
+            self.customer_activities[cid] = [
+                {"event_type": "account_created", "timestamp": "2026-08-01T09:00:00Z", "detail": f"Onboarded {name}"},
+                {"event_type": "login", "timestamp": "2026-09-04T14:22:00Z", "detail": "Web dashboard login"},
+            ]
+
+        baseline_payments = [
+            ("ch_5001", "cus_1001", 25000, "usd", "authorized", "idem_init_001"),
+            ("ch_5002", "cus_1002", 450000, "ngn", "completed", "idem_init_002"),
+            ("ch_5003", "cus_1003", 18500, "ngn", "failed", "idem_init_003"),
+            ("ch_5004", "cus_1004", 120000, "ngn", "refunded", "idem_init_004"),
+            ("ch_5005", "cus_1005", 75000, "ngn", "disputed", "idem_init_005"),
+        ]
+        for pid, cid, amt, curr, st, idem in baseline_payments:
+            self.payments[pid] = {
+                "payment_id": pid,
+                "customer_id": cid,
+                "amount": amt,
+                "currency": curr,
+                "status": st,
+                "idempotency_key": idem,
+            }
+
+        baseline_orders = [
+            ("ord_9001", "cus_1001", [{"item_id": "item_1", "qty": 2, "unit_price": 5000}], 10000, "pending"),
+            ("ord_9002", "cus_1002", [{"item_id": "item_2", "qty": 5, "unit_price": 15000}], 75000, "shipped"),
+            ("ord_9003", "cus_1003", [{"item_id": "item_3", "qty": 1, "unit_price": 18500}], 18500, "delivered"),
+            ("ord_9004", "cus_1004", [{"item_id": "item_4", "qty": 3, "unit_price": 40000}], 120000, "cancelled"),
+        ]
+        for oid, cid, items, total, st in baseline_orders:
+            self.orders[oid] = {
+                "order_id": oid,
+                "customer_id": cid,
+                "items": items,
+                "total_amount": total,
+                "status": st,
+            }
+
+        baseline_invoices = [
+            ("inv_7001", "cus_1001", 25000, "usd", "open", "2026-09-30"),
+            ("inv_7002", "cus_1002", 450000, "ngn", "paid", "2026-09-10"),
+            ("inv_7003", "cus_1004", 120000, "ngn", "overdue", "2026-08-25"),
+            ("inv_7004", "cus_1005", 75000, "ngn", "void", "2026-08-15"),
+        ]
+        for inv_id, cid, amt, curr, st, due in baseline_invoices:
+            self.invoices[inv_id] = {
+                "invoice_id": inv_id,
+                "customer_id": cid,
+                "amount": amt,
+                "currency": curr,
+                "status": st,
+                "due_date": due,
+            }
+
+        self.calendar_events["evt_3001"] = {
+            "event_id": "evt_3001",
+            "title": "Q3 Payment Reconciliation Review",
+            "start_time": "2026-09-10T10:00:00Z",
+            "end_time": "2026-09-10T11:00:00Z",
+            "attendees": ["billing@acme.com", "ops@koralogistics.ng"],
+            "location": "Google Meet",
+            "status": "confirmed",
+            "meet_link": "https://meet.company.com/evt_3001",
+        }
+        self.calendar_events["evt_3002"] = {
+            "event_id": "evt_3002",
+            "title": "Enterprise API Onboarding Sync",
+            "start_time": "2026-09-12T14:00:00Z",
+            "end_time": "2026-09-12T14:45:00Z",
+            "attendees": ["chidi@paybridge.ng"],
+            "location": "Lagos HQ / Zoom",
+            "status": "confirmed",
+            "meet_link": "https://meet.company.com/evt_3002",
         }
 
-        ch_id = "ch_5001"
-        self.payments[ch_id] = {
-            "payment_id": ch_id,
-            "customer_id": cus_id,
-            "amount": 25000,
-            "currency": "usd",
-            "status": "authorized",
-            "idempotency_key": "idem_init_001",
+        self.services = {
+            "payments-api": {"status": "healthy", "uptime_seconds": 864200, "cpu_pct": 28.4, "mem_mb": 1420},
+            "auth-service": {"status": "healthy", "uptime_seconds": 1240500, "cpu_pct": 14.1, "mem_mb": 640},
+            "webhook-worker": {"status": "degraded", "uptime_seconds": 43200, "cpu_pct": 76.8, "mem_mb": 2180},
+            "orders-db-proxy": {"status": "healthy", "uptime_seconds": 950100, "cpu_pct": 19.5, "mem_mb": 980},
         }
 
-        ord_id = "ord_9001"
-        self.orders[ord_id] = {
-            "order_id": ord_id,
-            "customer_id": cus_id,
-            "items": [{"item_id": "item_1", "qty": 2, "unit_price": 5000}],
-            "total_amount": 10000,
-            "status": "pending",
+        self.nip_transfers = {
+            "nip_20260905_001": {"session_id": "nip_20260905_001", "status": "settled", "amount_kobo": 45000000, "currency": "NGN", "sender_bank": "GTBank", "settled_at": "2026-09-05T11:30:00Z"},
+            "nip_20260905_002": {"session_id": "nip_20260905_002", "status": "pending", "amount_kobo": 12000000, "currency": "NGN", "sender_bank": "Zenith Bank", "settled_at": None},
+            "nip_20260905_003": {"session_id": "nip_20260905_003", "status": "reversed", "amount_kobo": 1850000, "currency": "NGN", "sender_bank": "Access Bank", "settled_at": None},
+        }
+        self.kyc_profiles = {
+            "cus_1001": {"customer_id": "cus_1001", "kyc_tier": "tier_3", "verified": True, "daily_limit_ngn": 5000000, "missing_documents": []},
+            "cus_1002": {"customer_id": "cus_1002", "kyc_tier": "tier_3", "verified": True, "daily_limit_ngn": 5000000, "missing_documents": []},
+            "cus_1003": {"customer_id": "cus_1003", "kyc_tier": "tier_2", "verified": True, "daily_limit_ngn": 500000, "missing_documents": ["utility_bill"]},
+            "cus_1004": {"customer_id": "cus_1004", "kyc_tier": "tier_3", "verified": True, "daily_limit_ngn": 5000000, "missing_documents": []},
+            "cus_1005": {"customer_id": "cus_1005", "kyc_tier": "tier_1", "verified": False, "daily_limit_ngn": 50000, "missing_documents": ["nin", "utility_bill"]},
+            "cus_1006": {"customer_id": "cus_1006", "kyc_tier": "tier_1", "verified": False, "daily_limit_ngn": 50000, "missing_documents": ["bvn", "utility_bill"]},
         }
 
         # Seed baseline files
@@ -642,3 +739,452 @@ class WorldState:
             "title": art.get("title", "Webpage Content"),
             "content": art.get("body", "Sample HTML content."),
         }
+
+    # ==========================================================================
+    # 💳 Additional Payments Handlers (Invoices & Payment Methods)
+    # ==========================================================================
+    def _exec_attach_payment_method(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        cid = args.get("customer_id")
+        pm_id = args.get("payment_method_id")
+        set_default = bool(args.get("set_as_default", False))
+        if not cid or not pm_id:
+            return 400, {"error": "MISSING_REQUIRED_FIELD", "status": 400, "message": "customer_id and payment_method_id are required."}
+        if cid not in self.customers:
+            self.customers[cid] = {"customer_id": cid, "name": f"Customer {cid}", "email": f"{cid}@example.com", "tier": "standard", "balance_cents": 0}
+        methods = self.payment_methods.setdefault(cid, [])
+        if set_default:
+            for m in methods:
+                m["is_default"] = False
+        existing = next((m for m in methods if m["payment_method_id"] == pm_id), None)
+        if existing:
+            existing["is_default"] = set_default or existing.get("is_default", False)
+        else:
+            methods.append({"payment_method_id": pm_id, "type": "card", "is_default": set_default})
+        return 200, {
+            "status": "success",
+            "customer_id": cid,
+            "payment_method_id": pm_id,
+            "attached": True,
+            "is_default": set_default,
+        }
+
+    def _exec_list_invoices(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        cid = args.get("customer_id")
+        status_filter = args.get("status")
+        limit = int(args.get("limit", 20))
+        results = []
+        for inv in self.invoices.values():
+            if cid and inv.get("customer_id") != cid:
+                continue
+            if status_filter and inv.get("status") != status_filter:
+                continue
+            results.append(copy.deepcopy(inv))
+        has_more = len(results) > limit
+        return 200, {"status": "success", "invoices": results[:limit], "has_more": has_more}
+
+    def _exec_void_invoice(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        inv_id = args.get("invoice_id")
+        reason = args.get("reason", "customer_request")
+        if not inv_id:
+            return 400, {"error": "MISSING_INVOICE_ID", "status": 400, "message": "invoice_id is required."}
+        if inv_id in self.invoices:
+            if self.invoices[inv_id]["status"] == "void":
+                return 409, {"error": "ALREADY_VOID", "status": 409, "message": f"Invoice '{inv_id}' is already void."}
+            if self.invoices[inv_id]["status"] == "paid":
+                return 409, {"error": "INVOICE_ALREADY_PAID", "status": 409, "message": f"Paid invoice '{inv_id}' cannot be voided; issue a refund instead."}
+            self.invoices[inv_id]["status"] = "void"
+            self.invoices[inv_id]["void_reason"] = reason
+        else:
+            self.invoices[inv_id] = {"invoice_id": inv_id, "status": "void", "void_reason": reason}
+        return 200, {"invoice_id": inv_id, "status": "void", "reason": reason, "voided_at": "2026-09-05T12:00:00Z"}
+
+    # ==========================================================================
+    # 👥 Additional CRM Handlers
+    # ==========================================================================
+    def _exec_search_customers(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        query = str(args.get("query", "")).strip().lower()
+        limit = int(args.get("limit", 10))
+        matches = []
+        for c in self.customers.values():
+            hay = f"{c.get('customer_id', '')} {c.get('name', '')} {c.get('email', '')} {c.get('phone', '')} {c.get('tier', '')}".lower()
+            if not query or query in hay:
+                matches.append(copy.deepcopy(c))
+        return 200, {"status": "success", "matches": matches[:limit], "total_results": len(matches)}
+
+    def _exec_list_customer_activity(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        cid = args.get("customer_id")
+        event_type = args.get("event_type")
+        limit = int(args.get("limit", 20))
+        if not cid:
+            return 400, {"error": "MISSING_CUSTOMER_ID", "status": 400, "message": "customer_id is required."}
+        acts = list(self.customer_activities.get(cid, [
+            {"event_type": "account_lookup", "timestamp": "2026-09-05T10:00:00Z", "detail": f"Activity queried for {cid}"}
+        ]))
+        if event_type:
+            acts = [a for a in acts if a.get("event_type") == event_type]
+        return 200, {"status": "success", "customer_id": cid, "activities": acts[:limit]}
+
+    # ==========================================================================
+    # 🗄️ Additional Database Handlers
+    # ==========================================================================
+    def _exec_insert_record(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        table = args.get("table_name")
+        data = args.get("data", {})
+        if not table or not isinstance(data, dict):
+            return 400, {"error": "INVALID_INSERT", "status": 400, "message": "table_name and data dictionary are required."}
+        rows = self.sql_tables.setdefault(table, [])
+        new_id = max((int(r.get("id", 0)) for r in rows if isinstance(r.get("id"), int)), default=0) + 1
+        record = {"id": new_id, **data}
+        rows.append(record)
+        return 200, {"table": table, "inserted_id": new_id, "status": "inserted"}
+
+    def _exec_count_records(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        table = args.get("table_name")
+        where = args.get("where_conditions") or {}
+        if not table:
+            return 400, {"error": "MISSING_TABLE_NAME", "status": 400, "message": "table_name is required."}
+        rows = self.sql_tables.get(table, [])
+        if isinstance(where, dict) and where:
+            matched = [r for r in rows if all(str(r.get(k)) == str(v) for k, v in where.items())]
+        else:
+            matched = rows
+        return 200, {"status": "success", "table": table, "total_matching": len(matched)}
+
+    def _exec_describe_table(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        table = args.get("table_name")
+        if not table:
+            return 400, {"error": "MISSING_TABLE_NAME", "status": 400, "message": "table_name is required."}
+        rows = self.sql_tables.get(table)
+        if rows is None:
+            return 404, {"error": "TABLE_NOT_FOUND", "status": 404, "message": f"Table '{table}' does not exist."}
+        sample_row = rows[0] if rows else {"id": 1}
+        columns = [{"name": k, "type": "INTEGER" if isinstance(v, int) else "TEXT"} for k, v in sample_row.items()]
+        return 200, {"status": "success", "table": table, "primary_key": "id", "columns": columns}
+
+    # ==========================================================================
+    # 💬 Communication Handlers
+    # ==========================================================================
+    def _exec_send_email(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        recipient = args.get("recipient")
+        subject = args.get("subject", "")
+        body = args.get("body", "")
+        if not recipient or "@" not in str(recipient):
+            return 400, {"error": "INVALID_RECIPIENT", "status": 400, "message": f"Invalid email recipient '{recipient}'."}
+        msg_id = f"msg_{self.rng.randint(100000, 999999)}"
+        record = {"message_id": msg_id, "recipient": recipient, "subject": subject, "body": body, "cc": args.get("cc"), "delivered": True, "timestamp": "2026-09-05T12:05:00Z"}
+        self.sent_emails.append(record)
+        return 200, {"status": "success", "message_id": msg_id, "recipient": recipient, "delivered": True, "timestamp": record["timestamp"]}
+
+    def _exec_send_sms(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        phone = str(args.get("phone_number", "")).strip()
+        message = str(args.get("message", ""))
+        if not phone or len(re.sub(r"\D", "", phone)) < 7:
+            return 400, {"error": "INVALID_PHONE", "status": 400, "message": f"Invalid phone number '{phone}'."}
+        sms_id = f"sms_{self.rng.randint(100000, 999999)}"
+        segments = max(1, (len(message) + 159) // 160)
+        self.sent_sms.append({"sms_id": sms_id, "phone_number": phone, "message": message, "segments": segments})
+        return 200, {"sms_id": sms_id, "status": "sent", "phone_number": phone, "segments": segments}
+
+    def _exec_create_in_app_notification(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        uid = args.get("user_id")
+        title = args.get("title", "")
+        message = args.get("message", "")
+        priority = args.get("priority", "normal")
+        if not uid:
+            return 400, {"error": "MISSING_USER_ID", "status": 400, "message": "user_id is required."}
+        nid = f"notif_{self.rng.randint(100000, 999999)}"
+        rec = {"notification_id": nid, "user_id": uid, "title": title, "message": message, "priority": priority, "read": False, "created_at": "2026-09-05T12:10:00Z"}
+        self.notifications[nid] = rec
+        return 200, {"status": "success", "notification_id": nid, "user_id": uid, "read": False, "created_at": rec["created_at"]}
+
+    def _exec_lookup_contact(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        query = str(args.get("query", "")).strip().lower()
+        for c in self.customers.values():
+            if query and (query in c.get("name", "").lower() or query in c.get("email", "").lower() or query in c.get("phone", "").lower() or query == c.get("customer_id", "").lower()):
+                return 200, {"status": "success", "contact": {"name": c["name"], "email": c["email"], "phone": c["phone"], "customer_id": c["customer_id"]}}
+        return 404, {"error": "CONTACT_NOT_FOUND", "status": 404, "message": f"No contact matched query '{args.get('query')}'."}
+
+    def _exec_verify_phone_number(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        phone = str(args.get("phone_number", "")).strip()
+        digits = re.sub(r"\D", "", phone)
+        valid = len(digits) >= 10
+        is_ng = digits.startswith("234") or (digits.startswith("0") and len(digits) == 11)
+        return 200, {
+            "status": "success",
+            "phone_number": phone,
+            "valid": valid,
+            "carrier": "MTN Nigeria" if is_ng else "Verizon Wireless",
+            "line_type": "mobile",
+            "country_code": "NG" if is_ng else "US",
+        }
+
+    # ==========================================================================
+    # 📅 Calendar Handlers
+    # ==========================================================================
+    def _exec_create_calendar_event(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        title = args.get("title")
+        start_t = args.get("start_time")
+        end_t = args.get("end_time")
+        if not title or not start_t or not end_t:
+            return 400, {"error": "MISSING_EVENT_FIELDS", "status": 400, "message": "title, start_time, and end_time are required."}
+        eid = f"evt_{self.rng.randint(4000, 9999)}"
+        ev = {
+            "event_id": eid,
+            "title": title,
+            "start_time": start_t,
+            "end_time": end_t,
+            "attendees": args.get("attendees", []),
+            "location": args.get("location", "Virtual"),
+            "status": "confirmed",
+            "meet_link": f"https://meet.company.com/{eid}",
+        }
+        self.calendar_events[eid] = ev
+        return 200, copy.deepcopy(ev)
+
+    def _exec_update_calendar_event(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        eid = args.get("event_id")
+        if not eid:
+            return 400, {"error": "MISSING_EVENT_ID", "status": 400, "message": "event_id is required."}
+        ev = self.calendar_events.setdefault(eid, {"event_id": eid, "title": "Scheduled Event", "start_time": "2026-09-10T10:00:00Z", "end_time": "2026-09-10T11:00:00Z", "status": "confirmed"})
+        if args.get("new_start_time"):
+            ev["start_time"] = args["new_start_time"]
+        if args.get("new_end_time"):
+            ev["end_time"] = args["new_end_time"]
+        if args.get("title"):
+            ev["title"] = args["title"]
+        return 200, {
+            "event_id": eid,
+            "updated": True,
+            "new_start_time": ev["start_time"],
+            "status": ev["status"],
+        }
+
+    def _exec_list_calendar_events(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        start_d = str(args.get("start_date", ""))
+        end_d = str(args.get("end_date", ""))
+        events = []
+        for ev in self.calendar_events.values():
+            ev_date = str(ev.get("start_time", ""))[:10]
+            if start_d and ev_date and ev_date < start_d[:10]:
+                continue
+            if end_d and ev_date and ev_date > end_d[:10]:
+                continue
+            events.append(copy.deepcopy(ev))
+        return 200, {"status": "success", "events": events, "count": len(events)}
+
+    # ==========================================================================
+    # ⚙️ DevOps Handlers
+    # ==========================================================================
+    def _exec_get_service_logs(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        svc = args.get("service_name", "payments-api")
+        lines = int(args.get("lines", 20))
+        level = str(args.get("log_level", "INFO")).upper()
+        sample_logs = [
+            f"2026-09-05T11:58:01Z [{level}] {svc}: processed batch of 128 requests (p95=42ms)",
+            f"2026-09-05T11:59:14Z [{level}] {svc}: healthcheck OK, active_conns=24",
+        ]
+        return 200, {"status": "success", "service": svc, "total_lines": min(lines, len(sample_logs)), "logs": sample_logs[:lines]}
+
+    def _exec_check_endpoint_health(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        url = str(args.get("url", ""))
+        if not url:
+            return 400, {"error": "MISSING_URL", "status": 400, "message": "url is required."}
+        is_degraded = "webhook" in url.lower() or "down" in url.lower()
+        return 200, {
+            "url": url,
+            "status_code": 503 if is_degraded else 200,
+            "latency_ms": 480 if is_degraded else 34,
+            "status": "degraded" if is_degraded else "healthy",
+        }
+
+    def _exec_restart_service(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        svc = args.get("service_name")
+        graceful = bool(args.get("graceful", True))
+        if not svc:
+            return 400, {"error": "MISSING_SERVICE_NAME", "status": 400, "message": "service_name is required."}
+        self.services[svc] = {"status": "healthy", "uptime_seconds": 0, "cpu_pct": 12.0, "mem_mb": 512}
+        return 200, {
+            "service": svc,
+            "restart_initiated": True,
+            "draining_seconds": 15 if graceful else 0,
+            "status": "restarting",
+        }
+
+    def _exec_list_active_processes(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        sort_by = args.get("sort_by", "cpu")
+        limit = int(args.get("limit", 10))
+        procs = [
+            {"pid": 1000 + i, "name": name, "cpu_pct": info["cpu_pct"], "mem_mb": info["mem_mb"], "status": info["status"]}
+            for i, (name, info) in enumerate(self.services.items(), start=1)
+        ]
+        key = "mem_mb" if sort_by == "memory" else "cpu_pct"
+        procs.sort(key=lambda p: p[key], reverse=True)
+        return 200, {"status": "success", "processes": procs[:limit]}
+
+    # ==========================================================================
+    # 📊 Analytics Handlers (Held-Out OOD Eval Domain)
+    # ==========================================================================
+    def _exec_query_metrics(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        metric = args.get("metric_name", "revenue")
+        interval = args.get("interval", "daily")
+        total_val = sum(p.get("amount", 0) for p in self.payments.values() if p.get("status") in ("completed", "authorized"))
+        return 200, {
+            "status": "success",
+            "metric": metric,
+            "currency": "NGN",
+            "total_value": total_val,
+            "interval": interval,
+            "data_points": [
+                {"period": args.get("start_date", "2026-09-01"), "value": int(total_val * 0.45)},
+                {"period": args.get("end_date", "2026-09-05"), "value": int(total_val * 0.55)},
+            ],
+        }
+
+    def _exec_generate_summary_report(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        rtype = args.get("report_type", "revenue")
+        period = args.get("period", "monthly")
+        rid = f"rep_{self.rng.randint(10000, 99999)}"
+        return 200, {
+            "status": "success",
+            "report_id": rid,
+            "report_type": rtype,
+            "period": period,
+            "summary": {
+                "total_customers": len(self.customers),
+                "total_orders": len(self.orders),
+                "total_payments": len(self.payments),
+                "total_invoices": len(self.invoices),
+            },
+        }
+
+    def _exec_track_custom_event(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        ename = args.get("event_name")
+        if not ename:
+            return 400, {"error": "MISSING_EVENT_NAME", "status": 400, "message": "event_name is required."}
+        rec = {"event_name": ename, "properties": args.get("properties", {}), "recorded": True, "timestamp": "2026-09-05T12:15:00Z"}
+        self.custom_events.append(rec)
+        return 200, {"status": "success", "event_name": ename, "recorded": True, "timestamp": rec["timestamp"]}
+
+    # ==========================================================================
+    # 🌐 Additional Web Handlers
+    # ==========================================================================
+    def _exec_search_web(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        query = str(args.get("query", "")).strip()
+        max_res = int(args.get("max_results", 5))
+        results = []
+        for url, art in self.articles.items():
+            results.append({"title": art["title"], "url": url, "snippet": art["body"][:160]})
+        return 200, {"status": "success", "query": query, "results": results[:max_res]}
+
+    def _exec_extract_table_data(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        url = str(args.get("url", "https://example.com"))
+        return 200, {
+            "status": "success",
+            "url": url,
+            "table_index": int(args.get("table_index", 0)),
+            "headers": ["Tier", "Monthly_Fee_NGN", "SLA_Uptime"],
+            "rows": [
+                ["Starter", "25000", "99.5%"],
+                ["Growth", "120000", "99.9%"],
+                ["Enterprise", "450000", "99.95%"],
+            ],
+        }
+
+    # ==========================================================================
+    # 🇳🇬 Simulated Nigerian Business Workflow Handlers
+    # ==========================================================================
+    def _exec_verify_nip_transfer(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        sid = args.get("session_id")
+        if not sid:
+            return 400, {"error": "MISSING_SESSION_ID", "status": 400, "message": "session_id is required."}
+        rec = self.nip_transfers.get(sid)
+        if not rec:
+            return 404, {"error": "NIP_SESSION_NOT_FOUND", "status": 404, "message": f"No NIP transfer found for '{sid}'."}
+        out = copy.deepcopy(rec)
+        expected = args.get("expected_amount_kobo")
+        if expected is not None:
+            out["amount_matches"] = (int(expected) == int(rec["amount_kobo"]))
+        return 200, out
+
+    def _exec_get_naira_wallet_balance(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        cid = args.get("customer_id")
+        if not cid or cid not in self.customers:
+            return 404, {"error": "WALLET_NOT_FOUND", "status": 404, "message": f"No Naira wallet found for '{cid}'."}
+        bal = int(self.customers[cid].get("balance_cents", 0))
+        recent = []
+        if args.get("include_recent_txns"):
+            recent = [
+                {"payment_id": p["payment_id"], "amount": p["amount"], "currency": p["currency"], "status": p["status"]}
+                for p in self.payments.values() if p.get("customer_id") == cid
+            ][:5]
+        return 200, {
+            "status": "success",
+            "customer_id": cid,
+            "currency": "NGN",
+            "available_balance_kobo": bal,
+            "ledger_balance_kobo": bal,
+            "recent_transactions": recent,
+        }
+
+    def _exec_reconcile_payment_receipt(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        inv_id = args.get("invoice_id")
+        ref = args.get("transfer_reference")
+        paid = args.get("paid_amount_kobo")
+        if not inv_id or not ref or paid is None:
+            return 400, {"error": "MISSING_RECONCILIATION_FIELDS", "status": 400, "message": "invoice_id, transfer_reference, and paid_amount_kobo are required."}
+        inv = self.invoices.get(inv_id)
+        if not inv:
+            return 404, {"error": "INVOICE_NOT_FOUND", "status": 404, "message": f"Invoice '{inv_id}' not found."}
+        variance = int(paid) - int(inv.get("amount", 0))
+        if variance != 0:
+            return 409, {"error": "AMOUNT_MISMATCH", "status": 409, "message": f"Paid {paid} kobo differs from invoice amount {inv.get('amount')} by {variance} kobo.", "variance_kobo": variance}
+        inv["status"] = "paid"
+        inv["transfer_reference"] = ref
+        return 200, {
+            "status": "success",
+            "invoice_id": inv_id,
+            "transfer_reference": ref,
+            "reconciled": True,
+            "invoice_status": "paid",
+            "variance_kobo": 0,
+        }
+
+    def _exec_send_whatsapp_message(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        phone = str(args.get("phone_number", "")).strip()
+        msg = str(args.get("message", ""))
+        if not phone or len(re.sub(r"\D", "", phone)) < 10:
+            return 400, {"error": "INVALID_WHATSAPP_NUMBER", "status": 400, "message": f"Invalid WhatsApp phone number '{phone}'."}
+        wid = f"wamid_{self.rng.randint(100000, 999999)}"
+        rec = {"wa_message_id": wid, "phone_number": phone, "message": msg, "template_name": args.get("template_name"), "status": "sent", "channel": "whatsapp"}
+        self.whatsapp_messages.append(rec)
+        return 200, {"wa_message_id": wid, "phone_number": phone, "status": "sent", "channel": "whatsapp"}
+
+    def _exec_check_kyc_status(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        cid = args.get("customer_id")
+        if not cid or cid not in self.kyc_profiles:
+            return 404, {"error": "CUSTOMER_NOT_FOUND", "status": 404, "message": f"KYC profile for '{cid}' not found."}
+        return 200, copy.deepcopy(self.kyc_profiles[cid])
+
+    def _exec_route_specialist_intake(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        iid = args.get("intake_id")
+        cat = args.get("category")
+        urg = args.get("urgency", "normal")
+        specialists = {
+            "trauma_and_crisis": "Dr. Ngozi Eze",
+            "legal_and_forensic_stress": "Dr. Sade Olawale",
+            "relationship_and_family": "Dr. Ibrahim Musa",
+            "anxiety_and_burnout": "Dr. Tope Adesina",
+            "general_support": "Dr. Chika Nwosu",
+        }
+        if not iid or cat not in specialists:
+            return 400, {"error": "INVALID_CATEGORY", "status": 400, "message": f"Unknown routing category '{cat}' or missing intake_id."}
+        rec = {
+            "intake_id": iid,
+            "assigned_queue": cat,
+            "assigned_specialist": specialists[cat],
+            "urgency": urg,
+            "summary_note": args.get("summary_note", ""),
+            "status": "routed",
+        }
+        self.intake_routes[iid] = rec
+        return 200, copy.deepcopy(rec)

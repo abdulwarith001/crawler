@@ -10,11 +10,22 @@ Usage:
 """
 
 import argparse
+import math
 import os
 import re
 import sys
 from typing import Any, Dict, Optional
 import yaml
+
+
+def parse_token_count(val: str) -> int:
+    """Parse human-friendly token counts like '10B', '500M', '1.5B', or '10000000000'."""
+    s = str(val).strip().upper().replace(",", "").replace("_", "")
+    multipliers = {"T": 1_000_000_000_000, "B": 1_000_000_000, "M": 1_000_000, "K": 1_000}
+    for suffix, mult in multipliers.items():
+        if s.endswith(suffix):
+            return int(float(s[:-1]) * mult)
+    return int(float(s))
 
 
 def load_yaml(filepath: str) -> Dict[str, Any]:
@@ -120,7 +131,76 @@ def calculate_budget(
     target_max_steps = current_step + sprint_steps
 
     return {
+        "mode": "budget",
         "budget": budget,
+        "hourly_rate": hourly_rate,
+        "gross_rental_hours": gross_rental_hours,
+        "safety_buffer_minutes": safety_buffer_minutes,
+        "safety_buffer_cost": safety_buffer_cost,
+        "net_training_hours": net_training_hours,
+        "net_training_seconds": net_training_seconds,
+        "global_batch_size": global_batch_size,
+        "context_length": context_length,
+        "tokens_per_step": tokens_per_step,
+        "tokens_per_sec": tokens_per_sec,
+        "seconds_per_step": seconds_per_step,
+        "sprint_steps": sprint_steps,
+        "tokens_in_sprint": tokens_in_sprint,
+        "current_step": current_step,
+        "target_max_steps": target_max_steps,
+        "config_path": config_path,
+    }
+
+
+def calculate_cost_for_tokens(
+    target_tokens: int,
+    hourly_rate: float,
+    config_path: str = "config/yaml/stage1/train.yaml",
+    checkpoint_path: Optional[str] = None,
+    safety_buffer_minutes: float = 30.0,
+    tokens_per_sec: float = 280_000.0,
+) -> Dict[str, Any]:
+    """
+    Reverse calculator: given desired sprint tokens (e.g. 10B) and GPU hourly rate ($/hr),
+    calculate exact steps, runtime, and required dollar funding (including safety buffer).
+    """
+    if target_tokens <= 0:
+        raise ValueError(f"target_tokens must be positive, got {target_tokens}")
+    if hourly_rate <= 0:
+        raise ValueError(f"Hourly rate must be positive, got ${hourly_rate:.2f}/hr")
+
+    cfg = load_yaml(config_path)
+    context_length = int(cfg.get("context_length", 4096))
+    global_batch_size = int(cfg.get("global_batch_size", 512))
+    tokens_per_step = global_batch_size * context_length
+
+    sprint_steps = math.ceil(target_tokens / max(1, tokens_per_step))
+    tokens_in_sprint = sprint_steps * tokens_per_step
+
+    seconds_per_step = tokens_per_step / max(1.0, tokens_per_sec)
+    net_training_seconds = sprint_steps * seconds_per_step
+    net_training_hours = net_training_seconds / 3600.0
+
+    safety_buffer_seconds = max(0.0, safety_buffer_minutes * 60.0)
+    safety_buffer_cost = (safety_buffer_seconds / 3600.0) * hourly_rate
+
+    gross_rental_seconds = net_training_seconds + safety_buffer_seconds
+    gross_rental_hours = gross_rental_seconds / 3600.0
+    required_budget = gross_rental_hours * hourly_rate
+
+    current_step = 0
+    if checkpoint_path:
+        current_step = inspect_checkpoint_step(checkpoint_path)
+    elif cfg.get("resume_checkpoint"):
+        resume_p = cfg.get("resume_checkpoint")
+        if os.path.exists(resume_p):
+            current_step = inspect_checkpoint_step(resume_p)
+
+    target_max_steps = current_step + sprint_steps
+
+    return {
+        "mode": "target_tokens",
+        "budget": required_budget,
         "hourly_rate": hourly_rate,
         "gross_rental_hours": gross_rental_hours,
         "safety_buffer_minutes": safety_buffer_minutes,
@@ -142,11 +222,13 @@ def calculate_budget(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="💰 Budget-Chunked Pre-Training Step Calculator for Nylon 1.06B",
+        description="💰 Budget-Chunked Pre-Training Step Calculator for Nylon 1.35B",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--budget", "-b", type=float, required=True, help="Total dollar budget for this training sprint (e.g. 150)")
-    parser.add_argument("--hourly-rate", "--rate", "-r", type=float, required=True, help="GPU cluster hourly rental price in USD (e.g. 22.00)")
+    mode_group = parser.add_mutually_exclusive_group(required=True)
+    mode_group.add_argument("--budget", "-b", type=float, default=None, help="Total dollar budget for this training sprint (e.g. 100)")
+    mode_group.add_argument("--target-tokens", "-t", type=str, default=None, help="Desired tokens for this sprint (e.g. 10B, 500M, 10000000000) to calculate required dollar funding")
+    parser.add_argument("--hourly-rate", "--rate", "-r", type=float, required=True, help="GPU cluster hourly rental price in USD (e.g. 20.00)")
     parser.add_argument("--config", "-c", type=str, default="config/yaml/stage1/train.yaml", help="Path to Stage 1 training YAML config")
     parser.add_argument("--checkpoint", "-ckpt", type=str, default=None, help="Optional checkpoint path to resume from (reads current step)")
     parser.add_argument("--safety-buffer", type=float, default=20.0, help="Safety shutdown buffer in minutes reserved for final checkpoint & HF upload")
@@ -156,14 +238,25 @@ def main():
     args = parser.parse_args()
 
     try:
-        res = calculate_budget(
-            budget=args.budget,
-            hourly_rate=args.hourly_rate,
-            config_path=args.config,
-            checkpoint_path=args.checkpoint,
-            safety_buffer_minutes=args.safety_buffer,
-            tokens_per_sec=args.tokens_per_sec,
-        )
+        if args.target_tokens is not None:
+            parsed_tokens = parse_token_count(args.target_tokens)
+            res = calculate_cost_for_tokens(
+                target_tokens=parsed_tokens,
+                hourly_rate=args.hourly_rate,
+                config_path=args.config,
+                checkpoint_path=args.checkpoint,
+                safety_buffer_minutes=args.safety_buffer,
+                tokens_per_sec=args.tokens_per_sec,
+            )
+        else:
+            res = calculate_budget(
+                budget=args.budget,
+                hourly_rate=args.hourly_rate,
+                config_path=args.config,
+                checkpoint_path=args.checkpoint,
+                safety_buffer_minutes=args.safety_buffer,
+                tokens_per_sec=args.tokens_per_sec,
+            )
     except Exception as e:
         print(f"\n❌ [Budget Error] {e}\n")
         sys.exit(1)
@@ -175,10 +268,11 @@ def main():
     net_m = int((res["net_training_hours"] - net_h) * 60)
 
     print("\n" + "=" * 70)
-    print("💰 NYLON 1.06B BUDGET SPRINT CALCULATOR")
+    print("💰 NYLON 1.35B BUDGET SPRINT CALCULATOR")
     print("=" * 70)
+    budget_label = "Required Funding  " if res.get("mode") == "target_tokens" else "Sprint Budget     "
     print(f"Config File       : {res['config_path']}")
-    print(f"Sprint Budget     : ${res['budget']:.2f}")
+    print(f"{budget_label}: ${res['budget']:.2f}")
     print(f"Hourly Rate       : ${res['hourly_rate']:.2f} / hour")
     print(f"Gross Rental Time : {res['gross_rental_hours']:.2f} hours ({gross_h}h {gross_m}m)")
     print(f"Safety Buffer     : {res['safety_buffer_minutes']:.0f} minutes (${res['safety_buffer_cost']:.2f} reserved for checkpoints & HF sync)")

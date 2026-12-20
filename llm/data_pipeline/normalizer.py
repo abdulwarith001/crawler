@@ -75,8 +75,9 @@ class DocumentNormalizer:
         # 2. Standardize Line Endings
         text = text.replace("\r\n", "\n").replace("\r", "\n")
 
-        # 3. Replace non-breaking spaces & zero-width spaces
+        # 3. Replace non-breaking spaces, zero-width spaces & leaked third-party EOT tokens
         text = text.replace("\u00a0", " ").replace("\u200b", "").replace("\ufeff", "")
+        text = text.replace("<|endoftext|>", "").replace("<|eot_id|>", "")
 
         # 4. Normalize Quotes
         if self.normalize_quotes:

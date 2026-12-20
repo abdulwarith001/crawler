@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from llm.tools.generator.client import LLMClient
 from llm.tools.generator.config import SyntheticToolConfig
 from llm.tools.generator.scenario_engine import ScenarioSpec
+from llm.tools.library import TOOL_REGISTRY
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +122,7 @@ class LinguisticRealizer:
             "Directly output ONLY the conversational response. Never include <think> tags or internal scratchpads. "
             f"{'The tool operation FAILED. Accurately explain the failure.' if is_error else 'The tool operation SUCCEEDED.'}\n"
             "CRITICAL EPISTEMIC DIRECTIVES:\n"
-            "1. ONLY state facts directly present in the Tool Return Payload or deterministically derivable (e.g. converting cents to dollars).\n"
+            "1. ONLY state facts directly present in the Tool Return Payload or deterministically derivable (e.g. converting minor currency units such as kobo to NGN or cents/pence to USD/EUR/GBP).\n"
             "2. NEVER extrapolate or make negative claims from missing fields. If the user asked about 'PCI scope', 'privileges', or 'safety', but the tool did NOT return those fields, state that the tool output did not contain that information.\n"
             "3. NEVER speculate on internal system mechanics (e.g. 'no downstream hooks were fired') unless explicitly returned in the payload.\n"
             "4. NEVER declare procedural safety (e.g. 'clear to proceed with migration') unless the tool returned a validation/safety approval.\n"
@@ -129,14 +130,27 @@ class LinguisticRealizer:
             "6. NEVER claim that constraints or filters were applied (e.g. 'for the last two hours', 'for the specified period') unless that filter was passed in the tool call arguments or explicitly confirmed in the tool payload.\n"
             "7. NEVER claim omitted fields were confirmed. If a field was omitted in the tool payload, report only what the tool actually established.\n"
             "8. NEVER assert 'no changes were made' or 'the database state was untouched' upon error unless the tool payload explicitly states a rollback or zero-mutation guarantee.\n"
-            "9. Standardize currency denominations: integer amounts in payment tools represent cents (e.g., 2500 is $25.00, 1000 is $10.00, 5000 is $50.00) unless explicitly defined otherwise.\n"
+            "9. Follow the actual tool schema and explicit monetary unit fields strictly—never assume an integer amount is in minor units unless the tool schema, parameter/field description, or field name explicitly specifies minor units: "
+            "convert minor units to major units ONLY when explicitly indicated (e.g., *_kobo fields or schema-declared kobo for NGN where 100 kobo = ₦1.00; *_cents fields or schema-declared cents/pence for USD/EUR/GBP where 100 minor units = $1.00 / €1.00 / £1.00). "
+            "When a field represents major units (e.g., *_ngn, *_naira, *_usd, decimal amounts, or any field without an explicit minor-unit schema specification), report the exact numeric value and currency without rescaling. "
+            "Never convert between currencies and never substitute USD for NGN.\n"
             "10. If the tool payload returns specific metric fields (e.g. CPU percentages or memory megabytes), strictly describe them by their actual metric type without confusion."
         )
+        tool_contract = TOOL_REGISTRY.get(tool_name)
+        schema_section = ""
+        if tool_contract is not None:
+            schema_summary = {
+                "description": tool_contract.description,
+                "parameters": tool_contract.parameters.get("properties", {}),
+            }
+            schema_section = f"Tool Schema & Unit Definitions: {json.dumps(schema_summary)}\n"
+
         prompt = (
             f"User Prompt: {user_prompt}\n"
             f"Tool Executed: {tool_name}\n"
+            f"{schema_section}"
             f"Tool Return Payload: {json.dumps(tool_result)}\n\n"
-            f"Write the final assistant response strictly adhering to the facts in the payload:"
+            f"Write the final assistant response strictly adhering to the facts and units in the schema and payload:"
         )
 
         try:
