@@ -1,0 +1,37 @@
+# ==============================================================================
+#  🔬 Stage 1 Foundation Model Benchmark Configuration (Nylon 1.35B - V3 Base)
+# ==============================================================================
+# Evaluates Stage 1 foundation capabilities: multi-domain perplexity, knowledge
+# (MMLU/ARC/HellaSwag/OpenBookQA), math (GSM8K), code (HumanEval/MBPP),
+# context scaling (128 -> 4096), and contamination audit.
+#
+# Usage:
+#   PYTHONPATH=. .venv/bin/python -m cli.benchmark.run --config config/yaml/benchmark/stage1_benchmark.yaml
+#   PYTHONPATH=. .venv/bin/python -m cli.benchmark.run --config config/yaml/benchmark/stage1_benchmark.yaml --limit 50
+#   # Re-run after Stage 2 to verify zero forgetting & cooldown gain:
+#   PYTHONPATH=. .venv/bin/python -m cli.benchmark.run --config config/yaml/benchmark/stage1_benchmark.yaml --checkpoint checkpoints/v3_specialist/v3/latest.pt
+# ==============================================================================
+
+checkpoint: checkpoints/v3_base/v3/latest.pt            # Stage 1 Foundation checkpoint (.pt)
+tokenizer: models/v3/tokenizer                          # Nylon v3 Tokenizer (65,536 vocab)
+eval_data_dir: data/shards/stage1                       # Stage 1 held-out binary shards (.bin)
+output_dir: evaluations/benchmark/stage1                # Stage 1 benchmark report directory
+
+# ─── 2. Evaluation Scope & Split ──────────────────────────────────────────────
+suite: all
+split: test
+limit: null
+
+# ─── 3. Hardware & Precision ──────────────────────────────────────────────────
+device: auto
+dtype: bfloat16
+batch_size: 4
+seed: 42
+
+# ─── 4. Subsystem Parameters ──────────────────────────────────────────────────
+mcq_scoring_policy: length_normalized
+sandbox_timeout_seconds: 3.0
+sandbox_max_memory_mb: 256
+reasoning_max_new_tokens: 256
+reasoning_temperature: 0.0
+contamination_ngram_size: 13

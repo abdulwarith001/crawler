@@ -1,0 +1,36 @@
+# ==============================================================================
+#  🎯 Stage 2 Specialist Annealing Benchmark Configuration (Nylon 1.35B - V3)
+# ==============================================================================
+# Evaluates Stage 2 annealing gains across the 5 specialist domains
+# (dialogue_instruct, tool_calling, reasoning_math, code_anchor, knowledge_anchor)
+# plus math, code, knowledge, and 4K context stability.
+#
+# Usage:
+#   PYTHONPATH=. .venv/bin/python -m cli.benchmark.run --config config/yaml/benchmark/stage2_benchmark.yaml
+#   PYTHONPATH=. .venv/bin/python -m cli.benchmark.run --config config/yaml/benchmark/stage2_benchmark.yaml --suite language_modeling
+#   PYTHONPATH=. .venv/bin/python -m cli.benchmark.run --config config/yaml/benchmark/stage2_benchmark.yaml --limit 50
+# ==============================================================================
+
+checkpoint: checkpoints/v3_specialist/v3/latest.pt      # Stage 2 Specialist checkpoint (.pt)
+tokenizer: models/v3/tokenizer                          # Nylon v3 Tokenizer (65,536 vocab)
+eval_data_dir: data/shards/stage2                       # Stage 2 held-out binary shards (.bin)
+output_dir: evaluations/benchmark/stage2                # Stage 2 benchmark report directory
+
+# ─── 2. Evaluation Scope & Split ──────────────────────────────────────────────
+suite: all
+split: test
+limit: null
+
+# ─── 3. Hardware & Precision ──────────────────────────────────────────────────
+device: auto
+dtype: bfloat16
+batch_size: 4
+seed: 42
+
+# ─── 4. Subsystem Parameters ──────────────────────────────────────────────────
+mcq_scoring_policy: length_normalized
+sandbox_timeout_seconds: 3.0
+sandbox_max_memory_mb: 256
+reasoning_max_new_tokens: 256
+reasoning_temperature: 0.0
+contamination_ngram_size: 13

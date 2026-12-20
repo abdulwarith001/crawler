@@ -1,5 +1,5 @@
 # ==============================================================================
-#  🔬 Base Foundation Model Evaluation & Benchmarking Platform Configuration (V2)
+#  🔬 Base Foundation Model Evaluation & Benchmarking Platform Configuration (V3)
 # ==============================================================================
 #
 # Usage:
@@ -8,8 +8,8 @@
 #   python3 -m cli.benchmark.run --config config/yaml/benchmark/benchmark.yaml --limit 20
 # ==============================================================================
 
-checkpoint: checkpoints/best_checkpoint.pt              # Target PyTorch model checkpoint (.pt)
-tokenizer: models/tokenizer                             # Trained Tokenizer directory
+checkpoint: checkpoints/v3_base/v3/latest.pt            # Target PyTorch model checkpoint (.pt)
+tokenizer: models/v3/tokenizer                          # Trained Nylon v3 Tokenizer directory (65,536 vocab)
 eval_data_dir: data/shards/stage1                       # Pre-tokenized binary evaluation datasets directory (.bin)
 output_dir: evaluations/benchmark                       # Root directory for saving evaluation run reports
 
