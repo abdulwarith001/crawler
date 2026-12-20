@@ -20,7 +20,7 @@ bash bin/bootstrap.sh
 bash bin/doctor.sh
 
 # 4. Restore datasets, tokenizers, checkpoints & configs from Hugging Face
-bash bin/restore.sh --repo username/crawler-backup
+bash bin/restore.sh --repo enigmare/v3-crawler
 ```
 
 ---
@@ -68,29 +68,29 @@ bash bin/restore.sh --repo username/crawler-backup
 * **Commands**:
   ```bash
   # Restore latest snapshot
-  bash bin/restore.sh --repo username/crawler-backup
+  bash bin/restore.sh --repo enigmare/v3-crawler
 
   # Restore a specific commit revision or tag
-  bash bin/restore.sh --repo username/crawler-backup --revision a1b2c3d4
+  bash bin/restore.sh --repo enigmare/v3-crawler --revision a1b2c3d4
   ```
 
 ---
 
-### Phase 3: Executing Stage 1 & Stage 2 Pipeline
+### Phase 3: Executing Stage 1, Stage 2 & Post-Training Pipelines
 
-All CLI entrypoints automatically load zero-argument YAML configurations from `config/yaml/`:
+All CLI entrypoints load YAML configurations from `config/yaml/`:
 
-| Pipeline Action | Command | Default Config Loaded |
+| Pipeline Action | Command | Config Loaded |
 | :--- | :--- | :--- |
-| **Stage 1 Pre-training** | `PYTHONPATH=. python3 cli/train.py` | `config/yaml/train.yaml` |
-| **Stage 2 Dataset Prep (TS)** | `npm run export:sft` | `src/cli/exportSftDataset.ts` |
-| **Stage 2 SFT Tensor Encoder** | `PYTHONPATH=. python3 cli/sft/encode_sft_corpus.py` | `config/yaml/sft/sft.yaml` |
-| **Stage 2 SFT Training** | `PYTHONPATH=. python3 cli/sft/train_sft.py` | `config/yaml/sft/sft.yaml` |
-| **Interactive Text Generation** | `PYTHONPATH=. python3 -m cli.generate.run` | `config/yaml/generation.yaml` |
-| **Stage 2 SFT Chat REPL** | `PYTHONPATH=. python3 -m cli.generate.chat` | `config/yaml/sft/sft.yaml` |
-| **Benchmark Evaluation Platform** | `PYTHONPATH=. python3 -m cli.eval.run` | `config/yaml/eval.yaml` |
+| **Stage 1 Pre-training (8× H100)** | `PYTHONPATH=. .venv/bin/torchrun --standalone --nproc_per_node=gpu cli/pretraining/train.py --config config/yaml/stage1/train.yaml` | `config/yaml/stage1/train.yaml` |
+| **Stage 1 Budget / Token Calculator** | `PYTHONPATH=. .venv/bin/python cli/pretraining/budget_calculator.py --target-tokens 10B --config config/yaml/stage1/train.yaml` | `config/yaml/stage1/train.yaml` |
+| **Stage 2 Annealing (1×/2× GPU)** | `PYTHONPATH=. .venv/bin/torchrun --standalone --nproc_per_node=gpu cli/pretraining/train.py --config config/yaml/stage2/train.yaml` | `config/yaml/stage2/train.yaml` |
+| **Stage 3 SFT Training** | `PYTHONPATH=. .venv/bin/python cli/sft/train_sft.py --config config/yaml/sft/sft.yaml` | `config/yaml/sft/sft.yaml` |
+| **Interactive Text Generation** | `PYTHONPATH=. .venv/bin/python -m cli.generate.run` | `config/yaml/generation.yaml` |
+| **Interactive Chat REPL** | `PYTHONPATH=. .venv/bin/python -m cli.generate.chat` | `config/yaml/sft/sft.yaml` |
+| **Benchmark Evaluation Platform** | `PYTHONPATH=. .venv/bin/python -m cli.eval.run` | `config/yaml/eval.yaml` |
 
-*Note: You can override any default parameter via CLI flags (e.g. `python3 cli/train.py --batch-size 8 --learning-rate 5e-5`).*
+*Note: You can override any YAML parameter via CLI flags (e.g. `--max-steps 4768` for a 10B-token Stage 1 chunk, or `--resume checkpoints/v3_base/v3/latest.pt` to continue from the exact shard).*
 
 ---
 
@@ -100,23 +100,24 @@ To ensure long-running training jobs continue uninterrupted if your SSH connecti
 
 ```bash
 # 1. Start a new named tmux session
-tmux new -s sft_training
+tmux new -s stage1_training
 
-# 2. Run your training command inside the tmux session
-PYTHONPATH=. .venv/bin/python cli/sft/train_sft.py \
-    --checkpoint checkpoints/v1_calibrated/checkpoint_medium_final.pt \
-    --dataset data/sft/sft_train.json \
-    --val-dataset data/sft/sft_val.json \
-    --preset medium \
-    --epochs 1 \
-    --learning-rate 2e-5 \                      
-    --version v1_sft
+# 2. Launch Stage 1 (Nylon 1.35B on 8x H100) inside tmux
+PYTHONPATH=. .venv/bin/torchrun --standalone --nproc_per_node=gpu \
+  cli/pretraining/train.py \
+  --config config/yaml/stage1/train.yaml
+
+# (Or stop at a 10B-token checkpoint to inspect & test, then resume with --resume:)
+# PYTHONPATH=. .venv/bin/torchrun --standalone --nproc_per_node=gpu \
+#   cli/pretraining/train.py \
+#   --config config/yaml/stage1/train.yaml \
+#   --max-steps 4768
 
 # 3. Detach from tmux session (keeps running in background):
 #    Press: Ctrl + B, then press D
 
 # 4. Re-attach to session anytime:
-tmux attach -t sft_training
+tmux attach -t stage1_training
 ```
 
 ---
@@ -136,10 +137,10 @@ tmux attach -t sft_training
   PYTHONPATH=. python3 backup/backup.py --dry-run
 
   # Upload full backup to Hugging Face
-  PYTHONPATH=. python3 backup/backup.py --repo username/crawler-backup
+  PYTHONPATH=. .venv/bin/python backup/backup.py --repo enigmare/v3-crawler
 
   # Backup specific stage (e.g. only checkpoints)
-  PYTHONPATH=. python3 backup/backup.py --repo username/crawler-backup --only checkpoints
+  PYTHONPATH=. .venv/bin/python backup/backup.py --repo enigmare/v3-crawler --only checkpoints
   ```
 
 ---
@@ -150,5 +151,6 @@ Store your credentials in `.env` (it will **never** be backed up or committed):
 
 ```env
 HF_TOKEN=hf_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
-HF_BACKUP_REPO=username/crawler-backup
+HF_BACKUP_REPO=enigmare/v3-crawler
+DEEPSEEK_API_KEY=sk-XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 ```
