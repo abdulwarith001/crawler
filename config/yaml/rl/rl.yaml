@@ -6,8 +6,8 @@ data:
   val_path: output/rl/val_problems.jsonl
 
 model:
-  checkpoint: checkpoints/sft/best_checkpoint_medium.pt
-  reference_checkpoint: checkpoints/sft/best_checkpoint_medium.pt
+  checkpoint: checkpoints/sft/checkpoint_step_final.pt
+  reference_checkpoint: checkpoints/sft/checkpoint_step_final.pt
   tokenizer_dir: models/v3/tokenizer
 
 training:

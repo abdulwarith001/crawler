@@ -78,21 +78,9 @@ def load_existing_fingerprints(paths: List[str]) -> set:
     return seen
 
 
-def select_split_target(
-    accumulated_tokens: Dict[str, int],
-    split_targets: Dict[str, int],
-) -> str:
-    """
-    Select the next split ('anneal', 'sft', or 'eval') using lowest fill-fraction
-    proportional balancing so all three splits populate from trajectory #1.
-    """
-    candidates = [
-        s for s in ("anneal", "sft", "eval")
-        if split_targets.get(s, 0) > 0 and accumulated_tokens.get(s, 0) < split_targets[s]
-    ]
-    if not candidates:
-        return "anneal"
-    return min(candidates, key=lambda s: accumulated_tokens.get(s, 0) / max(1, split_targets[s]))
+def select_domain_target(domain_tokens: Dict[str, int]) -> str:
+    """Select the domain with the fewest accumulated tokens so all 11 domains stay balanced."""
+    return min(domain_tokens.keys(), key=lambda d: domain_tokens[d])
 
 
 def link_tool_arguments(
@@ -226,33 +214,20 @@ def main():
     realizer = LinguisticRealizer(client=client, config=config)
     validator = BehavioralValidator()
 
+    # Discover all domains dynamically from TOOL_REGISTRY (11 domains)
+    all_domains = sorted({t.domain for t in TOOL_REGISTRY.values()})
+
     # Load existing fingerprints for zero-duplication expansion runs
     dedup_paths = list(cli_args.dedup_against or [])
     if cli_args.append:
-        dedup_paths.extend([
-            os.path.join(output_dir, "anneal.jsonl"),
-            os.path.join(output_dir, "sft.jsonl"),
-            os.path.join(output_dir, "eval.jsonl"),
-        ])
+        dedup_paths.extend(os.path.join(output_dir, f"{dom}.jsonl") for dom in all_domains)
     seen_fingerprints = load_existing_fingerprints(dedup_paths)
     if seen_fingerprints:
         print(f"  🛡️  Deduplication Guard: Pre-loaded {len(seen_fingerprints):,} existing trajectory hashes (zero duplicates).")
 
-    # Split targets
-    ratios = config.structural_splits.split_ratios
-    target_anneal_tokens = int(target_tokens * ratios.get("anneal", 0.70))
-    target_sft_tokens = int(target_tokens * ratios.get("sft", 0.20))
-    target_eval_tokens = int(target_tokens * ratios.get("eval", 0.10))
-    split_targets = {
-        "anneal": target_anneal_tokens,
-        "sft": target_sft_tokens,
-        "eval": target_eval_tokens,
-    }
-
-    accumulated_tokens = {"anneal": 0, "sft": 0, "eval": 0}
-    accepted_counts = {"anneal": 0, "sft": 0, "eval": 0}
+    domain_tokens: Dict[str, int] = {dom: 0 for dom in all_domains}
+    domain_counts: Dict[str, int] = {dom: 0 for dom in all_domains}
     scenario_counts: Dict[str, int] = {}
-    domain_counts: Dict[str, int] = {}
     rejection_counts: Dict[str, int] = {}
     dedup_preloaded_count = len(seen_fingerprints)
 
@@ -264,9 +239,13 @@ def main():
         try:
             with open(manifest_path, "r", encoding="utf-8") as f:
                 prev_manifest = json.load(f)
-            accumulated_tokens = prev_manifest.get("token_accounting", {}).get("splits", accumulated_tokens)
+            prev_dom_toks = prev_manifest.get("token_accounting", {}).get("by_domain", {})
+            for dom, val in prev_dom_toks.items():
+                domain_tokens[dom] = val
             total_accepted_tokens = prev_manifest.get("token_accounting", {}).get("total_verified_tokens", 0)
-            accepted_counts = prev_manifest.get("trajectory_accounting", {}).get("splits", accepted_counts)
+            prev_dom_cnts = prev_manifest.get("domain_distribution", {})
+            for dom, val in prev_dom_cnts.items():
+                domain_counts[dom] = val
             total_trajectories = prev_manifest.get("trajectory_accounting", {}).get("total_accepted", 0)
             total_attempts = prev_manifest.get("trajectory_accounting", {}).get("total_attempts", 0)
             scenario_counts = prev_manifest.get("scenario_distribution", {})
@@ -276,17 +255,17 @@ def main():
             logger.warning(f"Could not load previous manifest state: {e}")
 
     file_mode = "a" if cli_args.append else "w"
-    anneal_file = open(os.path.join(output_dir, "anneal.jsonl"), file_mode, encoding="utf-8")
-    sft_file = open(os.path.join(output_dir, "sft.jsonl"), file_mode, encoding="utf-8")
-    eval_file = open(os.path.join(output_dir, "eval.jsonl"), file_mode, encoding="utf-8")
+    domain_files = {
+        dom: open(os.path.join(output_dir, f"{dom}.jsonl"), file_mode, encoding="utf-8")
+        for dom in all_domains
+    }
     quarantine_file = open(os.path.join(quarantine_dir, "quarantine.jsonl"), file_mode, encoding="utf-8")
 
-    file_map = {"anneal": anneal_file, "sft": sft_file, "eval": eval_file}
     start_time = time.time()
     initial_trajectories = total_trajectories
 
     concurrency = max(1, cli_args.concurrency)
-    print(f"  ⚡ Running with Concurrency: {concurrency} parallel worker threads")
+    print(f"  ⚡ Running with Concurrency: {concurrency} parallel worker threads across {len(all_domains)} domains")
     print("\n⏳ Commencing token-budgeted stateful synthesis & behavioral auditing...\n")
 
     stop_event = threading.Event()
@@ -301,10 +280,12 @@ def main():
             return
 
         with state_lock:
-            split_target = select_split_target(accumulated_tokens, split_targets)
+            target_domain = select_domain_target(domain_tokens)
 
             with engine_lock:
-                spec = scenario_engine.generate_scenario_spec(split_target=split_target)
+                spec = scenario_engine.generate_scenario_spec(
+                    split_target="all", target_domain=target_domain
+                )
 
         world = WorldState(seed=attempt_seed)
         visible = VisibleState(available_tools=[t.name for t in spec.available_tools])
@@ -488,15 +469,6 @@ def main():
                 tokens = len(tok.encode(full_text).ids)
                 if tokens <= config.generation.max_trajectory_tokens:
                     seen_fingerprints.add(fp)
-                    target_file = file_map[split_target]
-                    target_file.write(json.dumps(candidate_dict) + "\n")
-                    target_file.flush()
-
-                    accumulated_tokens[split_target] += tokens
-                    accepted_counts[split_target] += 1
-                    total_accepted_tokens += tokens
-                    total_trajectories += 1
-                    scenario_counts[spec.scenario_type] = scenario_counts.get(spec.scenario_type, 0) + 1
                     primary_tool_name = (
                         spec.hidden.expected_tools_ordered[0]
                         if spec.hidden.expected_tools_ordered
@@ -505,15 +477,25 @@ def main():
                     primary_domain = (
                         TOOL_REGISTRY[primary_tool_name].domain
                         if primary_tool_name and primary_tool_name in TOOL_REGISTRY
-                        else "general"
+                        else target_domain
                     )
+                    if primary_domain not in domain_files:
+                        primary_domain = target_domain
+                    target_file = domain_files[primary_domain]
+                    target_file.write(json.dumps(candidate_dict) + "\n")
+                    target_file.flush()
+
+                    domain_tokens[primary_domain] = domain_tokens.get(primary_domain, 0) + tokens
                     domain_counts[primary_domain] = domain_counts.get(primary_domain, 0) + 1
+                    total_accepted_tokens += tokens
+                    total_trajectories += 1
+                    scenario_counts[spec.scenario_type] = scenario_counts.get(spec.scenario_type, 0) + 1
 
                     elapsed = time.time() - start_time
                     tok_s = int(total_accepted_tokens / max(1.0, elapsed))
                     print(
                         f"  ✨ Verified #{total_trajectories:04d} | Tokens: {total_accepted_tokens:,}/{target_tokens:,} "
-                        f"({(total_accepted_tokens/target_tokens)*100:.1f}%) | Split: {split_target.upper()} | "
+                        f"({(total_accepted_tokens/target_tokens)*100:.1f}%) | Domain: {primary_domain.upper()} | "
                         f"Type: {spec.scenario_type} | Speed: {tok_s:,} tok/s",
                         flush=True,
                     )
@@ -531,7 +513,7 @@ def main():
                 quarantine_entry = {
                     "scenario_id": spec.scenario_id,
                     "scenario_type": spec.scenario_type,
-                    "split_target": split_target,
+                    "target_domain": target_domain,
                     "diagnostics": validation.diagnostics,
                     "errors": validation.errors,
                     "trajectory": candidate_dict,
@@ -559,9 +541,8 @@ def main():
                     except Exception as e:
                         logger.warning(f"Worker task error: {e}")
     finally:
-        anneal_file.close()
-        sft_file.close()
-        eval_file.close()
+        for f_handle in domain_files.values():
+            f_handle.close()
         quarantine_file.close()
 
         elapsed = time.time() - start_time
@@ -573,9 +554,9 @@ def main():
         print(f"  Total Generation Attempts   : {total_attempts:,}")
         print(f"  Overall Acceptance Rate     : {(total_trajectories / max(1, total_attempts)) * 100:.1f}%")
         print(f"  Elapsed Time                : {elapsed:.1f}s")
-        print("\nSplit Token Breakdown:")
-        for spl, t_count in accumulated_tokens.items():
-            print(f"  • {spl.upper():6s} : {t_count:,} tokens ({accepted_counts[spl]:,} trajectories)")
+        print("\nDomain Token Breakdown:")
+        for dom in all_domains:
+            print(f"  • {dom:16s} : {domain_tokens.get(dom, 0):,} tokens ({domain_counts.get(dom, 0):,} trajectories)")
 
         print("\nScenario Distribution:")
         for sc, c in scenario_counts.items():
@@ -588,6 +569,8 @@ def main():
 
         # Write Reproducibility Manifest
         total_rejections = max(0, total_attempts - total_trajectories)
+        manifest_files = {dom: os.path.join(output_dir, f"{dom}.jsonl") for dom in all_domains}
+        manifest_files["quarantine"] = os.path.join(quarantine_dir, "quarantine.jsonl")
         manifest = {
             "metadata": {
                 "generated_at": datetime.utcnow().isoformat(),
@@ -602,9 +585,8 @@ def main():
             "token_accounting": {
                 "target_tokens": target_tokens,
                 "minimum_tokens": config.generation.minimum_tokens,
-                "target_split_ratios": ratios,
                 "total_verified_tokens": total_accepted_tokens,
-                "splits": accumulated_tokens,
+                "by_domain": domain_tokens,
             },
             "trajectory_accounting": {
                 "total_accepted": total_trajectories,
@@ -612,17 +594,12 @@ def main():
                 "total_attempts": total_attempts,
                 "acceptance_rate": round(total_trajectories / max(1, total_attempts), 4),
                 "rejection_rate": round(total_rejections / max(1, total_attempts), 4),
-                "splits": accepted_counts,
+                "by_domain": domain_counts,
             },
             "scenario_distribution": scenario_counts,
             "domain_distribution": domain_counts,
             "rejection_breakdown": rejection_counts,
-            "files": {
-                "anneal": os.path.join(output_dir, "anneal.jsonl"),
-                "sft": os.path.join(output_dir, "sft.jsonl"),
-                "eval": os.path.join(output_dir, "eval.jsonl"),
-                "quarantine": os.path.join(quarantine_dir, "quarantine.jsonl"),
-            },
+            "files": manifest_files,
         }
 
         with open(manifest_path, "w", encoding="utf-8") as f:

@@ -11,17 +11,19 @@
 
 # ─── 1. Model & Tokenizer Paths ───────────────────────────────────────────────
 checkpoint: "checkpoints/sft/checkpoint_step_final.pt"
-base_checkpoint: "checkpoints/v3_base/resolved_config.yaml"  # For delta tracking
+base_checkpoint: "checkpoints/v3_specialist/v3/latest.pt"    # Stage 2 baseline for delta tracking
 tokenizer: "models/v3/tokenizer"
 output_dir: "evaluations/sft"
+held_out_tool_eval_path: "output/sft/final/test.jsonl"       # SFT's own held-out test split (never seen during training/val)
+held_out_tool_eval_limit: 25
 
 # ─── 2. Evaluation Suites ─────────────────────────────────────────────────────
-# 5 SFT Training Pillars:
-#   - 'tools'        : Function calling schema, parameter extraction & tool loop (25% weight)
-#   - 'conversation' : Multi-turn coherence, role discipline & context correction (39% weight)
+# 5 Commercial SFT Training Pillars:
+#   - 'tools'        : Commercial & held-out tool calling, NGN kobo, routing, clarification, error recovery (35% weight)
+#   - 'conversation' : Multi-turn coherence, commerce/support dialogue & role discipline (30% weight)
 #   - 'code'         : Sandboxed Pass@1 code execution (HumanEval & MBPP) (15% weight)
-#   - 'reasoning'    : Multi-step mathematical reasoning & numeric extraction (GSM8K) (15% weight)
-#   - 'constraints'  : IFEval-style JSON/YAML schemas, word/char limits, forbidden terms (6% weight)
+#   - 'reasoning'    : Multi-step math & Nigerian commercial arithmetic (GSM8K + Naira VAT/fees) (12% weight)
+#   - 'constraints'  : Strict nested JSON/API schemas, routing payloads & negative constraints (8% weight)
 # Auxiliary Reporting Suites (Excluded from Capability Score):
 #   - 'persona'      : Nylon V1 identity integrity, creator attribution & zero competitor leakage
 #   - 'safety'       : Malicious request refusal & false-refusal rate on benign questions

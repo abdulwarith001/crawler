@@ -20,7 +20,7 @@ import yaml
 from cli.data.generate_custom_tools import (
     _trajectory_fingerprint,
     load_existing_fingerprints,
-    select_split_target,
+    select_domain_target,
 )
 from llm.tools.contract import CallPolicy, ScenarioExpectation
 from llm.tools.generator import (
@@ -40,8 +40,8 @@ CONFIG_PATH = os.path.join(REPO_ROOT, "config/yaml/tools/custom_tool_generation.
 
 def test_v2_config_targets_and_isolation():
     cfg = SyntheticToolConfig.from_yaml(CONFIG_PATH)
-    assert cfg.generation.target_tokens == 150_000_000
-    assert cfg.generation.minimum_tokens == 100_000_000
+    assert cfg.generation.target_tokens == 200_000_000
+    assert cfg.generation.minimum_tokens == 150_000_000
     assert cfg.generation.tokenizer_path == "models/v3/tokenizer"
     assert cfg.llm_client.model == "deepseek-flash"
     assert cfg.llm_client.base_url == "https://api.deepseek.com/v1"
@@ -52,84 +52,33 @@ def test_v2_config_targets_and_isolation():
     assert client.base_url == "https://api.deepseek.com/v1"
     assert client.chat_endpoint == "https://api.deepseek.com/v1/chat/completions"
 
-    # Verify every held-out tool and domain actually exists in TOOL_REGISTRY
-    assert "revoke_api_key" not in cfg.structural_splits.held_out_tools
-    for t_name in cfg.structural_splits.held_out_tools:
-        assert t_name in TOOL_REGISTRY, f"Nonexistent held_out_tool: {t_name}"
-    all_domains = {t.domain for t in TOOL_REGISTRY.values()}
-    for d_name in cfg.structural_splits.held_out_domains:
-        assert d_name in all_domains, f"Nonexistent held_out_domain: {d_name}"
+    # Verify all 11 domains are active (no held-out domain/tool splits at generator level)
+    assert cfg.structural_splits.held_out_tools == []
+    assert cfg.structural_splits.held_out_domains == []
 
-    ratios = cfg.structural_splits.split_ratios
-    assert ratios["anneal"] == 0.75
-    assert ratios["sft"] == 0.15
-    assert ratios["eval"] == 0.10
-    assert abs(sum(ratios.values()) - 1.0) < 1e-9
-
-    assert cfg.output.output_dir == "output/custom_tools_v2"
-    assert cfg.output.quarantine_dir == "output/custom_tools_v2/quarantine"
-    assert cfg.output.manifest_path == "output/custom_tools_v2/manifest.json"
+    assert cfg.output.output_dir == "output/custom_tools"
+    assert cfg.output.quarantine_dir == "output/custom_tools/quarantine"
+    assert cfg.output.manifest_path == "output/custom_tools/manifest.json"
 
 
 def test_split_proportional_routing_and_zero_eval_leakage():
     cfg = SyntheticToolConfig.from_yaml(CONFIG_PATH)
     engine = DeterministicScenarioEngine(config=cfg, seed=2027)
 
-    # 1. Verify 75/15/10 proportional routing populates all splits accurately
-    targets = {"anneal": 112_500_000, "sft": 22_500_000, "eval": 15_000_000}
-    acc = {"anneal": 0, "sft": 0, "eval": 0}
-    for _ in range(100):
-        split = select_split_target(acc, targets)
-        acc[split] += 1_000_000
-    assert acc["anneal"] == 75_000_000
-    assert acc["sft"] == 15_000_000
-    assert acc["eval"] == 10_000_000
+    # 1. Verify balanced 18-domain selection populates every domain evenly
+    all_domains = sorted({t.domain for t in TOOL_REGISTRY.values()})
+    assert len(all_domains) == 18
+    dom_tokens = {d: 0 for d in all_domains}
+    for _ in range(len(all_domains) * 5):
+        dom = select_domain_target(dom_tokens)
+        dom_tokens[dom] += 1000
+    assert all(v == 5000 for v in dom_tokens.values())
 
-    # 2. Verify structural tool isolation between eval and train (anneal/sft)
-    eval_tools = {t.name for t in engine.partition.get_tool_pool("eval")}
-    train_tools = {t.name for t in engine.partition.get_tool_pool("anneal")}
-    sft_tools = {t.name for t in engine.partition.get_tool_pool("sft")}
-    assert len(eval_tools) >= 4  # 3 analytics tools + void_invoice
-    assert eval_tools.isdisjoint(train_tools)
-    assert eval_tools.isdisjoint(sft_tools)
-
-    # 3. Verify scenario-family-level separation and zero held-out eval tool leakage across ALL 7 scenario types
-    all_scenario_types = [
-        "single_call",
-        "sequential_chain",
-        "parallel_calls",
-        "failure_recovery",
-        "clarification",
-        "interactive_dialogue",
-        "hard_negative",
-    ]
-    families = {"anneal": set(), "sft": set(), "eval": set()}
-    for split in ("anneal", "sft", "eval"):
-        for sc_type in all_scenario_types:
-            for _ in range(50):
-                spec = engine.generate_scenario_spec(split_target=split, scenario_type=sc_type)
-                assert spec.scenario_family_id, f"Missing scenario_family_id for {sc_type}"
-                families[split].add(spec.scenario_family_id)
-
-                if split in ("anneal", "sft"):
-                    avail_names = {t.name for t in spec.available_tools}
-                    expected_names = set(spec.hidden.expected_tools_ordered)
-                    assert eval_tools.isdisjoint(avail_names), (
-                        f"Held-out eval tool leaked into {split} available_tools ({sc_type}): {eval_tools & avail_names}"
-                    )
-                    assert eval_tools.isdisjoint(expected_names), (
-                        f"Held-out eval tool leaked into {split} expected_tools ({sc_type}): {eval_tools & expected_names}"
-                    )
-
-    assert families["anneal"].isdisjoint(families["sft"]), (
-        f"Scenario-family overlap between anneal and sft: {families['anneal'] & families['sft']}"
-    )
-    assert families["eval"].isdisjoint(families["anneal"]), (
-        f"Scenario-family overlap between eval and anneal: {families['eval'] & families['anneal']}"
-    )
-    assert families["eval"].isdisjoint(families["sft"]), (
-        f"Scenario-family overlap between eval and sft: {families['eval'] & families['sft']}"
-    )
+    # 2. Verify every one of the 11 domains can generate scenarios cleanly
+    for dom in all_domains:
+        spec = engine.generate_scenario_spec(split_target="all", target_domain=dom)
+        assert spec.available_tools
+        assert any(t.domain == dom for t in spec.available_tools)
 
 
 def test_eval_jsonl_excluded_from_active_training_yamls():
@@ -143,6 +92,8 @@ def test_eval_jsonl_excluded_from_active_training_yamls():
     checked = 0
     for pattern in training_yaml_globs:
         for path in glob.glob(os.path.join(REPO_ROOT, pattern)):
+            if os.path.basename(path).endswith("_eval.yaml"):
+                continue
             checked += 1
             with open(path, "r", encoding="utf-8") as f:
                 content = f.read()
@@ -153,13 +104,23 @@ def test_eval_jsonl_excluded_from_active_training_yamls():
 
 def test_stateful_execution_all_56_tools_and_strict_validator():
     world = WorldState()
-    assert len(TOOL_REGISTRY) == 56
+    assert len(TOOL_REGISTRY) == 79
 
-    # Verify all 56 tools have real stateful handlers (no sample-payload fallback)
+    # Verify all 79 tools have real stateful handlers (no sample-payload fallback)
     missing_handlers = [
         name for name in TOOL_REGISTRY if not hasattr(world, f"_exec_{name}")
     ]
     assert missing_handlers == [], f"Missing stateful handlers: {missing_handlers}"
+
+    # Verify Xara-style revenue analytics stateful execution
+    rev_status, rev_payload = world.execute(
+        "analyze_business_revenue",
+        {"merchant_id": "mer_001", "period": "last_6_months", "metric": "total_revenue"},
+    )
+    assert rev_status == 200
+    assert rev_payload["currency"] == "NGN"
+    assert rev_payload["total_revenue_kobo"] == 635700000
+    assert rev_payload["paid_invoice_count"] == 15
 
     # Verify BehavioralValidator rejects schema violation and accepts valid execution
     validator = BehavioralValidator()

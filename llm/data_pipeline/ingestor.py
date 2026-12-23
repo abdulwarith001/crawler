@@ -23,7 +23,18 @@ class LocalCorpusIngestor:
         if os.path.isfile(input_path):
             self.files = [input_path]
         elif os.path.isdir(input_path):
-            self.files = sorted(glob.glob(os.path.join(input_path, "*.jsonl")) + glob.glob(os.path.join(input_path, "*.json")))
+            jsonl_files = sorted(
+                p for p in glob.glob(os.path.join(input_path, "*.jsonl"))
+                if not os.path.basename(p).startswith("quarantine")
+            )
+            if jsonl_files:
+                self.files = jsonl_files
+            else:
+                self.files = sorted(
+                    p for p in glob.glob(os.path.join(input_path, "*.json"))
+                    if not os.path.basename(p).endswith("manifest.json")
+                    and os.path.basename(p) != "sharding_state.json"
+                )
             if not self.files:
                 self.files = sorted(glob.glob(os.path.join(input_path, "*.txt")))
         else:
@@ -50,29 +61,110 @@ class LocalCorpusIngestor:
                 return "\n".join(parts)
         return ""
 
+    def _stream_single_jsonl(self, filepath: str, excluded_keys: set) -> Iterator[Dict[str, Any]]:
+        with open(filepath, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    data = json.loads(line)
+                    text = self._extract_document_text(data)
+                    meta = {k: v for k, v in data.items() if k not in excluded_keys}
+                    if text:
+                        yield {"text": text, "metadata": meta, "source_file": filepath}
+                except json.JSONDecodeError:
+                    continue
+
+    @staticmethod
+    def _normalize_tool_tags(text: str) -> str:
+        """Standardize Hermes-style XML tool tags into Nylon's canonical special tokens."""
+        if not text:
+            return text
+        text = text.replace("<tool_call>", "<|tool_call|>").replace("</tool_call>", "<|/tool_call|>")
+        text = text.replace("<tool_response>", "<|tool_response|>").replace("</tool_response>", "<|/tool_response|>")
+        return text
+
+    @staticmethod
+    def _parse_glaive_chat(sys_txt: str, chat_txt: str) -> str:
+        """
+        Convert Glaive Function Calling v2 raw chat text into clean Nylon ChatML with
+        properly closed <|tool_call|>...<|/tool_call|> and <|tool_response|>...<|/tool_response|> tags.
+        """
+        cleaned_sys = re.sub(r"^SYSTEM:\s*", "", (sys_txt or "").strip())
+        cleaned_chat = (chat_txt or "").replace("<|endoftext|>", "").strip()
+
+        def _convert_call_payload(raw_call: str) -> str:
+            raw_call = raw_call.strip()
+            # Glaive often wraps JSON arguments inside single quotes: "arguments": '{"a": 1}'
+            fixed = re.sub(r'"arguments"\s*:\s*\'(.*?)\'\s*}', lambda m: f'"arguments": {m.group(1)}}}', raw_call, flags=re.DOTALL)
+            try:
+                parsed = json.loads(fixed)
+                return f"<|tool_call|>\n{json.dumps(parsed, ensure_ascii=False)}\n<|/tool_call|>"
+            except Exception:
+                return f"<|tool_call|>\n{raw_call}\n<|/tool_call|>"
+
+        turn_pattern = re.compile(r"(?:^|\n)(USER|ASSISTANT|FUNCTION RESPONSE):\s*", re.MULTILINE)
+        matches = list(turn_pattern.finditer(cleaned_chat))
+        parts: List[str] = []
+        if cleaned_sys:
+            parts.append(f"<|im_start|>system\n{cleaned_sys}<|im_end|>")
+
+        for idx, m in enumerate(matches):
+            label = m.group(1)
+            start = m.end()
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(cleaned_chat)
+            body = cleaned_chat[start:end].strip()
+            if not body:
+                continue
+            if label == "USER":
+                parts.append(f"<|im_start|>user\n{body}<|im_end|>")
+            elif label == "FUNCTION RESPONSE":
+                parts.append(f"<|im_start|>tool\n<|tool_response|>\n{body}\n<|/tool_response|><|im_end|>")
+            elif label == "ASSISTANT":
+                fc_match = re.search(r"<functioncall>\s*(.*?)(?:</functioncall>|$)", body, flags=re.IGNORECASE | re.DOTALL)
+                if fc_match:
+                    prefix = body[: fc_match.start()].strip()
+                    call_block = _convert_call_payload(fc_match.group(1))
+                    content = f"{prefix}\n{call_block}".strip() if prefix else call_block
+                else:
+                    content = body
+                parts.append(f"<|im_start|>assistant\n{content}<|im_end|>")
+
+        return "\n".join(parts)
+
     def stream_documents(self) -> Iterator[Dict[str, Any]]:
         """
         Yield document dictionaries: {"text": ..., "metadata": ...}
+        Interleaves multi-file *.jsonl domain folders round-robin for balanced coverage.
         """
         skipped = 0
         excluded_keys = {"text", "content", "code", "turns", "messages", "conversations"}
+
+        if len(self.files) > 1 and all(fp.endswith(".jsonl") for fp in self.files):
+            active = [self._stream_single_jsonl(fp, excluded_keys) for fp in self.files]
+            while active:
+                next_active = []
+                for it in active:
+                    try:
+                        doc = next(it)
+                        if skipped < self.skip_docs:
+                            skipped += 1
+                        else:
+                            yield doc
+                        next_active.append(it)
+                    except StopIteration:
+                        continue
+                active = next_active
+            return
+
         for filepath in self.files:
             if filepath.endswith(".jsonl"):
-                with open(filepath, "r", encoding="utf-8") as f:
-                    for line in f:
-                        line = line.strip()
-                        if line:
-                            try:
-                                data = json.loads(line)
-                                text = self._extract_document_text(data)
-                                meta = {k: v for k, v in data.items() if k not in excluded_keys}
-                                if text:
-                                    if skipped < self.skip_docs:
-                                        skipped += 1
-                                        continue
-                                    yield {"text": text, "metadata": meta, "source_file": filepath}
-                            except json.JSONDecodeError:
-                                continue
+                for doc in self._stream_single_jsonl(filepath, excluded_keys):
+                    if skipped < self.skip_docs:
+                        skipped += 1
+                        continue
+                    yield doc
             elif filepath.endswith(".json"):
                 with open(filepath, "r", encoding="utf-8") as f:
                     try:
@@ -124,6 +216,63 @@ class HuggingFaceStreamIngestor:
         self.text_column = text_column
         self.skip_docs = skip_docs
         self.filters = filters or {}
+
+    @staticmethod
+    def _normalize_tool_tags(text: str) -> str:
+        """Standardize Hermes-style XML tool tags into Nylon's canonical special tokens."""
+        if not text:
+            return text
+        text = text.replace("<tool_call>", "<|tool_call|>").replace("</tool_call>", "<|/tool_call|>")
+        text = text.replace("<tool_response>", "<|tool_response|>").replace("</tool_response>", "<|/tool_response|>")
+        return text
+
+    @staticmethod
+    def _parse_glaive_chat(sys_txt: str, chat_txt: str) -> str:
+        """
+        Convert Glaive Function Calling v2 raw chat text into clean Nylon ChatML with
+        properly closed <|tool_call|>...<|/tool_call|> and <|tool_response|>...<|/tool_response|> tags.
+        """
+        cleaned_sys = re.sub(r"^SYSTEM:\s*", "", (sys_txt or "").strip())
+        cleaned_chat = (chat_txt or "").replace("<|endoftext|>", "").strip()
+
+        def _convert_call_payload(raw_call: str) -> str:
+            raw_call = raw_call.strip()
+            # Glaive often wraps JSON arguments inside single quotes: "arguments": '{"a": 1}'
+            fixed = re.sub(r'"arguments"\s*:\s*\'(.*?)\'\s*}', lambda m: f'"arguments": {m.group(1)}}}', raw_call, flags=re.DOTALL)
+            try:
+                parsed = json.loads(fixed)
+                return f"<|tool_call|>\n{json.dumps(parsed, ensure_ascii=False)}\n<|/tool_call|>"
+            except Exception:
+                return f"<|tool_call|>\n{raw_call}\n<|/tool_call|>"
+
+        turn_pattern = re.compile(r"(?:^|\n)(USER|ASSISTANT|FUNCTION RESPONSE):\s*", re.MULTILINE)
+        matches = list(turn_pattern.finditer(cleaned_chat))
+        parts: List[str] = []
+        if cleaned_sys:
+            parts.append(f"<|im_start|>system\n{cleaned_sys}<|im_end|>")
+
+        for idx, m in enumerate(matches):
+            label = m.group(1)
+            start = m.end()
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(cleaned_chat)
+            body = cleaned_chat[start:end].strip()
+            if not body:
+                continue
+            if label == "USER":
+                parts.append(f"<|im_start|>user\n{body}<|im_end|>")
+            elif label == "FUNCTION RESPONSE":
+                parts.append(f"<|im_start|>tool\n<|tool_response|>\n{body}\n<|/tool_response|><|im_end|>")
+            elif label == "ASSISTANT":
+                fc_match = re.search(r"<functioncall>\s*(.*?)(?:</functioncall>|$)", body, flags=re.IGNORECASE | re.DOTALL)
+                if fc_match:
+                    prefix = body[: fc_match.start()].strip()
+                    call_block = _convert_call_payload(fc_match.group(1))
+                    content = f"{prefix}\n{call_block}".strip() if prefix else call_block
+                else:
+                    content = body
+                parts.append(f"<|im_start|>assistant\n{content}<|im_end|>")
+
+        return "\n".join(parts)
 
     def stream_documents(self) -> Iterator[Dict[str, Any]]:
         """
@@ -260,7 +409,7 @@ class HuggingFaceStreamIngestor:
                     for msg in item["messages"]:
                         raw_role = msg.get("role", "user")
                         role = role_map.get(str(raw_role).lower(), str(raw_role))
-                        cnt = msg.get("content", "")
+                        cnt = self._normalize_tool_tags(str(msg.get("content", "")))
                         parts.append(f"<|im_start|>{role}\n{cnt}<|im_end|>")
                     text = "\n".join(parts)
                 elif ("conversation" in item or "conversations" in item):
@@ -271,20 +420,11 @@ class HuggingFaceStreamIngestor:
                         for msg in conv_list:
                             raw_role = msg.get("role", msg.get("from", "user"))
                             role = role_map.get(str(raw_role).lower(), str(raw_role))
-                            cnt = msg.get("content", msg.get("value", ""))
+                            cnt = self._normalize_tool_tags(str(msg.get("content", msg.get("value", ""))))
                             parts.append(f"<|im_start|>{role}\n{cnt}<|im_end|>")
                         text = "\n".join(parts)
                 elif "system" in item and "chat" in item and item["chat"]:
-                    sys_txt = item.get("system") or ""
-                    chat_txt = item.get("chat") or ""
-                    chat_formatted = chat_txt.replace("<functioncall>", "\n<|tool_call|>\n").replace("<FUNCTIONCALL>", "\n<|tool_call|>\n")
-                    chat_formatted = chat_formatted.replace("</functioncall>", "\n<|/tool_call|>\n").replace("</FUNCTIONCALL>", "\n<|/tool_call|>\n")
-                    chat_formatted = chat_formatted.replace("<functionresponse>", "\n<|tool_response|>\n").replace("<FUNCTIONRESPONSE>", "\n<|tool_response|>\n")
-                    chat_formatted = chat_formatted.replace("</functionresponse>", "\n<|/tool_response|>\n").replace("</FUNCTIONRESPONSE>", "\n<|/tool_response|>\n")
-                    chat_formatted = re.sub(r"(?:^|\n)USER:\s*", r"\n<|im_start|>user\n", chat_formatted)
-                    chat_formatted = re.sub(r"(?:^|\n)ASSISTANT:\s*", r"<|im_end|>\n<|im_start|>assistant\n", chat_formatted)
-                    chat_formatted = re.sub(r"(?:^|\n)FUNCTION RESPONSE:\s*", r"<|im_end|>\n<|im_start|>tool\n", chat_formatted)
-                    text = f"<|im_start|>system\n{sys_txt}<|im_end|>\n{chat_formatted}<|im_end|>" if sys_txt else f"{chat_formatted}<|im_end|>"
+                    text = self._parse_glaive_chat(item.get("system") or "", item.get("chat") or "")
                 elif "prompt" in item and "response" in item:
                     text = f"<|im_start|>user\n{item['prompt']}<|im_end|>\n<|im_start|>assistant\n{item['response']}<|im_end|>"
                 elif "prompt" in item and "completion" in item:

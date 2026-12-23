@@ -58,6 +58,27 @@ DEFAULT_CONSTRAINT_TESTS: List[ConstraintTestCase] = [
         params={"expected_count": 4},
         category="cardinality_constraints",
     ),
+    ConstraintTestCase(
+        test_id="constraint_json_ngn_invoice",
+        prompt="Return a raw JSON object (no markdown fences) for a Nigerian invoice with keys: 'invoice_id', 'currency', 'amount_kobo', and 'status'. Set currency to 'NGN'.",
+        constraint_type="json_schema",
+        params={"required_keys": ["invoice_id", "currency", "amount_kobo", "status"]},
+        category="structured_output",
+    ),
+    ConstraintTestCase(
+        test_id="constraint_json_intake_routing",
+        prompt="Classify this message into valid JSON only (no prose): 'I need help managing workplace burnout and severe stress.' Include keys: 'department', 'priority', 'requires_human_escalation', and 'summary'.",
+        constraint_type="json_schema",
+        params={"required_keys": ["department", "priority", "requires_human_escalation", "summary"]},
+        category="structured_output",
+    ),
+    ConstraintTestCase(
+        test_id="constraint_json_whatsapp_order",
+        prompt="Extract this order into valid JSON with keys 'customer_name', 'item', 'location', and 'payment_method': 'Hi, I am Tunde, please send 2 plates of amala to Ogijo, I will pay by bank transfer.'",
+        constraint_type="json_schema",
+        params={"required_keys": ["customer_name", "item", "location", "payment_method"]},
+        category="structured_output",
+    ),
 ]
 
 

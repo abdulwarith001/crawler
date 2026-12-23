@@ -194,6 +194,10 @@ def run_sft_training(
             drop_last=False,
         )
 
+    dl_num_workers = int((resolved_config or {}).get("num_workers", 4))
+    dl_pin_memory = torch.cuda.is_available()
+    dl_persistent = dl_num_workers > 0
+
     train_loader = DataLoader(
         train_dataset,
         batch_size=batch_size,
@@ -201,6 +205,9 @@ def run_sft_training(
         sampler=train_sampler,
         collate_fn=sft_collate_fn,
         drop_last=False,
+        num_workers=dl_num_workers,
+        pin_memory=dl_pin_memory,
+        persistent_workers=dl_persistent,
     )
 
     val_loader = None
@@ -233,6 +240,9 @@ def run_sft_training(
             sampler=val_sampler,
             collate_fn=sft_collate_fn,
             drop_last=False,
+            num_workers=dl_num_workers,
+            pin_memory=dl_pin_memory,
+            persistent_workers=dl_persistent,
         )
         if is_rank_0():
             print(f"[TrainSFT] Validation dataset loaded: {len(val_dataset):,} conversation samples.")

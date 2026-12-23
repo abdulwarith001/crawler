@@ -1,5 +1,5 @@
 """
-Tool Library Registry: Master collection of 56 production domain tool contracts across 11 domains.
+Tool Library Registry: Master collection of 79 production domain tool contracts across 18 domains.
 """
 
 from typing import Dict, List
@@ -15,6 +15,7 @@ from .web import WEB_TOOLS
 from .calendar import CALENDAR_TOOLS
 from .analytics import ANALYTICS_TOOLS
 from .nigeria_ops import NIGERIA_OPS_TOOLS
+from .industry_packs import INDUSTRY_DOMAIN_MAP, INDUSTRY_PACK_TOOLS
 
 ALL_TOOLS: List[ToolContract] = (
     PAYMENTS_TOOLS
@@ -28,6 +29,7 @@ ALL_TOOLS: List[ToolContract] = (
     + CALENDAR_TOOLS
     + ANALYTICS_TOOLS
     + NIGERIA_OPS_TOOLS
+    + INDUSTRY_PACK_TOOLS
 )
 
 TOOL_REGISTRY: Dict[str, ToolContract] = {t.name: t for t in ALL_TOOLS}
@@ -44,6 +46,7 @@ DOMAIN_TOOLS: Dict[str, List[ToolContract]] = {
     "calendar": CALENDAR_TOOLS,
     "analytics": ANALYTICS_TOOLS,
     "nigeria_ops": NIGERIA_OPS_TOOLS,
+    **INDUSTRY_DOMAIN_MAP,
 }
 
 __all__ = [
@@ -61,4 +64,5 @@ __all__ = [
     "CALENDAR_TOOLS",
     "ANALYTICS_TOOLS",
     "NIGERIA_OPS_TOOLS",
+    "INDUSTRY_PACK_TOOLS",
 ]

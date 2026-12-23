@@ -56,6 +56,27 @@ DEFAULT_MATH_TASKS: List[MathTask] = [
         target_answer="270",
         category="rates",
     ),
+    MathTask(
+        question_id="ng_commerce_vat_1",
+        question="A Lagos merchant sells 4 items at 2,500 Naira each. Nigerian VAT of 7.5% is added to the subtotal. What is the final total in Naira?",
+        ground_truth_solution="Subtotal = 4 * 2500 = 10000. VAT = 10000 * 0.075 = 750. Total = 10000 + 750 = 10750. #### 10750",
+        target_answer="10750",
+        category="nigeria_finance",
+    ),
+    MathTask(
+        question_id="ng_commerce_settlement_2",
+        question="A customer pays 50,000 Naira for an order. The payment gateway deducts a 1.5% transaction fee plus a 100 Naira flat fee. How much in Naira does the merchant receive?",
+        ground_truth_solution="Percent fee = 50000 * 0.015 = 750. Total fees = 750 + 100 = 850. Net = 50000 - 850 = 49150. #### 49150",
+        target_answer="49150",
+        category="nigeria_finance",
+    ),
+    MathTask(
+        question_id="ng_commerce_kobo_3",
+        question="An invoice due is 125,000 Naira. A customer's NIP receipt shows 12,000,000 kobo paid. What is the remaining unpaid balance in Naira?",
+        ground_truth_solution="Paid in Naira = 12000000 / 100 = 120000. Remaining = 125000 - 120000 = 5000. #### 5000",
+        target_answer="5000",
+        category="nigeria_finance",
+    ),
 ]
 
 

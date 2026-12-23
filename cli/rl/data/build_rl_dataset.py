@@ -65,6 +65,21 @@ def download_if_needed(url: str, dest_path: str, timeout: int = 15) -> str:
 def load_jsonl(path: str) -> List[Dict[str, Any]]:
     if not os.path.exists(path):
         return []
+    if os.path.isdir(path):
+        # Round-robin load all top-level domain *.jsonl files (excluding quarantine)
+        domain_paths = sorted(
+            os.path.join(path, fn)
+            for fn in os.listdir(path)
+            if fn.endswith(".jsonl") and not fn.startswith("quarantine")
+        )
+        per_domain = [load_jsonl(p) for p in domain_paths]
+        records: List[Dict[str, Any]] = []
+        max_len = max((len(lst) for lst in per_domain), default=0)
+        for i in range(max_len):
+            for lst in per_domain:
+                if i < len(lst):
+                    records.append(lst[i])
+        return records
     records = []
     with open(path, "r", encoding="utf-8") as f:
         for line in f:

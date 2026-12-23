@@ -1188,3 +1188,296 @@ class WorldState:
         }
         self.intake_routes[iid] = rec
         return 200, copy.deepcopy(rec)
+
+    # ==========================================================================
+    # 🇳🇬 Extended Nigerian Fintech, Bookkeeping & Utilities Handlers (8)
+    # ==========================================================================
+    def _exec_analyze_business_revenue(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        mid = args.get("merchant_id") or "mer_001"
+        period = args.get("period", "last_6_months")
+        metric = args.get("metric", "total_revenue")
+        period_data = {
+            "last_30_days": {"total_kobo": 148500000, "invoices": 6, "days": 30, "peak_date": "2026-11-18", "peak_kobo": 52000000},
+            "last_quarter": {"total_kobo": 266500000, "invoices": 4, "days": 90, "peak_date": "2026-10-05", "peak_kobo": 163000000},
+            "last_6_months": {"total_kobo": 635700000, "invoices": 15, "days": 180, "peak_date": "2026-10-05", "peak_kobo": 163000000},
+            "ytd": {"total_kobo": 1142000000, "invoices": 29, "days": 300, "peak_date": "2026-10-05", "peak_kobo": 163000000},
+        }
+        stats = period_data.get(period, period_data["last_6_months"])
+        if metric == "peak_day":
+            return 200, {
+                "merchant_id": mid, "period": period, "metric": metric, "currency": "NGN",
+                "peak_date": stats["peak_date"], "peak_revenue_kobo": stats["peak_kobo"],
+            }
+        if metric == "average_daily_revenue":
+            avg_kobo = round(stats["total_kobo"] / stats["days"])
+            return 200, {
+                "merchant_id": mid, "period": period, "metric": metric, "currency": "NGN",
+                "average_daily_revenue_kobo": avg_kobo, "total_revenue_kobo": stats["total_kobo"],
+                "paid_invoice_count": stats["invoices"], "days": stats["days"],
+            }
+        if metric == "expense_breakdown":
+            return 200, {
+                "merchant_id": mid, "period": period, "metric": metric, "currency": "NGN",
+                "expenses_kobo": {"suppliers": 180000000, "payroll": 145000000, "logistics": 42000000, "power_diesel": 28000000},
+            }
+        return 200, {
+            "merchant_id": mid, "period": period, "metric": metric, "currency": "NGN",
+            "total_revenue_kobo": stats["total_kobo"], "paid_invoice_count": stats["invoices"],
+        }
+
+    def _exec_create_naira_invoice(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        cid = args.get("customer_id")
+        subtotal = int(args.get("subtotal_kobo", 0))
+        if not cid or subtotal <= 0:
+            return 400, {"error": "INVALID_AMOUNT", "status": 400, "message": "customer_id and positive subtotal_kobo are required."}
+        apply_vat = bool(args.get("apply_vat", True))
+        vat_kobo = round(subtotal * 0.075) if apply_vat else 0
+        total_kobo = subtotal + vat_kobo
+        inv_id = f"inv_ng_{self.rng.randint(8000, 9999)}"
+        rec = {
+            "invoice_id": inv_id, "customer_id": cid, "description": args.get("description", "Services"),
+            "currency": "NGN", "subtotal_kobo": subtotal, "vat_kobo": vat_kobo,
+            "total_due_kobo": total_kobo, "due_days": int(args.get("due_days", 7)), "status": "open",
+        }
+        self.invoices[inv_id] = rec
+        return 200, copy.deepcopy(rec)
+
+    def _exec_categorize_bank_transactions(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        acct = args.get("account_id")
+        period = args.get("period", "last_30_days")
+        if not acct:
+            return 404, {"error": "ACCOUNT_NOT_FOUND", "status": 404, "message": "account_id is required."}
+        return 200, {
+            "account_id": acct, "period": period, "currency": "NGN",
+            "categories_kobo": {"sales": 420000000, "payroll": -150000000, "power_diesel": -35000000, "suppliers": -110000000},
+            "net_cashflow_kobo": 125000000,
+        }
+
+    def _exec_calculate_loan_repayment(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        principal = int(args.get("principal_kobo", 0))
+        rate = float(args.get("monthly_interest_rate_pct", 0.0))
+        months = int(args.get("tenure_months", 0))
+        if principal <= 0 or months < 1 or months > 60:
+            return 400, {"error": "INVALID_TENURE", "status": 400, "message": "principal_kobo must be > 0 and tenure_months between 1 and 60."}
+        total_interest = round(principal * (rate / 100.0) * months)
+        total_repayment = principal + total_interest
+        monthly = round(total_repayment / months)
+        return 200, {
+            "currency": "NGN", "principal_kobo": principal, "monthly_interest_rate_pct": rate,
+            "tenure_months": months, "total_interest_kobo": total_interest,
+            "total_repayment_kobo": total_repayment, "monthly_installment_kobo": monthly,
+        }
+
+    def _exec_log_payment_dispute(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        ref = args.get("transaction_ref")
+        cid = args.get("customer_id")
+        amt = int(args.get("amount_kobo", 0))
+        if not ref or not cid or amt <= 0:
+            return 400, {"error": "INVALID_DISPUTE", "status": 400, "message": "customer_id, transaction_ref, and positive amount_kobo are required."}
+        disputes = getattr(self, "_disputes", {})
+        if ref in disputes:
+            return 409, {"error": "DISPUTE_ALREADY_OPEN", "status": 409, "message": f"Dispute already open for {ref}."}
+        did = f"dsp_{self.rng.randint(5000, 9999)}"
+        rec = {
+            "dispute_id": did, "customer_id": cid, "transaction_ref": ref,
+            "dispute_reason": args.get("dispute_reason", "debited_not_credited"),
+            "currency": "NGN", "amount_kobo": amt, "status": "open", "sla_hours": 24,
+        }
+        disputes[ref] = rec
+        self._disputes = disputes
+        return 200, copy.deepcopy(rec)
+
+    def _exec_check_expense_policy(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        dept = args.get("department")
+        cat = args.get("category")
+        amt = int(args.get("amount_kobo", 0))
+        caps = {"engineering": 50000000, "sales": 30000000, "operations": 25000000, "marketing": 40000000, "finance": 35000000}
+        if dept not in caps:
+            return 400, {"error": "UNKNOWN_DEPARTMENT", "status": 400, "message": f"Unknown department '{dept}'."}
+        within = amt <= caps[dept]
+        return 200, {
+            "department": dept, "category": cat, "currency": "NGN", "amount_kobo": amt,
+            "policy_cap_kobo": caps[dept], "within_policy": within,
+            "approval_required": "auto_approved" if within else "cfo_approval_required",
+        }
+
+    def _exec_purchase_electricity_token(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        disco = args.get("disco", "IKEDC")
+        meter = str(args.get("meter_number", "")).strip()
+        amt = int(args.get("amount_kobo", 0))
+        if len(re.sub(r"\D", "", meter)) < 10 or amt <= 0:
+            return 404, {"error": "METER_NOT_FOUND", "status": 404, "message": "Valid meter_number and positive amount_kobo are required."}
+        token = "-".join(f"{self.rng.randint(1000, 9999)}" for _ in range(5))
+        units = round((amt / 100.0) / 210.0, 1)
+        return 200, {
+            "disco": disco, "meter_number": meter, "currency": "NGN",
+            "amount_kobo": amt, "units_kwh": units, "token": token, "status": "vended",
+        }
+
+    def _exec_vend_airtime_or_data(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        net = args.get("network", "MTN")
+        phone = str(args.get("phone_e164", "")).strip()
+        ptype = args.get("product_type", "airtime")
+        amt = int(args.get("amount_kobo", 0))
+        if len(re.sub(r"\D", "", phone)) < 10 or amt <= 0:
+            return 400, {"error": "INVALID_PHONE", "status": 400, "message": "Valid Nigerian phone_e164 and positive amount_kobo are required."}
+        return 200, {
+            "reference": f"vtu_{self.rng.randint(10000, 99999)}", "network": net,
+            "phone_e164": phone, "product_type": ptype, "currency": "NGN",
+            "amount_kobo": amt, "status": "completed",
+        }
+
+    # ==========================================================================
+    # 🏭 Industry Pack Handlers (15 across 7 domains)
+    # ==========================================================================
+    def _exec_search_local_vendors(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        query = str(args.get("query", "amala"))
+        loc = str(args.get("location", "Lagos"))
+        max_p = args.get("max_price_kobo")
+        vendors = [
+            {"vendor_id": "vnd_101", "name": f"Mama Put {loc} Kitchen", "item": query, "price_kobo": 350000, "eta_minutes": 25},
+            {"vendor_id": "vnd_102", "name": f"Buka Express {loc}", "item": query, "price_kobo": 480000, "eta_minutes": 35},
+        ]
+        if max_p is not None:
+            vendors = [v for v in vendors if v["price_kobo"] <= int(max_p)]
+        return 200, {"query": query, "location": loc, "currency": "NGN", "vendors": vendors}
+
+    def _exec_assign_delivery_rider(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        oid = args.get("order_id") or "ord_501"
+        zone = args.get("pickup_zone") or "Ikeja"
+        prio = args.get("priority", "standard")
+        return 200, {
+            "order_id": oid, "pickup_zone": zone, "priority": prio,
+            "rider_id": f"rdr_{self.rng.randint(100, 999)}", "rider_name": "Musa Abdullahi",
+            "eta_minutes": 15 if prio == "express" else 25, "status": "dispatched",
+        }
+
+    def _exec_issue_order_compensation(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        oid = args.get("order_id") or "ord_501"
+        amt = int(args.get("compensation_kobo", 0))
+        if amt <= 0 or amt > 1000000:
+            return 400, {"error": "EXCEEDS_COMPENSATION_CAP", "status": 400, "message": "Compensation must be between 1 and 1,000,000 kobo (₦10,000)."}
+        return 200, {
+            "order_id": oid, "reason": args.get("reason", "late_delivery"),
+            "currency": "NGN", "compensation_kobo": amt, "status": "credited",
+        }
+
+    def _exec_quote_shipping_rate(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        orig = args.get("origin_city", "Lagos")
+        dest = args.get("destination_city", "Abuja")
+        wt = float(args.get("weight_kg", 1.0))
+        tier = args.get("service_tier", "standard")
+        if wt <= 0:
+            return 400, {"error": "INVALID_WEIGHT", "status": 400, "message": "weight_kg must be greater than 0."}
+        mult = {"same_day": 1.6, "next_day": 1.3, "standard": 1.0, "international_express": 6.0}.get(tier, 1.0)
+        quote_kobo = round((350000 + wt * 150000) * mult)
+        return 200, {
+            "origin_city": orig, "destination_city": dest, "weight_kg": wt,
+            "service_tier": tier, "currency": "NGN", "quote_kobo": quote_kobo,
+            "estimated_days": 1 if tier in ("same_day", "next_day") else 3,
+        }
+
+    def _exec_book_waybill_pickup(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        wb = f"WB-NG-{self.rng.randint(10000, 99999)}"
+        return 200, {
+            "waybill_id": wb, "sender_phone": args.get("sender_phone"),
+            "pickup_address": args.get("pickup_address"), "destination_city": args.get("destination_city"),
+            "weight_kg": args.get("weight_kg", 1.0), "status": "pickup_scheduled",
+        }
+
+    def _exec_check_hmo_coverage(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        eid = args.get("enrollee_id")
+        proc = args.get("procedure_code", "therapy_session")
+        if not eid:
+            return 404, {"error": "ENROLLEE_NOT_FOUND", "status": 404, "message": "enrollee_id is required."}
+        return 200, {
+            "enrollee_id": eid, "procedure_code": proc, "covered": True,
+            "currency": "NGN", "copay_kobo": 250000, "auth_code": f"AUTH-{self.rng.randint(1000, 9999)}",
+        }
+
+    def _exec_book_specialist_session(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        return 200, {
+            "booking_id": f"ses_{self.rng.randint(1000, 9999)}",
+            "patient_id": args.get("patient_id"), "specialty": args.get("specialty", "clinical_psychology"),
+            "specialist": "Dr. Sade Olawale", "date": args.get("preferred_date", "2026-12-28"),
+            "channel": args.get("channel", "video"), "status": "confirmed",
+        }
+
+    def _exec_generate_study_quiz(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        n = int(args.get("num_questions", 5))
+        if n < 1 or n > 20:
+            return 400, {"error": "INVALID_QUESTION_COUNT", "status": 400, "message": "num_questions must be between 1 and 20."}
+        return 200, {
+            "quiz_id": f"qz_{self.rng.randint(100, 999)}", "subject": args.get("subject", "Economics"),
+            "exam_type": args.get("exam_type", "JAMB"), "num_questions": n, "status": "ready",
+        }
+
+    def _exec_grade_student_submission(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        ans = str(args.get("submitted_answer", "")).strip()
+        score = 85.0 if len(ans) >= 10 else 60.0
+        return 200, {
+            "student_id": args.get("student_id"), "quiz_id": args.get("quiz_id"),
+            "score_pct": score, "passed": score >= 50.0,
+            "feedback": "Core concept addressed accurately." if score >= 80 else "Answer is brief; expand with a worked example.",
+        }
+
+    def _exec_search_property_listings(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        area = args.get("area", "Yaba")
+        ltype = args.get("listing_type", "annual_rent")
+        beds = int(args.get("bedrooms", 2))
+        base = 250000000 if ltype == "annual_rent" else 9500000
+        return 200, {
+            "area": area, "listing_type": ltype, "currency": "NGN",
+            "matches": [{"listing_id": f"prop_{self.rng.randint(100, 999)}", "bedrooms": beds, "price_kobo": base}],
+        }
+
+    def _exec_log_maintenance_ticket(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        return 200, {
+            "ticket_id": f"mnt_{self.rng.randint(100, 999)}", "unit_id": args.get("unit_id"),
+            "issue_category": args.get("issue_category", "power_generator"),
+            "description": args.get("description", ""), "status": "assigned", "sla_hours": 4,
+        }
+
+    def _exec_compute_nigeria_payroll(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        gross = int(args.get("gross_monthly_kobo", 0))
+        if gross <= 0:
+            return 400, {"error": "INVALID_SALARY", "status": 400, "message": "gross_monthly_kobo must be positive."}
+        pension = round(gross * 0.08)
+        nhf = round(gross * 0.025) if args.get("include_nhf", True) else 0
+        paye = round((gross - pension - nhf) * 0.14)
+        net = gross - pension - nhf - paye
+        return 200, {
+            "employee_id": args.get("employee_id"), "currency": "NGN",
+            "gross_monthly_kobo": gross, "pension_employee_kobo": pension,
+            "nhf_kobo": nhf, "paye_tax_kobo": paye, "net_pay_kobo": net,
+        }
+
+    def _exec_submit_leave_request(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        days = int(args.get("days_requested", 1))
+        balance = 15
+        if days > balance:
+            return 409, {"error": "INSUFFICIENT_LEAVE_BALANCE", "status": 409, "message": f"Requested {days} days exceeds remaining balance ({balance} days)."}
+        return 200, {
+            "request_id": f"lv_{self.rng.randint(100, 999)}", "employee_id": args.get("employee_id"),
+            "leave_type": args.get("leave_type", "annual"), "days_requested": days,
+            "start_date": args.get("start_date"), "remaining_balance_days": balance - days, "status": "submitted",
+        }
+
+    def _exec_search_flights_or_stays(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        btype = args.get("booking_type", "flight")
+        dest = args.get("destination", "ABV")
+        price = 14500000 if btype == "flight" else 8500000
+        return 200, {
+            "booking_type": btype, "origin": args.get("origin", "LOS"), "destination": dest,
+            "check_in_date": args.get("check_in_date"), "currency": "NGN",
+            "options": [{"option_id": f"opt_{self.rng.randint(100, 999)}", "provider": "Air Peace" if btype == "flight" else "Eko Suites", "price_kobo": price}],
+        }
+
+    def _exec_verify_event_ticket(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        code = str(args.get("ticket_code", "")).strip()
+        if not code:
+            return 404, {"error": "TICKET_NOT_FOUND", "status": 404, "message": "ticket_code is required."}
+        return 200, {
+            "ticket_code": code, "event_name": "Lagos Tech Summit", "tier": "VIP",
+            "valid": True, "checked_in": bool(args.get("mark_checked_in", False)),
+        }

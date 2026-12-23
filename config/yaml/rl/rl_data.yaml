@@ -20,7 +20,7 @@ cache_dir: "output/rl/cache" # Cache directory for downloaded open-source datase
 pillars:
   tools:
     weight: 0.40             # 40% Tool & Function Calling Trajectories (from 15,805 unique anneal records)
-    source_path: "output/custom_tools/anneal.jsonl"
+    source_path: "output/custom_tools"
     capabilities:
       - "single_call"
       - "parallel_calls"

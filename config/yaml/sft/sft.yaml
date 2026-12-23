@@ -11,7 +11,7 @@
 # ==============================================================================
 
 # ─── 1. Model & Checkpoint Paths ──────────────────────────────────────────────
-checkpoint: checkpoints/best_checkpoint.pt                          # Pretrained Stage 1 base model weights
+checkpoint: checkpoints/v3_specialist/v3/latest.pt                 # Stage 2 annealed specialist model weights
 tokenizer: models/v3/tokenizer                                     # Path to trained tokenizer directory
 
 # ─── 2. SFT Datasets ──────────────────────────────────────────────────────────

@@ -8,9 +8,11 @@ Specialized adapter for tool/function calling datasets:
 - Preserves <|tool_call|> and <|tool_response|> special tokens
 """
 
+import json
 from typing import Any, Dict, List, Optional
 from llm.sft.data.adapters.base import BaseSourceAdapter
 from llm.sft.data.models import SFTSample, SFTMessage, PillarType, RoleType
+from llm.tools.library import TOOL_REGISTRY
 
 
 class ToolCallingAdapter(BaseSourceAdapter):
@@ -19,6 +21,34 @@ class ToolCallingAdapter(BaseSourceAdapter):
     adapter_name = "tool_calling"
 
     VALID_ROLES = {"system", "user", "assistant", "tool"}
+
+    @staticmethod
+    def _build_tool_system_prompt(available_tools: Any) -> Optional[str]:
+        """Serialize available tool schemas into the canonical Nylon system prompt."""
+        if not isinstance(available_tools, list) or not available_tools:
+            return None
+        tool_schemas: List[Dict[str, Any]] = []
+        for entry in available_tools:
+            if isinstance(entry, str) and entry in TOOL_REGISTRY:
+                tc = TOOL_REGISTRY[entry]
+                tool_schemas.append({
+                    "name": tc.name,
+                    "description": tc.description,
+                    "parameters": tc.parameters,
+                })
+            elif isinstance(entry, dict):
+                tool_schemas.append(entry)
+        if not tool_schemas:
+            return None
+        tool_desc = json.dumps(tool_schemas, indent=2)
+        return (
+            f"You are Nylon, a reliable AI execution assistant with access to the following tools:\n"
+            f"{tool_desc}\n"
+            f"To call a tool, format your call exactly as:\n"
+            f"<|tool_call|>\n"
+            f"{{\"name\": \"tool_name\", \"arguments\": {{...}}}}\n"
+            f"<|/tool_call|>"
+        )
 
     def adapt_record(
         self,
@@ -50,15 +80,26 @@ class ToolCallingAdapter(BaseSourceAdapter):
 
             if role in ("human", "user_prompt"):
                 role = "user"
-            elif role in ("gpt", "bot"):
+            elif role in ("gpt", "bot", "tool_call"):
+                if role == "tool_call" and "<|tool_call|>" not in content:
+                    content = f"<|tool_call|>\n{content}\n<|/tool_call|>"
                 role = "assistant"
-            elif role in ("function", "tool_response"):
+            elif role in ("function", "tool_response", "tool_result"):
+                if "<|tool_response|>" not in content:
+                    content = f"<|tool_response|>\n{content}\n<|/tool_response|>"
                 role = "tool"
 
             if role not in self.VALID_ROLES:
                 continue
 
             messages.append(SFTMessage(role=role, content=content))
+
+        # Inject system prompt declaring available tool JSON schemas when absent
+        has_system = any(m.role == "system" for m in messages)
+        if not has_system:
+            sys_prompt = self._build_tool_system_prompt(raw_record.get("available_tools"))
+            if sys_prompt:
+                messages.insert(0, SFTMessage(role="system", content=sys_prompt))
 
         has_user = any(m.role == "user" for m in messages)
         has_asst = any(m.role == "assistant" for m in messages)
@@ -77,6 +118,7 @@ class ToolCallingAdapter(BaseSourceAdapter):
 
         source_id = str(
             raw_record.get("id")
+            or raw_record.get("scenario_id")
             or raw_record.get("sample_id")
             or raw_record.get("idx")
             or hash(str(messages))

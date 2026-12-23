@@ -10,7 +10,7 @@
 
 # ─── 1. Model & Baseline Checkpoints ──────────────────────────────────────────
 checkpoint: "checkpoints/rl/best.pt"
-baseline_checkpoint: "checkpoints/sft/best_checkpoint_medium.pt"  # Stage 2 SFT baseline for delta tracking
+baseline_checkpoint: "checkpoints/sft/checkpoint_step_final.pt"  # Stage 3 SFT baseline for delta tracking
 tokenizer_dir: "models/v3/tokenizer"
 output_dir: "evaluations/rl"
 

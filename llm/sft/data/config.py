@@ -103,6 +103,7 @@ class SFTDataPipelineConfig:
     version: str = "1.0.0"
     target_examples: int = 50000
     validation_split: float = 0.05
+    test_split: float = 0.05
     seed: int = 42
     cache_dir: str = "output/sft/raw_cache"
     curated_dir: str = "output/sft/curated"
@@ -227,6 +228,7 @@ class SFTDataPipelineConfig:
             version=str(raw_data.get("version", "1.0.0")),
             target_examples=int(raw_data.get("target_examples", 50000)),
             validation_split=float(raw_data.get("validation_split", 0.05)),
+            test_split=float(raw_data.get("test_split", 0.05)),
             seed=int(raw_data.get("seed", 42)),
             cache_dir=str(raw_data.get("cache_dir", "output/sft/raw_cache")),
             curated_dir=str(raw_data.get("curated_dir", "output/sft/curated")),

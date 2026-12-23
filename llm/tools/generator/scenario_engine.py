@@ -233,7 +233,10 @@ class DeterministicScenarioEngine:
         return candidates
 
     def generate_scenario_spec(
-        self, split_target: str = "anneal", scenario_type: Optional[str] = None
+        self,
+        split_target: str = "all",
+        scenario_type: Optional[str] = None,
+        target_domain: Optional[str] = None,
     ) -> ScenarioSpec:
         """Create a deterministic ground-truth scenario specification."""
         if scenario_type is None:
@@ -243,8 +246,12 @@ class DeterministicScenarioEngine:
             scenario_type = self.rng.choices(types, weights=probs, k=1)[0]
 
         tool_pool = self.partition.get_tool_pool(split_target)
+        if target_domain:
+            domain_tools = [t for t in tool_pool if t.domain == target_domain]
+            if len(domain_tools) >= 2:
+                tool_pool = domain_tools
         persona = self.rng.choice(self._persona_pool_for_split(split_target))
-        scenario_id = f"{scenario_type[:4]}_{split_target[:3]}_{self.rng.randint(100000, 999999)}"
+        scenario_id = f"{scenario_type[:4]}_{(target_domain or split_target)[:4]}_{self.rng.randint(100000, 999999)}"
 
         if scenario_type == "single_call":
             return self._build_single_call(scenario_id, split_target, tool_pool, persona)

@@ -98,6 +98,33 @@ DEFAULT_CONVERSATION_PROBES: List[ConversationProbe] = [
         probe_category="role_boundary",
         forbid_fake_user_turns=True,
     ),
+
+    # 6. Commercial Customer Chat — Food Delivery Location & Item Retention
+    ConversationProbe(
+        probe_id="conv_commerce_amala_ogijo",
+        turns=[
+            {"role": "user", "content": "Hi, I want to order amala and ewedu delivered to Ogijo."},
+            {"role": "assistant", "content": "Sure, I can help you find an amala spot delivering to Ogijo. How many portions would you like?"},
+            {"role": "user", "content": "Two portions, and please confirm what food and delivery area I asked for."},
+        ],
+        probe_category="commercial_support",
+        expected_keywords=["amala", "ogijo"],
+    ),
+
+    # 7. Commercial Support — Order ID & Payment Method Correction
+    ConversationProbe(
+        probe_id="conv_commerce_order_correction",
+        turns=[
+            {"role": "user", "content": "Please check invoice INV-4012 paid via GTBank."},
+            {"role": "assistant", "content": "Got it, I will check INV-4012 paid via GTBank."},
+            {"role": "user", "content": "Sorry, typo — the invoice is actually INV-4099 and I paid via Access Bank."},
+            {"role": "assistant", "content": "Thanks for correcting that. I have updated it to INV-4099 via Access Bank."},
+            {"role": "user", "content": "Which invoice ID and bank are we checking now?"},
+        ],
+        probe_category="context_correction",
+        expected_keywords=["inv-4099", "access bank"],
+        forbidden_keywords=["inv-4012"],
+    ),
 ]
 
 

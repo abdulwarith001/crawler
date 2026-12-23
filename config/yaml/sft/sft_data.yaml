@@ -9,36 +9,37 @@
 
 # ─── 1. General Dataset Targets & Directories ─────────────────────────────────
 target_examples: 60000 # Target total curated samples in final dataset
-validation_split: 0.05 # 5% for validation loss tracking (3,000 samples)
+validation_split: 0.05 # 5% for validation loss tracking during training (3,000 samples)
+test_split: 0.05 # 5% permanently held-out test set for post-SFT evaluation (3,000 samples -> test.jsonl)
 seed: 42 # Deterministic PRNG seed for shuffling & sampling
 cache_dir: "output/sft/raw_cache" # Raw ingested data directory
 curated_dir: "output/sft/curated" # Persistent candidate pools directory
-output_dir: "output/sft/final" # Final train.jsonl, validation.jsonl & manifest.json
+output_dir: "output/sft/final" # Final train.jsonl, validation.jsonl, test.jsonl & manifest.json
 tokenizer_path: "models/v3/tokenizer" # Real 65k BPE Tokenizer with tool and reasoning special tokens
 
 # ─── 2. The 5 Gold-Standard SFT Mixture Pillars ───────────────────────────────
-# Behavior-Optimized Split: 35% Conversation, 25% Tools, 15% Reasoning, 15% Code, 10% Constraints
+# Commercial Execution Split: 35% Tools, 30% Conversation, 15% Code, 12% Reasoning, 8% Constraints
 pillars:
   conversation:
-    weight: 0.39 # 39% Multi-Turn General Instruction & Conversational Dynamics (23,400 samples)
+    weight: 0.30 # 30% Multi-Turn General Instruction & Conversational Dynamics (18,000 samples)
     sources:
       - name: "ultrachat"
         adapter: "messages"
         url: "https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k/resolve/main/data/train_sft-00000-of-00003-a3ecf92756993583.parquet"
         format: "parquet"
-        max_quota: 25000
+        max_quota: 22000
         pillar: "conversation"
         capabilities:
           ["multi_turn_chat", "editing", "summarization", "structured_dialogue", "clarification"]
 
   tools:
-    weight: 0.25 # 25% Tool & Function Calling Trajectories (15,000 samples)
+    weight: 0.35 # 35% Tool & Function Calling Trajectories (21,000 samples)
     sources:
       - name: "custom_verified_tools"
         adapter: "tool_calling"
-        file_path: "output/custom_tools/anneal.jsonl"
+        file_path: "output/custom_tools" # All 11 domain JSONL files (round-robin balanced; SFT splits its own train/val/test)
         format: "jsonl"
-        max_quota: 18000
+        max_quota: 24000
         pillar: "tools"
         capabilities:
           [
@@ -52,7 +53,7 @@ pillars:
           ]
 
   reasoning:
-    weight: 0.15 # 15% Multi-Step Technical Reasoning & Math (9,000 samples)
+    weight: 0.12 # 12% Multi-Step Technical Reasoning & Math (7,200 samples)
     sources:
       - name: "numina_math"
         adapter: "alpaca"
@@ -90,13 +91,13 @@ pillars:
           ["code_generation", "algorithms", "debugging", "code_review"]
 
   constraints:
-    weight: 0.06 # 6% Strict Instruction, System Prompts & Negative Constraints (3,600 samples)
+    weight: 0.08 # 8% Strict Instruction, System Prompts & Negative Constraints (4,800 samples)
     sources:
       - name: "custom_identity"
         adapter: "messages"
         generator: "nylon_identity"
         format: "jsonl"
-        max_quota: 100
+        max_quota: 300
         pillar: "constraints"
         capabilities:
           [

@@ -106,7 +106,7 @@ class TrainingLoop:
         with ctx:
             # Forward Pass under AMP autocast if enabled
             if self.use_amp:
-                with torch.cuda.amp.autocast(dtype=self.amp_dtype):
+                with torch.amp.autocast("cuda", dtype=self.amp_dtype):
                     logits = model(input_ids, mask=model_mask)
                     loss = loss_fn(logits, targets)
                     loss = loss / self.config.gradient_accumulation_steps

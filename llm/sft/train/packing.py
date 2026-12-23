@@ -117,17 +117,21 @@ class PackedSFTDataset(TorchDataset):
         lbl_tensor = torch.tensor(labels, dtype=torch.long)
         doc_tensor = torch.tensor(doc_ids, dtype=torch.long)
 
-        # Build document-isolated 2D causal mask: (1, max_seq_len, max_seq_len)
-        mask = build_document_causal_mask(doc_tensor).squeeze(0)  # (1, L, L)
-
         self.packed_samples.append({
             "input_ids": inp_tensor,
             "labels": lbl_tensor,
-            "attention_mask": mask,
+            "doc_ids": doc_tensor,
         })
 
     def __len__(self) -> int:
         return len(self.packed_samples)
 
     def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
-        return self.packed_samples[idx]
+        sample = self.packed_samples[idx]
+        # Build document-isolated causal mask on demand to avoid holding dense (L, L) masks in CPU RAM
+        mask = build_document_causal_mask(sample["doc_ids"]).squeeze(0)  # (1, L, L)
+        return {
+            "input_ids": sample["input_ids"],
+            "labels": sample["labels"],
+            "attention_mask": mask,
+        }

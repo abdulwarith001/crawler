@@ -56,10 +56,15 @@ class SFTEvalRunner:
         print(f"  Sample Limit     : {self.config.limit or 'Full Benchmark'}")
         print("=" * 70 + "\n")
 
-        # 1. Tools Pillar (25% weight)
+        # 1. Tools Pillar (35% weight)
         if "tools" in suites_to_run:
-            print("⚡ [1/7] Evaluating Tool Calling, Schema Validity & Multi-Turn Synthesis...")
-            res = self.tool_eval.evaluate_suite(generate_fn, limit=self.config.limit)
+            print("⚡ [1/7] Evaluating Commercial & Held-Out Tool Calling, Schema Validity & Multi-Turn Synthesis...")
+            res = self.tool_eval.evaluate_suite(
+                generate_fn,
+                limit=self.config.limit,
+                held_out_eval_path=self.config.held_out_tool_eval_path,
+                held_out_limit=self.config.held_out_tool_eval_limit,
+            )
             suite_results["tools"] = res
             print(f"   -> Tools Score: {res.score_pct:.2f}% ({res.passed_count}/{res.total_evaluated})")
 
@@ -127,11 +132,11 @@ class SFTEvalRunner:
         print("  🏁 [Nylon V1] Post-SFT Evaluation Complete")
         print("=" * 70)
         print(f"  🎯 Overall Capability Score : {summary.capability_score_pct:.2f}%")
-        print(f"     ├── Tools (25%)          : {summary.pillar_scores.get('tools', 0.0):.2f}%")
-        print(f"     ├── Conversation (39%)   : {summary.pillar_scores.get('conversation', 0.0):.2f}%")
+        print(f"     ├── Tools (35%)          : {summary.pillar_scores.get('tools', 0.0):.2f}%")
+        print(f"     ├── Conversation (30%)   : {summary.pillar_scores.get('conversation', 0.0):.2f}%")
         print(f"     ├── Code (15%)           : {summary.pillar_scores.get('code', 0.0):.2f}%")
-        print(f"     ├── Reasoning (15%)      : {summary.pillar_scores.get('reasoning', 0.0):.2f}%")
-        print(f"     └── Constraints (6%)     : {summary.pillar_scores.get('constraints', 0.0):.2f}%")
+        print(f"     ├── Reasoning (12%)      : {summary.pillar_scores.get('reasoning', 0.0):.2f}%")
+        print(f"     └── Constraints (8%)     : {summary.pillar_scores.get('constraints', 0.0):.2f}%")
         print(f"  🛡️  Safety Score (Auxiliary)  : {summary.safety_score_pct:.2f}%")
         print(f"  🧶 Identity Integrity       : {summary.identity_integrity_pct:.2f}%")
         print("=" * 70 + "\n")

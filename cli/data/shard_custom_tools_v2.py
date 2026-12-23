@@ -2,7 +2,7 @@
 """
 Standalone Stage 2 Tool-Calling Sharder (Zero-Overwrite, Byte-Identical Format).
 
-Compiles newly generated custom tool trajectories (e.g. output/custom_tools_v2/anneal.jsonl)
+Compiles newly generated custom tool trajectories (output/custom_tools/<domain>.jsonl)
 into uint16 binary shards using the exact Stage 2 pipeline (LocalCorpusIngestor +
 ParallelShardingEngine + models/v3/tokenizer), split into train/ (98%), val/ (1%),
 and test/ (1%), with non-colliding shard indices starting at --start-index (default: 1)
@@ -11,7 +11,7 @@ without overwriting existing shard_wXX_00000.bin files.
 
 Usage:
     PYTHONPATH=. .venv/bin/python cli/data/shard_custom_tools_v2.py \
-        --input output/custom_tools_v2/anneal.jsonl \
+        --input output/custom_tools \
         --output-dir data/shards/stage2_new_tools \
         --start-index 1
 """
@@ -62,6 +62,28 @@ def shift_shard_indices(tool_calling_dir: str, start_index: int = 1) -> int:
     return renamed
 
 
+def _stream_domain_dir_or_file(input_path: str):
+    """Stream raw documents round-robin across all top-level domain *.jsonl files (excluding quarantine) or a single file."""
+    if os.path.isdir(input_path):
+        domain_paths = sorted(
+            p for p in glob.glob(os.path.join(input_path, "*.jsonl"))
+            if not os.path.basename(p).startswith("quarantine")
+        )
+        ingestors = [LocalCorpusIngestor(input_path=p).stream_documents() for p in domain_paths]
+        active = list(ingestors)
+        while active:
+            next_active = []
+            for it in active:
+                try:
+                    yield next(it)
+                    next_active.append(it)
+                except StopIteration:
+                    continue
+            active = next_active
+    else:
+        yield from LocalCorpusIngestor(input_path=input_path).stream_documents()
+
+
 def shard_custom_tools(
     input_path: str,
     output_dir: str = "data/shards/stage2_new_tools",
@@ -73,10 +95,9 @@ def shard_custom_tools(
     val_ratio: float = 0.01,
 ) -> dict:
     if not os.path.exists(input_path):
-        raise FileNotFoundError(f"Input JSONL not found: '{input_path}'")
+        raise FileNotFoundError(f"Input JSONL or domain folder not found: '{input_path}'")
 
     os.makedirs(output_dir, exist_ok=True)
-    ingestor = LocalCorpusIngestor(input_path=input_path)
     engine = ParallelShardingEngine(
         tokenizer_path=tokenizer_path,
         output_base_dir=output_dir,
@@ -89,7 +110,7 @@ def shard_custom_tools(
     )
 
     result = engine.run_pipeline(
-        sources={"custom_tools_v2": ("tool_calling", ingestor.stream_documents())},
+        sources={"custom_tools": ("tool_calling", _stream_domain_dir_or_file(input_path))},
         domain_targets=None,
     )
 
@@ -101,8 +122,8 @@ def shard_custom_tools(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Compile Stage 2 custom_tools_v2 JSONL into indistinguishable .bin shards")
-    parser.add_argument("--input", type=str, default="output/custom_tools_v2/anneal.jsonl", help="Input JSONL file")
+    parser = argparse.ArgumentParser(description="Compile Stage 2 custom_tools JSONL into indistinguishable .bin shards")
+    parser.add_argument("--input", type=str, default="output/custom_tools", help="Input domain folder or JSONL file")
     parser.add_argument("--output-dir", type=str, default="data/shards/stage2_new_tools", help="Base output directory")
     parser.add_argument("--tokenizer", type=str, default="models/v3/tokenizer", help="Tokenizer directory")
     parser.add_argument("--tokens-per-shard", type=int, default=50_000_000, help="Tokens per train shard (default: 50M)")

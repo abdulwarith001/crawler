@@ -185,16 +185,32 @@ class SFTPipelineCoordinator:
         )
         print(f"✅ [Contract] Invariants verified successfully across {len(selected_samples):,} records.")
 
-        # 5. Group-Aware Deterministic Train / Validation Split
+        # 5. Group-Aware Deterministic Train / Validation / Test Split
+        test_ratio = float(getattr(self.config, "test_split", 0.05) or 0.0)
+        val_ratio = float(self.config.validation_split)
+        train_pct = int(round((1.0 - val_ratio - test_ratio) * 100))
+        val_pct = int(round(val_ratio * 100))
+        test_pct = int(round(test_ratio * 100))
         print("\n================================================================")
-        print(f"  ✂️  [SFT Data Platform] Splitting 95/5 Train/Val...")
+        print(f"  ✂️  [SFT Data Platform] Splitting {train_pct}/{val_pct}/{test_pct} Train/Val/Test...")
         print("================================================================")
-        train_samples, val_samples, split_stats = self.splitter.split_dataset(selected_samples)
+        train_pool, val_samples, split_stats = self.splitter.split_dataset(selected_samples)
+
+        test_samples = []
+        if test_ratio > 0.0 and len(train_pool) > 1:
+            # Carve held-out test split deterministically from remaining train_pool (never seen during training/val)
+            from llm.sft.data.splitting.splitter import GroupAwareSplitter
+            adjusted_test_ratio = min(0.5, test_ratio / max(1e-6, 1.0 - val_ratio))
+            test_splitter = GroupAwareSplitter(val_ratio=adjusted_test_ratio, seed=self.config.seed + 1)
+            train_samples, test_samples, _ = test_splitter.split_dataset(train_pool)
+        else:
+            train_samples = train_pool
 
         # 6. Export final canonical JSONL datasets
         os.makedirs(self.config.output_dir, exist_ok=True)
         train_path = os.path.join(self.config.output_dir, "train.jsonl")
         val_path = os.path.join(self.config.output_dir, "validation.jsonl")
+        test_path = os.path.join(self.config.output_dir, "test.jsonl")
 
         with open(train_path, "w", encoding="utf-8") as f:
             for s in train_samples:
@@ -204,8 +220,15 @@ class SFTPipelineCoordinator:
             for s in val_samples:
                 f.write(json.dumps(s.to_training_dict()) + "\n")
 
+        if test_samples:
+            with open(test_path, "w", encoding="utf-8") as f:
+                for s in test_samples:
+                    f.write(json.dumps(s.to_training_dict()) + "\n")
+
         print(f"💾 [Export] Wrote {len(train_samples):,} training records -> '{train_path}'")
         print(f"💾 [Export] Wrote {len(val_samples):,} validation records -> '{val_path}'")
+        if test_samples:
+            print(f"💾 [Export] Wrote {len(test_samples):,} held-out test records -> '{test_path}'")
 
         # 7. Generate Manifest and Dataset Card
         manifest = self.manifest_gen.generate_manifest(

@@ -20,9 +20,12 @@ eval_dataset: "output/dpo/val.jsonl"
 context_length: 4096
 batch_size: 4
 beta: 0.1
+length_normalization: true                     # Matches dpo.yaml training objective
 
 # ─── 3. Post-Alignment Generative Suites (via cli.sft.eval) ───────────────────
 suite: "all"
+held_out_tool_eval_path: "output/sft/final/test.jsonl"  # Verifies zero alignment tax on held-out SFT test split
+held_out_tool_eval_limit: 25
 limit: 100                                     # Maximum samples per evaluation suite
 temperature: 0.2                               # Deterministic evaluation sampling
 max_new_tokens: 256

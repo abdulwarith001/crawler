@@ -11,13 +11,13 @@ from typing import Any, Dict, List, Optional
 import yaml
 
 
-# Mathematical weights corresponding to the SFT training mixture pillars
+# Mathematical weights corresponding to the commercial SFT training mixture pillars
 PILLAR_WEIGHTS: Dict[str, float] = {
-    "tools": 0.25,
-    "conversation": 0.39,
+    "tools": 0.35,
+    "conversation": 0.30,
     "code": 0.15,
-    "reasoning": 0.15,
-    "constraints": 0.06,
+    "reasoning": 0.12,
+    "constraints": 0.08,
 }
 
 
@@ -45,6 +45,8 @@ class SFTEvalConfig:
     suite: str = "all"
     limit: Optional[int] = None
     validation_data: Optional[str] = None
+    held_out_tool_eval_path: Optional[str] = "output/sft/final/test.jsonl"
+    held_out_tool_eval_limit: int = 25
     generation: GenerationConfig = field(default_factory=GenerationConfig)
     sandbox: SandboxConfig = field(default_factory=SandboxConfig)
     device: str = "auto"
@@ -88,6 +90,8 @@ class SFTEvalConfig:
             suite=str(raw_data.get("suite", "all")),
             limit=raw_data.get("limit"),
             validation_data=raw_data.get("validation_data"),
+            held_out_tool_eval_path=raw_data.get("held_out_tool_eval_path", "output/sft/final/test.jsonl"),
+            held_out_tool_eval_limit=int(raw_data.get("held_out_tool_eval_limit", 25)),
             generation=gen_cfg,
             sandbox=sb_cfg,
             device=str(raw_data.get("device", "auto")),

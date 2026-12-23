@@ -128,10 +128,36 @@ class RawCacheManager:
 
     def _cache_local_file(self, source: SourceConfig, src_path: str, dst_path: str) -> str:
         sha256 = hashlib.sha256()
-        with open(src_path, "rb") as f_src, open(dst_path, "wb") as f_dst:
-            for chunk in iter(lambda: f_src.read(65536), b""):
-                sha256.update(chunk)
-                f_dst.write(chunk)
+        if os.path.isdir(src_path):
+            # Round-robin interleave all top-level domain *.jsonl files (excluding quarantine)
+            domain_files = sorted(
+                os.path.join(src_path, fn)
+                for fn in os.listdir(src_path)
+                if fn.endswith(".jsonl") and not fn.startswith("quarantine")
+            )
+            handles = [open(p, "rb") for p in domain_files]
+            try:
+                with open(dst_path, "wb") as f_dst:
+                    active = list(handles)
+                    while active:
+                        next_active = []
+                        for h in active:
+                            line = h.readline()
+                            if line:
+                                if not line.endswith(b"\n"):
+                                    line += b"\n"
+                                sha256.update(line)
+                                f_dst.write(line)
+                                next_active.append(h)
+                        active = next_active
+            finally:
+                for h in handles:
+                    h.close()
+        else:
+            with open(src_path, "rb") as f_src, open(dst_path, "wb") as f_dst:
+                for chunk in iter(lambda: f_src.read(65536), b""):
+                    sha256.update(chunk)
+                    f_dst.write(chunk)
 
         meta = CachedSourceMetadata(
             source_name=source.name,
