@@ -1334,13 +1334,68 @@ class WorldState:
         query = str(args.get("query", "amala"))
         loc = str(args.get("location", "Lagos"))
         max_p = args.get("max_price_kobo")
+        open_only = bool(args.get("open_only", False))
+        # Vary between mixed availability and late-night all-closed scenarios so the model learns both
+        all_closed = self.rng.random() < 0.30
         vendors = [
-            {"vendor_id": "vnd_101", "name": f"Mama Put {loc} Kitchen", "item": query, "price_kobo": 350000, "eta_minutes": 25},
-            {"vendor_id": "vnd_102", "name": f"Buka Express {loc}", "item": query, "price_kobo": 480000, "eta_minutes": 35},
+            {
+                "vendor_id": "vnd_101",
+                "name": "Mama Put Kitchen",
+                "branch": f"{loc} Central",
+                "item": query,
+                "price_kobo": 350000,
+                "is_open": not all_closed,
+                "opens_at": "07:00",
+                "closes_at": "22:00",
+                "eta_minutes": None if all_closed else 25,
+            },
+            {
+                "vendor_id": "vnd_102",
+                "name": "Buka Express",
+                "branch": f"{loc} Junction",
+                "item": query,
+                "price_kobo": 480000,
+                "is_open": False if all_closed else (self.rng.random() < 0.65),
+                "opens_at": "08:00",
+                "closes_at": "23:00",
+                "eta_minutes": None,
+            },
+            {
+                "vendor_id": "vnd_103",
+                "name": "Laxy Foods",
+                "branch": f"{loc} Express",
+                "item": query,
+                "price_kobo": 420000,
+                "is_open": False if all_closed else (self.rng.random() < 0.70),
+                "opens_at": "07:00",
+                "closes_at": "23:00",
+                "eta_minutes": None,
+            },
         ]
+        for v in vendors:
+            if v["is_open"] and v["eta_minutes"] is None:
+                v["eta_minutes"] = self.rng.choice([25, 30, 35, 40])
         if max_p is not None:
             vendors = [v for v in vendors if v["price_kobo"] <= int(max_p)]
-        return 200, {"query": query, "location": loc, "currency": "NGN", "vendors": vendors}
+        if open_only:
+            vendors = [v for v in vendors if v["is_open"]]
+        open_count = sum(1 for v in vendors if v["is_open"])
+        closed_vendors = [v for v in vendors if not v["is_open"]]
+        earliest_reopen = (
+            min(v["opens_at"] for v in closed_vendors)
+            if open_count == 0 and closed_vendors
+            else None
+        )
+        return 200, {
+            "query": query,
+            "location": loc,
+            "currency": "NGN",
+            "total_count": len(vendors),
+            "open_count": open_count,
+            "closed_count": len(closed_vendors),
+            "earliest_reopen": earliest_reopen,
+            "vendors": vendors,
+        }
 
     def _exec_assign_delivery_rider(self, args: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         oid = args.get("order_id") or "ord_501"

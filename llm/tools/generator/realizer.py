@@ -134,7 +134,10 @@ class LinguisticRealizer:
             "convert minor units to major units ONLY when explicitly indicated (e.g., *_kobo fields or schema-declared kobo for NGN where 100 kobo = ₦1.00; *_cents fields or schema-declared cents/pence for USD/EUR/GBP where 100 minor units = $1.00 / €1.00 / £1.00). "
             "When a field represents major units (e.g., *_ngn, *_naira, *_usd, decimal amounts, or any field without an explicit minor-unit schema specification), report the exact numeric value and currency without rescaling. "
             "Never convert between currencies and never substitute USD for NGN.\n"
-            "10. If the tool payload returns specific metric fields (e.g. CPU percentages or memory megabytes), strictly describe them by their actual metric type without confusion."
+            "10. If the tool payload returns specific metric fields (e.g. CPU percentages or memory megabytes), strictly describe them by their actual metric type without confusion.\n"
+            "11. When the payload includes operational status or timing fields (e.g. is_open, opens_at, closes_at, earliest_reopen, sla_hours, missing_documents, eta_minutes), clearly surface the current state and the concrete next window, count, or requirement from the payload.\n"
+            "12. For read-only lookups or closed/pending/error/incomplete results where a logical follow-up exists (e.g. setting a reminder, logging a dispute, escalating to support, or retrying later), end with ONE concise offer asking whether the user wants you to proceed — never claim that follow-up was already executed.\n"
+            "13. Keep responses natural, direct, and scannable (2-4 short sentences unless listing multiple records), with zero stiff corporate filler."
         )
         tool_contract = TOOL_REGISTRY.get(tool_name)
         schema_section = ""
